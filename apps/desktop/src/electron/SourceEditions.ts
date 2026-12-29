@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Git index transactions, Node child processes and atomic edition publication in Electron.
 import * as Schema from "effect/Schema";
+import { buildSlots } from "./buildSlots.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import {
   adaptedChange,
@@ -23,6 +24,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import type { CommunityModOrigin, CommunityVersions } from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -61,6 +63,7 @@ const source = "apps/web/src";
 const maxPatch = 2 * 1024 * 1024;
 
 interface Edition {
+  origins?: PersonalEdition["origins"];
   personal?: boolean;
   id: string;
   digest: string;
@@ -128,7 +131,13 @@ async function checkDirectory(path: string) {
     throw new Error(`Expected a managed directory at ${path}.`);
 }
 
-export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
+export function createSourceEditions(
+  root: string,
+  pin: string = t3Guest.revision,
+  onWaiting: (waiting: boolean) => void = () => {},
+  community?: CommunityVersions,
+) {
+  const queued = new AbortController();
   if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
@@ -273,14 +282,33 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   // Names the version the next published save creates. Mutations are serialized.
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
-  async function publish(old: State, next: State) {
+  let restoring: PersonalEdition["origins"];
+  async function publish(
+    old: State,
+    next: State,
+    keepDraft = false,
+    beforeCommit?: () => Promise<void>,
+    removed?: readonly string[],
+  ) {
+    if (next.preview && next.preview.id !== old?.preview?.id)
+      await community?.checkPreview("t3", old.saved);
+    const switching =
+      old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
+    const consumed = switching
+      ? await community?.snapshot("t3", old, next, restoring, keepDraft, removed)
+      : undefined;
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
     try {
       await unchanged(old);
-      await NodeFSP.rename(stage, stateFile);
+      const commit = async () => {
+        await beforeCommit?.();
+        await NodeFSP.rename(stage, stateFile);
+      };
+      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
+      else await commit();
     } catch (error) {
       await NodeFSP.rm(stage, { force: true });
       throw error;
@@ -323,12 +351,14 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await book.record({
           ...entry,
           tree: await repo.savedTree(old.saved),
+          origins: next.previous?.id === old.saved.id ? next.previous.origins : old.saved.origins,
           personal: old.saved.personal,
           title: "Earlier changes",
         });
       await book.record({
         ...entry,
         tree: await repo.savedTree(next.saved),
+        origins: next.saved?.origins,
         personal: next.saved?.personal,
         title,
         restoredFrom,
@@ -563,7 +593,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest: string | undefined, mods: readonly AdaptedMod[]) {
+    async function build(
+      before: string,
+      latest: string | undefined,
+      mods: readonly AdaptedMod[],
+      signal?: AbortSignal,
+    ) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -572,7 +607,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         sourceDigest: NodeCrypto.hash("sha256", text),
       };
       try {
-        await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        try {
+          await buildSlots.run(
+            () => {
+              onWaiting(false);
+              return run(web, vp, ["build", "--outDir", dist(candidate)]);
+            },
+            signal ? AbortSignal.any([signal, queued.signal]) : queued.signal,
+            () => onWaiting(true),
+          );
+        } finally {
+          onWaiting(false);
+        }
         await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
@@ -719,7 +765,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
   }
 
-  async function apply(input: string, requireClean = false) {
+  async function apply(input: string, requireClean = false, threeWay = false) {
     if (Buffer.byteLength(input) > maxPatch || !validPatch(input))
       throw new Error("Choose a plain-text Git patch for apps/web/src up to 2 MB.");
     const state = await recover(await read());
@@ -727,7 +773,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (requireClean && state.active.revision !== pin)
       throw new Error("Update T3 before applying a mod for this version.");
     const before = requireClean ? await active.assertClean(state.saved) : await active.snapshot();
-    await active.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], input);
+    await active.indexed(
+      ["apply", ...(threeWay ? ["--3way"] : []), "--cached", "--whitespace=nowarn", "-"],
+      input,
+    );
     const after = await active.tree();
     if (before === after) throw new Error("The patch makes no changes.");
     // Calculate the exact change from the immutable trees before another editor can write.
@@ -736,7 +785,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await publish(state, { ...state, preview: undefined });
     return expected;
   }
-  async function preview(reviewedPatch?: string, applyWorkspace?: string, personal?: State) {
+  async function preview(
+    reviewedPatch?: string,
+    applyWorkspace?: string,
+    personal?: State,
+    recheck?: () => Promise<void>,
+  ) {
     if (!personal) await prepare();
     const state = personal ?? (await recover(await read()));
     const active = checkout(state.active);
@@ -765,6 +819,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         if (personal) await verify(state.saved);
         if (personal && (await active.hasStagedChanges()))
           throw new Error("Staged files changed during the build.");
+        await recheck?.();
         await keep(state, personal ? { ...candidate, personal: true } : candidate);
       } else {
         await publish(state, { ...state, preview: candidate });
@@ -797,12 +852,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     checkpointTitle ??= checkpointTitleForPatch(
       await NodeFSP.readFile(delta(shown), "utf8").catch(() => ""),
     );
-    await publish(state, {
-      active: state.active,
-      saved: shown,
-      previous: state.saved,
-      skipAutomatic: state.skipAutomatic,
-    });
+    await publish(
+      state,
+      {
+        active: state.active,
+        saved: shown,
+        previous: state.saved,
+        skipAutomatic: state.skipAutomatic,
+      },
+      true,
+    );
     await history.unstage().catch(() => undefined);
     await refresh(active.workspace);
   }
@@ -816,14 +875,20 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await checkout(prior).assertClean(previous);
     } else {
       await verify(previous);
-      await active.replace(before, await active.savedTree(previous), state);
     }
     checkpointTitle = "Undid last change";
-    await publish(state, {
-      active: prior ?? state.active,
-      saved: previous,
-      skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
-    });
+    await publish(
+      state,
+      {
+        active: prior ?? state.active,
+        saved: previous,
+        skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
+      },
+      false,
+      prior
+        ? undefined
+        : async () => active.replace(before, await active.savedTree(previous), state),
+    );
     return previous ? dist(previous) : undefined;
   }
   async function discard(reviewedPatch?: string) {
@@ -832,10 +897,19 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await verify(state.saved);
     const before = await active.snapshot();
     const saved = await active.savedTree(state.saved);
-    if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before)))
-      throw new Error("The draft changed. Review it again before discarding.");
+    if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before))) {
+      if (
+        !state.preview ||
+        (await NodeFSP.readFile(delta(state.preview), "utf8").catch(() => undefined)) !==
+          reviewedPatch
+      )
+        throw new Error("The draft changed. Review it again before discarding.");
+      await publish(state, { ...state, preview: undefined });
+      return { dirty: true };
+    }
     await active.replace(before, saved, state);
     await publish(state, { ...state, preview: undefined, pendingTree: undefined });
+    await community?.discard("t3");
     await history.unstage().catch(() => undefined);
   }
 
@@ -989,7 +1063,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const saved = await repo.savedTree(state.saved);
     const draft = await repo.snapshot();
     return {
-      checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree),
+      checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree, state.saved?.origins),
       dirty: draft !== saved,
       savedDigest: state.saved
         ? await history.authoredDigest(delta(state.saved)).catch(() => undefined)
@@ -1003,6 +1077,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const draft = await repo.snapshot();
     await createCheckpoints(repo.git).record({
       tree: draft,
+      origins: await community?.origins("t3", state.saved, draft !== saved),
       personal: state.saved?.personal,
       baseTree: await repo.savedTree(),
       baseRevision: state.active.revision,
@@ -1028,7 +1103,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (state.saved.sourceDigest && NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
       throw new Error("The saved source patch is invalid.");
     validatePersonalPatch(patch, validPatch);
-    return { base: pin, patch };
+    const origins = await community?.origins("t3", state.saved);
+    return { base: pin, patch, ...(origins && { origins }) };
   }
 
   async function restoreCheckpoint(target: RestoreTarget) {
@@ -1039,17 +1115,38 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const repo = checkout(state.active);
     if (typeof target === "string") await verify(state.saved);
     const client = await restoreSource(target, state, repo, {
+      ...(community && {
+        legacyOrigins: (digest) => community!.legacyOrigins("t3", digest),
+        draftOrigins: () => community!.origins("t3", state.saved, true),
+        async sameSource(rows) {
+          if (
+            state.saved &&
+            rows &&
+            JSON.stringify(rows) !== JSON.stringify(state.saved.origins ?? [])
+          ) {
+            restoring = rows;
+            try {
+              await publish(state, { ...state, saved: { ...state.saved, origins: rows } }, true);
+            } finally {
+              restoring = undefined;
+            }
+          } else if (await community?.pending("t3")) await community?.discard("t3");
+        },
+        checkRestore: (...args) => community!.checkRestore("t3", ...args),
+      }),
       personalEdition: () => personalEdition(state),
       valid: validPatch,
       history,
-      async build(patch, personal, title, from) {
+      async build(patch, personal, title, rows, from, recheck) {
+        restoring = rows;
         checkpointTitle = title;
         restoredFrom = from;
         try {
-          return await preview(patch, repo.workspace, personal ? state : undefined);
+          return await preview(patch, repo.workspace, personal ? state : undefined, recheck);
         } finally {
           checkpointTitle = undefined;
           restoredFrom = undefined;
+          restoring = undefined;
         }
       },
     });
@@ -1140,9 +1237,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
-      publish,
+      publish: (old, next) =>
+        publish(
+          old,
+          next,
+          false,
+          undefined,
+          change.operation === "remove"
+            ? change.patches.map((item) => NodeCrypto.hash("sha256", item.patch))
+            : undefined,
+        ),
       build: async (tree, delta) => ({
-        ...(await repo.build(tree, delta, resolved.mods)),
+        ...(await repo.build(tree, delta, resolved.mods, change.signal)),
         order: [...new Set(order)],
       }),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
@@ -1155,6 +1261,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return installed && dist(installed);
   }
   return {
+    /** Drops builds that have not started. A running build finishes. */
+    stopQueuedBuilds: () => queued.abort(),
     adapt: mutation(async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)
@@ -1203,7 +1311,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     installedPatches: serial(installedPatches),
     shareDiff: serial(shareDiff),
     teamUpdatePatch: serial(teamUpdatePatch),
-    apply: mutation(apply),
+    apply: mutation(
+      (input: string, requireClean?: boolean, threeWay?: boolean, origin?: CommunityModOrigin) => {
+        const land = () => apply(input, requireClean, threeWay);
+        return origin && community ? community.stage("t3", origin, land) : land();
+      },
+    ),
     rebuild: mutation(async () => {
       const state = await read();
       if (!state.saved || state.preview || state.pendingTree || state.active.revision !== pin)
@@ -1230,6 +1343,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     ),
     restoreCheckpoint: mutation((id: string) => restoreCheckpoint(id)),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
+    savedModVersion: async () => (await read()).saved,
     phoneVersion: async () => (await read()).saved?.id,
     async phoneAssets(version: string) {
       const { saved } = await read();
@@ -1245,8 +1359,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
             () => true,
             () => false,
           ))
-        )
+        ) {
+          if (edition === previous && saved) await community?.checkFallback("t3", edition, saved);
           return dist(edition);
+        }
       }
       return undefined;
     },

@@ -236,9 +236,9 @@ async function editorHarness(basePath: string) {
   await writeExe("git", `exec "${realGit}" "$@"`);
   await writeExe(
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (test)"; fi`,
   );
-  await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
+  await writeExe("cargo", `echo "cargo 1.101.0 (test)"`);
   await writeExe("trunk", `echo "trunk 0.22.2"`);
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 
@@ -473,6 +473,23 @@ it("isolates a requested change from an earlier session's unrelated change", asy
     expect(shot.startsWith("data:image/png;base64,")).toBe(true);
     expect(Buffer.from(shot.split(",")[1]!, "base64").byteLength).toBeLessThanOrEqual(200 * 1024);
   }
+
+  const folder = NodePath.join(workspace, ".agent-native-proposal");
+  const preview = () =>
+    readModProposal(workspace, "figcraft", harness.revision, undefined, b!.sha256, "preview");
+  await NodeFSP.rm(NodePath.join(folder, "tile-2.png"));
+  await expect(read()).rejects.toThrow("two screenshots");
+  await expect(preview()).resolves.toMatchObject({
+    missingScreenshots: [2],
+    listing: { ...proposal!.listing, screenshots: proposal!.listing.screenshots.slice(0, 1) },
+  });
+  await NodeFSP.rm(NodePath.join(folder, "tile-1.png"));
+  await expect(preview()).resolves.toMatchObject({
+    missingScreenshots: [1, 2],
+    listing: { screenshots: [] },
+  });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), "invalid");
+  await expect(preview()).rejects.toThrow("tile-1.png");
 
   // The cumulative edition carries session A too. Declaring only B makes it mixed.
   await write(a!.patch + b!.patch, [b!]);
@@ -803,6 +820,13 @@ it("cuts a neighbouring change in the same file against stock source", async () 
     "utf8",
   );
   expect(guide).toContain("The app replays selected edits in save order");
+  expect(guide).toContain("Icon format:");
+  expect(guide).toContain("never use `🖌️`");
+  expect(guide).toContain("Never draw fake UI mockups");
+  expect(guide).toContain("before/result");
+  expect(guide).toContain("agent_native_screenshot");
+  expect(guide).toContain("app_open_publish_mod");
+  expect(guide).toContain("Export ZIP or Publish on GitHub");
   const exclude = await NodeFSP.readFile(NodePath.join(workspace, ".git/info/exclude"), "utf8");
   expect(exclude).toContain(".agent-native-proposal/");
 });

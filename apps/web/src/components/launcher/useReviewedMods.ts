@@ -28,6 +28,7 @@ import {
 } from "./reviewedGetQueue";
 
 export type ReviewedMod = {
+  packageId?: string;
   installChat?: boolean;
   adaptationChat?: ScopedThreadRef;
   diagnosisThread?: ScopedThreadRef;
@@ -1180,4 +1181,19 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
         : request("reviewedRetry", id ? [id] : []);
     },
   };
+}
+
+export function observeInstalledMods(
+  appId: string,
+  listener: (items: readonly ReviewedMod[]) => void,
+) {
+  const notify = () =>
+    listener(
+      state.items
+        .filter((item) => item.appId === appId && item.installed)
+        .map((item) => withStoreCopy(item, message)),
+    );
+  const stop = subscribe(notify);
+  notify();
+  return stop;
 }

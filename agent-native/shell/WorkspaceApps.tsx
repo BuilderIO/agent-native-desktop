@@ -1038,15 +1038,21 @@ export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistor
 function openLauncherFrame(): HTMLIFrameElement | undefined {
   return Array.from(
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
-  ).find((candidate) => candidate.closest("[inert]") == null && candidate.checkVisibility());
+  ).find(
+    (candidate) =>
+      candidate.closest("[inert]") == null && candidate.checkVisibility({ opacityProperty: true }),
+  );
 }
 
 const FLUSH_TIMEOUT_MS = 1_000;
 
-/** Resolves true once every editor confirmed its unsaved flag, false on a failed or late reply. */
-function flushLauncherEditors(): Promise<boolean> {
+/**
+ * Resolves true once the frame confirmed its unsaved flag, false on a failed or late reply. Asks no
+ * other editor: a slow one would leave time to edit this one after its answer.
+ */
+function flushLauncherEditor(frame: HTMLIFrameElement): Promise<boolean> {
   const pending: Promise<boolean>[] = [];
-  window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
+  window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending, frame } }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.all(pending).then(
@@ -1082,7 +1088,7 @@ function reloadLauncherFrame(): boolean {
   }
   requestGuestFrameFocus(frame, { waitForLoad: true });
   reloadingFrame = frame;
-  void flushLauncherEditors().then((synced) => {
+  void flushLauncherEditor(frame).then((synced) => {
     reloadingFrame = null;
     // Another frame, or another edition of this one, is open now: reload nothing rather than the wrong page.
     if (openLauncherFrame() !== frame || frame.src !== src) {
@@ -3294,10 +3300,12 @@ export function WorkspaceAppSurface({
   const settingsOpen =
     settingsState.open &&
     (settingsState.generation === null || settingsState.generation === selectionRequest);
+  const [connectingKey, setConnectingKey] = useState<string | null>(null);
   const [seenActive, setSeenActive] = useState(active);
   const [seenVisible, setSeenVisible] = useState(visible);
   if (seenActive !== active || seenVisible !== visible) {
     const left = (seenActive && !active) || (seenVisible && !visible);
+    if (left) setConnectingKey(null);
     setSeenActive(active);
     setSeenVisible(visible);
     // Adjusted during render so the reset lands in the same commit as the deactivation.
@@ -3870,6 +3878,12 @@ export function WorkspaceAppSurface({
         startProbe();
       }
     };
+    const connecting = (event: Event) => {
+      const detail = (event as CustomEvent<{ guestId: number; active: boolean }>).detail;
+      if (detail?.guestId !== webviewId()) return;
+      if (detail.active) setWarning(null);
+      setConnectingKey(detail.active ? key : null);
+    };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
         .detail;
@@ -3877,11 +3891,13 @@ export function WorkspaceAppSurface({
       const message =
         detail.kind === "timeout"
           ? "Sign-in timed out. Try again."
-          : detail.kind === "preparation"
-            ? "Unable to prepare app sign-in. Reload the app."
-            : detail.host
-              ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
-              : "App navigation blocked. Try signing in again.";
+          : detail.kind === "provider-error"
+            ? "Sign-in didn’t finish. Try connecting again."
+            : detail.kind === "preparation"
+              ? "Unable to prepare app sign-in. Reload the app."
+              : detail.host
+                ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
+                : "App navigation blocked. Try signing in again.";
       // A guest that already reported readiness keeps running: warn without a
       // full overlay so its own content and controls stay reachable.
       if (readyKeyRef.current === key || paintedKeyRef.current === key) {
@@ -3903,6 +3919,7 @@ export function WorkspaceAppSurface({
     let lastCrashAt = Number.NEGATIVE_INFINITY;
     const crashedAppKey = guestAppKey();
     const crashed = () => {
+      setConnectingKey(null);
       brokenGuests.add(guest);
       crashedGuests.add(guest);
       crashedByApp.set(crashedAppKey, guest);
@@ -3952,6 +3969,7 @@ export function WorkspaceAppSurface({
     guest.addEventListener("did-navigate", rememberPage);
     guest.addEventListener("did-navigate-in-page", navigatedInPage);
     guest.addEventListener("did-navigate", navigated);
+    window.addEventListener("agent-native-app-connecting", connecting);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     // Release the guest to navigate only after the listeners exist, so a fast
@@ -3978,6 +3996,7 @@ export function WorkspaceAppSurface({
       }
     }
     return () => {
+      setConnectingKey(null);
       if (moveWhenReady) guest.removeEventListener("dom-ready", moveWhenReady);
       resumePaintProbe.current = null;
       disposed = true;
@@ -3992,6 +4011,7 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("did-navigate", rememberPage);
       guest.removeEventListener("did-navigate-in-page", navigatedInPage);
       guest.removeEventListener("did-navigate", navigated);
+      window.removeEventListener("agent-native-app-connecting", connecting);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
@@ -4231,7 +4251,18 @@ export function WorkspaceAppSurface({
             <ShellIcon icon={IconArrowLeft} />
           </button>
         ) : null}
-        {warning?.key === key ? (
+        <div
+          aria-live="polite"
+          aria-atomic="true"
+          className={
+            connectingKey === key
+              ? "pointer-events-none absolute inset-x-3 top-3 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+              : "sr-only"
+          }
+        >
+          {connectingKey === key ? "Connecting…" : ""}
+        </div>
+        {warning?.key === key && connectingKey !== key ? (
           <div
             role="alert"
             className="absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-3 rounded-md border border-border bg-background p-3 text-sm shadow-sm"

@@ -1,5 +1,4 @@
 import {
-  latestExecutedRun,
   latestRootProviderFailure,
   latestRootProviderFailureItem,
   latestUnheldRun,
@@ -17,7 +16,6 @@ import {
   ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
   OrchestrationV2DispatchCommandError,
   orchestrationV2RunWorkStartedAt,
-  WORKSPACE_MISSING_ERROR_CODE,
   type OrchestrationV2NotificationSource,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
@@ -41,7 +39,7 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
-import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -459,43 +457,10 @@ export function formatProviderSubagentStatus(
 
 /** The run a manual continuation resumes; the server holds the queue until it does. */
 export function deriveResumableRunId(
-  projection: Pick<
-    ThreadStructure,
-    "runs" | "turnItems" | "attempts" | "providerTurns" | "providerThreads" | "providerSessions"
-  >,
+  projection: Parameters<typeof manualContinuationRunId>[0],
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
-  const run = latestExecutedRun(projection.runs);
-  const failure = latestRootProviderFailure(run, projection.turnItems);
-  const resumable =
-    run?.status === "interrupted" ||
-    (run?.status === "failed" &&
-      ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
-        // The provider never saw the message; once the folder is restored or moved, resend it.
-        failure?.code === WORKSPACE_MISSING_ERROR_CODE));
-  if (!resumable) return null;
-  // Without native resume the server can only resend a message the provider never received.
-  if (
-    runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&
-    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) === undefined
-  ) {
-    return null;
-  }
-  return run.id;
-}
-
-function runProviderSession(
-  projection: Pick<ThreadStructure, "providerThreads" | "providerSessions">,
-  run: ThreadStructure["runs"][number],
-) {
-  const sessionId = projection.providerThreads.find(
-    (thread) => thread.id === run.providerThreadId,
-  )?.providerSessionId;
-  return sessionId == null
-    ? projection.providerSessions.findLast(
-        (session) => session.providerInstanceId === run.providerInstanceId,
-      )
-    : projection.providerSessions.find((session) => session.id === sessionId);
+  return manualContinuationRunId(projection, runtime?.lastErrorClass ?? null);
 }
 
 /**

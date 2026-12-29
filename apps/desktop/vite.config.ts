@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { packDrawDB } from "./scripts/pack-drawdb.ts";
 import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
@@ -44,6 +45,16 @@ const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
+// GraphvizOnline reads the browser global while main.js parses a shared URL.
+const lzString = NodePath.resolve(import.meta.dirname, "node_modules/lz-string");
+const graphvizDefine = {
+  __GRAPHVIZ_LZ_STRING__: JSON.stringify(
+    "/* " +
+      NodeFS.readFileSync(NodePath.join(lzString, "LICENSE"), "utf8") +
+      " */\n" +
+      NodeFS.readFileSync(NodePath.join(lzString, "libs/lz-string.min.js"), "utf8"),
+  ),
+};
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
@@ -83,6 +94,7 @@ const pageWorldFunction = (): Rolldown.Plugin => ({
 });
 
 export default defineConfig({
+  define: graphvizDefine,
   run: {
     tasks: {
       build: {
@@ -131,7 +143,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      define: publicConfigDefine,
+      define: { ...publicConfigDefine, ...graphvizDefine },
       // Main only uses a small set of schemas; avoid pulling unused client/RPC re-exports at boot.
       inputOptions: {
         treeshake: {
@@ -147,6 +159,13 @@ export default defineConfig({
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
       plugins: [
+        {
+          name: "desktop:drawdb",
+          writeBundle({ dir }) {
+            if (!dir) throw new Error("Missing Desktop output directory");
+            packDrawDB(NodePath.join(dir, "drawdb"));
+          },
+        },
         {
           name: "desktop:packaged-patch",
           buildStart() {

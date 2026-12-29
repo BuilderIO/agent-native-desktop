@@ -1,3 +1,4 @@
+import { COMPOSITOR_NATIVE_MANIFEST } from "../../../../../agent-native/upstream/packages/mods/desktop/CompositorSupport.ts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 // The library is reimported with a fresh storage fixture for each test. Keep
@@ -13,6 +14,24 @@ vi.mock("~/lib/utils", () => {
 });
 
 const key = "agent-native:launcher-library:v1";
+
+it("keeps Compositor changes and disk space refusals specific to Get", async () => {
+  const { nativeInstallRefusal } = await import("./launcherError");
+  const changed = "Compositor changed. Reopen the Store to check the installed version.";
+  expect(nativeInstallRefusal("compositor", changed)).toBe("compositorChanged");
+  expect(
+    nativeInstallRefusal(
+      "compositor",
+      "Compositor needs 40 MB of free disk space. Free up space and try again.",
+    ),
+  ).toBe("compositorSpace");
+  expect(nativeInstallRefusal("handy", changed)).toBeUndefined();
+});
+
+it("lists the Compositor version installed by the pinned manifest", async () => {
+  const { nativeExternalListing } = await import("./nativeExternalClient");
+  expect(nativeExternalListing("compositor")?.version).toBe(COMPOSITOR_NATIVE_MANIFEST.version);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -404,11 +423,102 @@ it("restores an installed editor after restart and skips uninstalled editors", a
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
+it("retries a failed build chat write before attaching the tab", async () => {
+  setup();
+  const source = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue({});
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  library.startLocalApp("daymark");
+  const app = library.liveTab("local:daymark")!.app;
+  if (!library.isLocalApp(app)) throw new Error("Missing app");
+  await library.attachBuildThread(app, "local:build");
+  expect(source).toHaveBeenCalledTimes(2);
+  expect(library.liveTab(app.id)?.buildThread).toBe("local:build");
+  expect(library.liveTab(app.id)?.app).toMatchObject({ buildThread: "local:build" });
+});
+
+it.each([true, false])(
+  "opens an app kept in another window (listed preview: %s)",
+  async (hasPreview) => {
+    setup();
+    const app = { id: "daymark", name: "Daymark", draft: true, hasPreview };
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "localList") return { apps: [app] };
+      if (action === "localOpenPreview") throw new Error("Missing app preview.");
+      return { url: "about:blank#saved" };
+    });
+    vi.stubGlobal("launcherPackages", { source });
+    const library = await import("./library");
+    const [draft] = await library.readLocalApps();
+    app.draft = false;
+    await library.openLocalApp(draft!);
+    expect(library.liveTab("local:daymark")).toMatchObject({
+      app: { saved: true },
+      url: "about:blank#saved",
+    });
+  },
+);
+
+it("does not reopen an unfinished app removed in another window", async () => {
+  setup();
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ apps: [{ id: "daymark", name: "Daymark", draft: true }] })
+    .mockResolvedValue({ apps: [] });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const [draft] = await library.readLocalApps();
+  await library.openLocalApp(draft!);
+  expect(library.liveTab("local:daymark")).toBeUndefined();
+  expect(library.activeEditor()).toBeNull();
+});
+
+it("mounts an import only after persistence and recovers the stored chat after a lost reply", async () => {
+  setup();
+  const write = Promise.withResolvers<void>();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "localStartBuild") {
+      await write.promise;
+      throw new Error("lost reply");
+    }
+    return { buildThread: "local:stored" };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const opening = library.startImportedApp("daymark", "Daymark", "local:attempted");
+  expect(library.liveTab("local:daymark")).toBeUndefined();
+  write.resolve();
+  await opening;
+  expect(source).toHaveBeenCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenLastCalledWith({ action: "localCheckImport", id: "daymark" });
+  expect(library.liveTab("local:daymark")).toMatchObject({
+    app: { buildThread: "local:stored" },
+    buildThread: "local:stored",
+  });
+});
+
+it("opens an import verified before the build chat write completed", async () => {
+  setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "localDraftState")
+      return { buildThread: "local:import", reviewedUrl: "about:blank#verified" };
+    if (action === "localOpenPreview") return { url: "about:blank#verified" };
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  await library.startImportedApp("daymark", "Daymark", "local:import");
+  const tab = library.liveTab("local:daymark");
+  expect(tab?.app).toMatchObject({ buildThread: "local:import", hasPreview: true });
+  expect(tab?.buildThread).toBeUndefined();
+  expect(tab?.url).toBe("about:blank#verified");
+});
+
 it("restores a saved local app by ID and keeps a neighboring draft mounted", async () => {
   setup();
   const apps = [
     { id: "draft", name: "Notes", draft: true },
-    { id: "saved", name: "Notes", draft: false },
+    { id: "saved", name: "Notes", draft: false, buildThread: "local:original" },
   ];
   const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
     action === "localList" ? { apps } : { url: "about:blank#" + id },
@@ -421,6 +531,9 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
 
   await library.restoreEditorTab("local:saved", true);
   expect(library.visibleChatEditor()).toBe("local:saved");
+  const tab = library.liveTab("local:saved");
+  expect(tab?.app).toMatchObject({ saved: true, buildThread: "local:original" });
+  expect(tab?.buildThread).toBeUndefined();
   expect(source).toHaveBeenLastCalledWith({ action: "localOpen", id: "saved" });
   source.mockClear();
   await library.restoreEditorTab("local:draft", true);
@@ -1886,6 +1999,9 @@ it("keeps a failed native install out of Recent and exposes readiness before the
     "dbeaverInstall",
     "dbeaverInstall",
   ]);
+  source.mockResolvedValue({ dbeaver: { installed: true, version: "26.3.0" } });
+  await acquire(app, "open");
+  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverLaunch" });
 });
 it("cancels only the AppFlowy request started for the queued mod", async () => {
   const { saved } = setup();
@@ -1977,11 +2093,12 @@ it.each([
   ["lapce", "0.4.6"],
   ["codeedit", "0.3.6"],
   ["drawio", "32.8.8"],
-  ["compositor", "1.9.5"],
+  ["compositor", COMPOSITOR_NATIVE_MANIFEST.version],
   ["bruno", "4.4.0"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],
   ["hex", "3.9.1"],
+  ["handy", "0.10.3"],
   ["helio", "3.18"],
   ["audacity", "4.0.2"],
 ] as const)(
@@ -2147,6 +2264,19 @@ async function openExcalidraw() {
   const pending = () => [...(library.liveTab(app.id)?.pendingMods ?? [])];
   return { library, app, pending };
 }
+
+it("honors a declined reopen until this app gets another change", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "cancelled-trial", update: true }]);
+  library.noteModChanges([{ appId: "posthog", id: "other" }]);
+  expect(pending()).toEqual(["cancelled-trial"]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+  expect(library.liveTab(app.id)?.updatedMods?.has("cancelled-trial")).toBe(false);
+  // Removing the new mod before a reload still leaves the old trial on screen.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+});
 
 it("keeps an updated change pending when the same mod is removed before any reload", async () => {
   const { library, app, pending } = await openExcalidraw();
@@ -2529,6 +2659,14 @@ it.each([
     expected: "downloadFailed",
   },
   {
+    label: "proxy failure across launcher IPC",
+    error: () =>
+      new Error(
+        "Error invoking remote method 'desktop:launcher-source': Error: Can't reach the download address. Check your proxy settings.",
+      ),
+    expected: "unreachable",
+  },
+  {
     label: "DBeaverApp.ts:591 host download message",
     error: () => new Error("DBeaver download returned HTTP 503"),
     expected: "downloadFailed",
@@ -2571,6 +2709,13 @@ it.each([
     } as never,
   });
   expect(outcome).toBe(expected);
+  if (expected === "unreachable") {
+    const { trackDesktopEvent } = await import("~/lib/analytics");
+    expect(trackDesktopEvent).toHaveBeenCalledWith(
+      "desktop.app.install_failed",
+      expect.objectContaining({ errorCategory: "download", downloadReason: "proxy" }),
+    );
+  }
 });
 
 it.each<{
@@ -2949,13 +3094,4 @@ it("keeps an approved Meetily repair cancellable without blocking another Open",
   } finally {
     vi.doUnmock("~/confirmDialog");
   }
-});
-
-it("rejects chat Get for OpenWhispr before contacting the installer", async () => {
-  setup();
-  const source = vi.fn();
-  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
-  const library = await import("./library");
-  expect(await library.acquireById("openwhispr", "get")).toEqual({ status: "unavailable" });
-  expect(source).not.toHaveBeenCalled();
 });

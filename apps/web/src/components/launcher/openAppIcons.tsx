@@ -1,6 +1,7 @@
-import { guestIcon } from "@agent-native/shell/t3Guest";
+import t3 from "../../../../../assets/prod/t3-black-web-apple-touch-180.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
+import kdenlive from "./icons/hosted/kdenlive.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
@@ -19,6 +20,7 @@ import graphviz from "./icons/hosted/graphviz.svg";
 import handy from "./icons/hosted/handy.png";
 import helio from "./icons/hosted/helio.png";
 import openwhispr from "./icons/hosted/openwhispr.svg";
+import anarlog from "./icons/hosted/anarlog.svg";
 import meetily from "./icons/hosted/meetily.svg";
 import hex from "./icons/hosted/hex.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
@@ -89,10 +91,12 @@ const artwork = new Map([
   ["musescore", musescore],
   ["handy", handy],
   ["helio", helio],
+  ["anarlog", anarlog],
   ["meetily", meetily],
   ["openwhispr", openwhispr],
   ["hex", hex],
   ["audacity", audacity],
+  ["kdenlive", kdenlive],
   ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
@@ -127,7 +131,7 @@ const artwork = new Map([
   ["stackedit", stackedit],
   ["storybook", storybook],
   ["svgedit", svgedit],
-  ["t3", `data:image/svg+xml,${encodeURIComponent(guestIcon())}`],
+  ["t3", t3],
 ]);
 
 export function openAppArtwork(id: string) {

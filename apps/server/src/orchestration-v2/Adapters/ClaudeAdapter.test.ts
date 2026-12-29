@@ -741,6 +741,28 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("lowers the compaction threshold only for a thread in eager mode", () => {
+    const options = (eagerCompaction: boolean) =>
+      ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-eager",
+        resume: false,
+        cwd: "/workspace",
+        settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+        environment: { PATH: "/bin" },
+        ...(eagerCompaction ? { eagerCompaction } : {}),
+      });
+    const eager = options(true);
+    assert.equal(eager.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, "35");
+    assert.equal(
+      typeof eager.settings === "object"
+        ? eager.settings.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
+        : undefined,
+      "35",
+    );
+    assert.notInclude(JSON.stringify(options(false)), "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE");
+  });
+
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapter.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,

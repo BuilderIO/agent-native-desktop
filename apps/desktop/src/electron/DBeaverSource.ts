@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- DBeaver source editing runs pinned Git, JDK and Maven inside the isolated launcher profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -7,6 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import type { DBeaverEdition } from "./DBeaverApp.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions } from "./NativeRollback.ts";
 
@@ -104,8 +106,7 @@ const defaultExec: DBeaverSourceExec = {
   run: (file, args, options) =>
     execFileAsync(file, [...args], { ...options, maxBuffer: 64 * 1024 * 1024 }),
   download: async (tool, dest) => {
-    // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
-    const response = await fetch(tool.url, {
+    const response = await fetchStoreDownload(tool.url, {
       credentials: "omit",
       signal: AbortSignal.timeout(300_000),
     });
@@ -165,6 +166,7 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
   );
   const mavenBin = NodePath.join(toolsDir, `maven-${mavenRelease.hash.slice(0, 12)}`, "bin", "mvn");
   let busy: Promise<unknown> | null = null;
+  let queued = new AbortController();
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
@@ -356,7 +358,7 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
     return patch;
   }
 
-  async function build(): Promise<string> {
+  async function build(signal: AbortSignal): Promise<string> {
     const env: NodeJS.ProcessEnv = {
       ...options.env,
       JAVA_HOME: jdkHome,
@@ -365,11 +367,15 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       ),
     };
     await NodeFSP.mkdir(m2Dir, { recursive: true, mode: 0o700 });
-    await exec.run(mavenBin, [...DBEAVER_SOURCE.buildArgs, `-Dmaven.repo.local=${m2Dir}`], {
-      cwd: repoDir,
-      env,
-      timeout: BUILD_TIMEOUT_MS,
-    });
+    await buildSlots.run(
+      () =>
+        exec.run(mavenBin, [...DBEAVER_SOURCE.buildArgs, `-Dmaven.repo.local=${m2Dir}`], {
+          cwd: repoDir,
+          env,
+          timeout: BUILD_TIMEOUT_MS,
+        }),
+      signal,
+    );
     const built = NodePath.join(repoDir, DBEAVER_SOURCE.product);
     if (!(await isFile(NodePath.join(built, "Contents", "MacOS", "dbeaver")))) {
       throw new Error("The DBeaver build finished without an app.");
@@ -379,13 +385,14 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
 
   /** Builds the reviewed changes as a separate edition; the installed app is not touched. */
   async function preview(reviewedPatch: string): Promise<{ readonly editionId: string }> {
+    const { signal } = queued;
     return serialize(async () => {
       if (!(await toolsReady()) || !(await checkoutReady()))
         throw new Error("Set up DBeaver source editing first.");
       const current = await diff();
       if (current !== reviewedPatch)
         throw new Error("The changes moved after review. Review them again.");
-      const built = await build();
+      const built = await build(signal);
       const editionId = NodeCrypto.randomUUID();
       const editions = await readEditions();
       const target = NodePath.join(editionsDir, editionId, "DBeaver.app");
@@ -442,8 +449,18 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       : null;
   }
 
+  /** Drops builds that have not started. A running build finishes. */
+  function stopQueuedBuilds() {
+    queued.abort();
+    queued = new AbortController();
+  }
+
   return {
-    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
+    stopQueuedBuilds,
+    remove() {
+      stopQueuedBuilds();
+      return serialize(() => NodeFSP.rm(base, { recursive: true, force: true }));
+    },
     plan,
     prepare,
     status,

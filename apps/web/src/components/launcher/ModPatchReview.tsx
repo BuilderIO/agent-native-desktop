@@ -1,7 +1,7 @@
 import { FileDiff } from "@pierre/diffs/react";
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import {
@@ -15,6 +15,7 @@ import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { DiffStatLabel } from "../chat/DiffStatLabel";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { DIFF_VIEW_UNSAFE_CSS } from "../diffs/StyledDiffCodeView";
+import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { modPatchForDisplay } from "./modPatchForDisplay";
 
@@ -22,6 +23,7 @@ const OPEN_FILES = 3;
 
 export function ModPatchSummary({ patch }: { readonly patch: string }) {
   const gt = useGT();
+  if (isLargePatch(patch)) return null;
   const renderable = getRenderablePatch(modPatchForDisplay(patch), "mod-review");
   if (renderable?.kind !== "files") return null;
   const stat = getDiffLineStat(renderable.files);
@@ -69,6 +71,8 @@ export function ModPatchDisclosure({
 export function ModPatchReview({ patch }: { readonly patch: string }) {
   const gt = useGT();
   const appearance = useRenderedAppearance();
+  if (isLargePatch(patch))
+    return <BoundedFileView name="changes.patch" text={patch} kind="patch" />;
   const renderable = getRenderablePatch(modPatchForDisplay(patch), "mod-review");
   if (renderable?.kind !== "files") {
     return (
@@ -125,5 +129,128 @@ export function ModPatchReview({ patch }: { readonly patch: string }) {
         })}
       </ul>
     </DiffWorkerPoolProvider>
+  );
+}
+
+const FILE_PAGE_LINES = 250;
+const COLORED_PATCH_MAX_LINES = 2000;
+const COLORED_PATCH_MAX_CHARS = 256 * 1024;
+
+function countLines(text: string) {
+  let count = 1;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) count++;
+  return count;
+}
+
+export function isLargePatch(text: string) {
+  return text.length > COLORED_PATCH_MAX_CHARS || countLines(text) > COLORED_PATCH_MAX_LINES;
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function jsonLine(line: string): ReactNode {
+  const parts: ReactNode[] = [];
+  const pattern =
+    /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+  let at = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = pattern.exec(line))) {
+    if (match.index > at) parts.push(line.slice(at, match.index));
+    const [whole, string, colon, number, literal] = match;
+    if (string !== undefined)
+      parts.push(
+        <span
+          key={key++}
+          className={colon ? "font-medium text-foreground" : "text-info-foreground"}
+        >
+          {string}
+        </span>,
+      );
+    else if (number !== undefined)
+      parts.push(
+        <span key={key++} className="text-warning-foreground">
+          {number}
+        </span>,
+      );
+    else if (literal !== undefined)
+      parts.push(
+        <span key={key++} className="text-warning-foreground">
+          {literal}
+        </span>,
+      );
+    if (colon) parts.push(colon);
+    at = match.index + whole.length;
+  }
+  if (at < line.length) parts.push(line.slice(at));
+  return parts.length ? parts : " ";
+}
+
+function patchLineClass(line: string) {
+  if (line.startsWith("@@")) return "bg-muted/60 text-info-foreground";
+  if (line.startsWith("diff --git") || line.startsWith("---") || line.startsWith("+++"))
+    return "font-semibold text-foreground";
+  if (line.startsWith("+")) return "bg-diff-addition/10 text-diff-addition-foreground";
+  if (line.startsWith("-")) return "bg-diff-deletion/10 text-diff-deletion-foreground";
+  return "";
+}
+
+export function BoundedFileView({
+  name,
+  text,
+  kind,
+}: {
+  name: string;
+  text: string;
+  kind: "json" | "patch" | "readme" | "plain";
+}) {
+  const gt = useGT();
+  const [shown, setShown] = useState(FILE_PAGE_LINES);
+  const lines = text.split("\n");
+  const bytes = new Blob([text]).size;
+  const visible = lines.slice(0, shown);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h3 className="text-sm font-medium">{name}</h3>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {gt`Showing ${{ shown: visible.length }} of ${{ total: lines.length }} lines`} ·{" "}
+          {formatFileSize(bytes)}
+        </span>
+      </div>
+      <pre
+        tabIndex={0}
+        aria-label={name}
+        className="max-h-[45vh] overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
+      >
+        {visible.map((line, index) => (
+          <div
+            key={name + ":" + (index + 1)}
+            className={
+              kind === "patch"
+                ? patchLineClass(line)
+                : kind === "readme" && /^#{1,6}\s/.test(line)
+                  ? "font-semibold text-foreground"
+                  : undefined
+            }
+          >
+            {kind === "json" ? jsonLine(line) : line || " "}
+          </div>
+        ))}
+      </pre>
+      {shown < lines.length && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setShown((current) => Math.min(lines.length, current + FILE_PAGE_LINES))}
+        >
+          {gt`Show more lines`}
+        </Button>
+      )}
+    </div>
   );
 }

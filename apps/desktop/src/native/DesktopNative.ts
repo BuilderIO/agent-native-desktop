@@ -438,7 +438,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (origin === meetingOrigin) {
       const session = background.get(origin);
       if (!session) throw new Error("Meeting session unavailable");
-      watchSession(session, origin);
+      watchSession(session);
       return session;
     }
     const main = mainWindow();
@@ -447,7 +447,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       // start), and the calendar boot takes a lazy accessor, so the background session for this origin is the right one.
       const session = background.get(origin);
       if (session) {
-        watchSession(session, origin);
+        watchSession(session);
         return session;
       }
       throw new Error("Desktop window unavailable");
@@ -478,16 +478,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       candidates[0] ?? (cachedMain.get(origin) === main ? cached.get(origin) : undefined);
     const selected = background.get(origin);
     if (!session && selected) {
-      watchSession(selected, origin);
+      watchSession(selected);
       return selected;
     }
     if (!session) throw new Error("Open this app and sign in first");
     cached.set(origin, session);
     cachedMain.set(origin, main);
-    watchSession(session, origin);
+    watchSession(session);
     return session;
   };
-  const watchSession = (session: Electron.Session, origin: string) => {
+  const watchSession = (adapter: Electron.Session) => {
+    const session = routes.raw(adapter);
     if (watched.has(session)) return;
     // Additive and narrow: one header on requests to the app host, so a sign-in that leaves the app can be
     // returned to this desktop's own gateway. No other origin, and no other request, is touched.
@@ -517,9 +518,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!cookie.httpOnly) return;
       // Every app on the shared origin rolls httpOnly cookies; only an identity change may end a recording,
       // and refresh() revokes exactly then.
-      if (origin === meetingOrigin && background.get(origin) === session)
+      if (background.get(meetingOrigin) === routes.session(session, meetingOrigin))
         void menuSession?.refresh().catch(report);
-      if (origin === calendarOrigin && background.get(origin) === session) {
+      if (background.get(calendarOrigin) === routes.session(session, calendarOrigin)) {
         calendar?.dispose();
         calendar = undefined;
         calendarEnabled = false;
@@ -1510,7 +1511,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       const parent = mainWindow();
       const owned = background.get(meetingOrigin);
       if (!parent || parent.isDestroyed() || !owned) return undefined;
-      watchSession(owned, meetingOrigin);
+      watchSession(owned);
       return {
         contents: guest ?? parent.webContents,
         key: bindings.scope(meetingOrigin) ?? "default",
@@ -2113,7 +2114,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       throw new Error("Native host closed");
     }
     background.set(origin, owned);
-    watchSession(owned, origin);
+    watchSession(owned);
     return owned;
   };
   let resolvingBackground = false;
@@ -2197,7 +2198,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         calendarEnabled = false;
       }
       background.set(origin, session);
-      watchSession(session, origin);
+      watchSession(session);
       if (origin === clipsOrigin) {
         cached.delete(origin);
         cachedMain.delete(origin);

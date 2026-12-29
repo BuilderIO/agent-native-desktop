@@ -5,8 +5,14 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
+import { createCommunityApps, type CommunityRequest } from "./CommunityApps.ts";
 import { exportManifest, readManifest } from "./CommunityManifest.ts";
-import { checkListing, createGitHubApps, parseRepo } from "./GitHubApps.ts";
+import {
+  checkListing,
+  createGitHubApps,
+  parseRepo,
+  type GitHubRevocationSkipContext,
+} from "./GitHubApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { createLocalApps } from "./LocalApps.ts";
 
@@ -127,6 +133,67 @@ it("finds Git for Windows on PATH when importing a Store repository", async () =
   }
 });
 
+it("explains a moved web repository before asking anyone to trust its old owner", async () => {
+  await using root = await temp();
+  const { hub } = setup(root.path);
+  const gitExe = join(root.path, "git.exe");
+  await NodeFSP.writeFile(
+    gitExe,
+    '#!/bin/sh\ncase "$*" in *http.followRedirects=false*fetch*) echo "The requested URL returned error: 301" >&2; exit 128;; esac\nexec git "$@"\n',
+    { mode: 0o755 },
+  );
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+  vi.stubEnv("PATH", root.path + NodePath.delimiter + process.env.PATH);
+  const confirmInstall = vi.fn(async () => true);
+  try {
+    await expect(hub.importRepo("acme/tool", undefined, { confirmInstall })).rejects.toThrow(
+      /moved or changed owners/,
+    );
+    expect(confirmInstall).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("requires consent for the fetched web revision before handing a workspace to the agent", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, {
+    "package.json": JSON.stringify({ scripts: { build: "node build.js" } }),
+    "build.js": "throw Error()",
+  });
+  let blocked = false;
+  const { hub, local, projects } = setup(root.path, {
+    checkRevoked: async (sha) => {
+      if (blocked && sha === repo.first) throw new Error("withdrawn");
+    },
+  });
+  const confirmInstall = vi.fn(async () => false);
+  await expect(hub.importRepo("acme/tool", undefined, { confirmInstall })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(confirmInstall).toHaveBeenCalledWith({
+    repo: "acme/tool",
+    owner: "acme",
+    name: "tool",
+    revision: repo.first,
+    isPrivate: false,
+  });
+  expect(await local.list()).toEqual([]);
+  expect(await NodeFSP.readdir(projects)).toEqual([]);
+  await expect(
+    hub.importRepo("acme/tool", undefined, {
+      confirmInstall: async () => {
+        blocked = true;
+        return true;
+      },
+    }),
+  ).rejects.toThrow("withdrawn");
+  expect(await local.list()).toEqual([]);
+  blocked = false;
+  const { id } = await hub.importRepo("acme/tool", undefined, { confirmInstall: async () => true });
+  expect((await hub.metadata(id))?.revision).toBe(repo.first);
+});
+
 it("imports a public repo as untrusted source beside the app guide and never runs it", async () => {
   await using root = await temp();
   const hook = join(root.path, "ran");
@@ -209,7 +276,7 @@ it("imports a public repo as untrusted source beside the app guide and never run
   expect(await local.list()).toMatchObject([{ id: result.id, name: "tool", draft: true }]);
 });
 
-it("rejects desktop builds with only embedded controls before creating or replacing a workspace", async () => {
+it("routes native imports to their pinned source and protects existing workspaces on update", async () => {
   await using root = await temp();
   const repo = await fixture(
     root.path,
@@ -222,7 +289,10 @@ it("rejects desktop builds with only embedded controls before creating or replac
   );
   const { hub, local, projects } = setup(root.path);
   const url = "https://github.com/Ardour/ardour.git";
-  await expect(hub.importRepo(url)).rejects.toThrow(/desktop.*static web app/i);
+  await expect(hub.importRepo(url)).rejects.toMatchObject({
+    code: "native-app",
+    revision: repo.first,
+  });
   expect(await local.list()).toEqual([]);
   expect(await NodeFSP.readdir(projects)).toEqual([]);
 
@@ -397,9 +467,15 @@ it("does not list an import until its source and Git revision are both in place"
     if (to.endsWith(join("github", "repo.git"))) during = await local.list();
   });
   try {
-    const { id, workspace } = await hub.importRepo("acme/tool");
+    const { id, workspace } = await hub.importRepo("acme/tool", undefined, {
+      installThread: "local:install",
+    });
     expect(during).toEqual([]);
-    expect(await local.list()).toMatchObject([{ id, draft: true }]);
+    const cold = setup(root.path).local;
+    expect(await cold.list()).toMatchObject([
+      { id, draft: true, githubImport: true, installChat: true, buildThread: "local:install" },
+    ]);
+    expect(await cold.draftState(id)).toEqual({ buildThread: "local:install" });
     expect(await local.workspace(id)).toBe(workspace);
     expect(await hub.metadata(id)).toMatchObject({ revision: repo.first });
   } finally {
@@ -1021,4 +1097,331 @@ it("reads back what a local public export writes", async () => {
     "tile-2.png",
   ]);
   expect(read?.skipped).toEqual([]);
+});
+
+it("aborts revoked pinned commits before fetching and revoked HEAD or update targets before materializing", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "index.html": "<h1>v1</h1>" });
+  const local = createLocalApps(join(root.path, "projects"), origin);
+  const blocked = new Set<string>([repo.first]);
+  const remote = vi.fn((name: string) => join(root.path, "hub", `${name}.git`));
+  const hub = createGitHubApps(join(root.path, "projects"), local, {
+    remote,
+    gh: null,
+    checkRevoked: async (sha) => {
+      if (blocked.has(sha))
+        throw new Error("This app revision was blocked and can’t be installed.");
+    },
+  });
+
+  await expect(hub.importRepo("acme/tool", repo.first)).rejects.toThrow("blocked");
+  expect(remote).not.toHaveBeenCalled();
+
+  await expect(hub.importRepo("acme/tool")).rejects.toThrow("blocked");
+  expect(await local.list()).toEqual([]);
+
+  blocked.clear();
+  const imported = await hub.importRepo("acme/tool");
+  const second = await repo.commit({ "index.html": "<h1>v2</h1>" });
+  blocked.add(second);
+  await expect(hub.prepareUpdate(imported.id)).rejects.toThrow("blocked");
+  expect((await hub.metadata(imported.id))?.pending).toBeUndefined();
+});
+
+it("skips public revocations for private repos and distinguishes listed pins from direct public imports", async () => {
+  await using root = await temp();
+  const privateRepo = await fixture(root.path, { "index.html": "<h1>priv1</h1>" }, "acme/private");
+  const publicRepo = await fixture(root.path, { "index.html": "<h1>pub1</h1>" }, "acme/public");
+  const gh = join(root.path, "gh");
+  await NodeFSP.writeFile(gh, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const calls: Array<{ sha: string; failClosed: boolean | undefined }> = [];
+  let outage = true;
+  const blocked = new Set<string>();
+  const remote = vi.fn((name: string, authenticated: boolean) => {
+    if (name === "acme/private" && !authenticated)
+      return `file://${join(root.path, "nope", name)}.git`;
+    return `file://${join(root.path, "hub", name)}.git`;
+  });
+  const { hub } = setup(root.path, {
+    gh,
+    remote,
+    checkRevoked: async (sha, opts) => {
+      calls.push({ sha, failClosed: opts?.failClosed });
+      if (blocked.has(sha))
+        throw new Error("This app revision was blocked and can’t be installed.");
+      if (outage && opts?.failClosed !== false)
+        throw new Error("Could not check for blocked apps. Check your connection and try again.");
+    },
+  });
+
+  const priv = await hub.importRepo("acme/private");
+  expect(await hub.metadata(priv.id)).toMatchObject({
+    isPrivate: true,
+    revision: privateRepo.first,
+  });
+  const privNext = await privateRepo.commit({ "index.html": "<h1>priv2</h1>" });
+  expect((await hub.prepareUpdate(priv.id)).prompt).toContain(privNext);
+  expect(calls).toEqual([]);
+
+  remote.mockClear();
+  await expect(hub.importRepo("acme/public", publicRepo.first)).rejects.toThrow(
+    "Could not check for blocked apps",
+  );
+  expect(remote).not.toHaveBeenCalled();
+  expect(calls.at(-1)).toEqual({ sha: publicRepo.first, failClosed: true });
+
+  const pub = await hub.importRepo("acme/public");
+  expect(calls.at(-1)).toEqual({ sha: publicRepo.first, failClosed: false });
+  const pubNext = await publicRepo.commit({ "index.html": "<h1>pub2</h1>" });
+  expect((await hub.prepareUpdate(pub.id)).prompt).toContain(pubNext);
+  expect(calls.at(-1)).toEqual({ sha: pubNext, failClosed: false });
+
+  outage = false;
+  blocked.add(pubNext);
+  await expect(hub.importRepo("acme/public")).rejects.toThrow("blocked");
+  expect(calls.at(-1)).toEqual({ sha: pubNext, failClosed: false });
+});
+
+it("blocks cached withdrawals across restart and confirms skipped checks for direct public web imports and updates", async () => {
+  await using root = await temp();
+  const cacheDir = join(root.path, "app-data");
+  const privateRepo = await fixture(root.path, { "index.html": "<h1>priv1</h1>" }, "acme/private");
+  const publicRepo = await fixture(root.path, { "index.html": "<h1>pub1</h1>" }, "acme/public");
+  const revokedRepo = await fixture(root.path, { "index.html": "<h1>bad</h1>" }, "acme/revoked");
+  const nativeRepo = await fixture(
+    root.path,
+    { wscript: "", "app.desktop.in": "[Desktop Entry]" },
+    "acme/native",
+  );
+  const gh = join(root.path, "gh");
+  await NodeFSP.writeFile(gh, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+  let online = true;
+  const revoked = [revokedRepo.first];
+  const requests: CommunityRequest[] = [];
+  const transport = async (request: CommunityRequest) => {
+    requests.push(request);
+    if (!online) throw new Error("Dispatch offline");
+    if (request.path === "/_agent-native/community-apps/revocations")
+      return { status: 200, json: { revoked } };
+    return { status: 200, json: {} };
+  };
+  const remote = vi.fn((name: string, authenticated: boolean) => {
+    if (name === "acme/private" && !authenticated)
+      return `file://${join(root.path, "nope", name)}.git`;
+    return `file://${join(root.path, "hub", name)}.git`;
+  });
+  const launch = (options: { cacheDir?: string; disconnected?: boolean } = {}) => {
+    const projects = join(root.path, "projects");
+    const local = createLocalApps(projects, origin);
+    const community = createCommunityApps(
+      local,
+      { metadata: async () => undefined },
+      {
+        ...(options.disconnected ? {} : { transport }),
+        cacheDir: options.cacheDir ?? cacheDir,
+      },
+    );
+    const hub = createGitHubApps(projects, local, {
+      gh,
+      remote,
+      checkRevoked: community.checkRevoked,
+    });
+    return { projects, local, community, hub };
+  };
+
+  // Online check populates the atomic disk cache without prompting.
+  const first = launch();
+  const initialPrompts: GitHubRevocationSkipContext[] = [];
+  const initial = await first.hub.importRepo("acme/public", undefined, {
+    confirmSkippedRevocationCheck: async (context) => {
+      initialPrompts.push(context);
+      return true;
+    },
+  });
+  expect(initialPrompts).toEqual([]);
+  expect(await first.hub.metadata(initial.id)).toMatchObject({
+    repo: "acme/public",
+    revision: publicRepo.first,
+    isPrivate: false,
+  });
+
+  // The service recovered with a withdrawal while the warning was on screen.
+  online = false;
+  await expect(
+    first.hub.importRepo("acme/public", undefined, {
+      confirmSkippedRevocationCheck: async () => {
+        online = true;
+        revoked.push(publicRepo.first);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("blocked");
+  revoked.pop();
+  await first.community.revocations();
+  expect(await first.local.list()).toHaveLength(1);
+
+  // Restart offline: private imports and updates work with no service and no confirmation.
+  online = false;
+  requests.length = 0;
+  const disconnected = launch({ disconnected: true });
+  const privatePrompts: GitHubRevocationSkipContext[] = [];
+  const priv = await disconnected.hub.importRepo("acme/private", undefined, {
+    confirmSkippedRevocationCheck: async (context) => {
+      privatePrompts.push(context);
+      return true;
+    },
+  });
+  const privNext = await privateRepo.commit({ "index.html": "<h1>priv2</h1>" });
+  expect(
+    (
+      await disconnected.hub.prepareUpdate(priv.id, {
+        confirmSkippedRevocationCheck: async (context) => {
+          privatePrompts.push(context);
+          return true;
+        },
+      })
+    ).prompt,
+  ).toContain(privNext);
+  expect(requests).toEqual([]);
+  expect(privatePrompts).toEqual([]);
+
+  // Restart offline: strict listed checks still fail closed without fetching or prompting.
+  const restarted = launch();
+  const strictPrompts: GitHubRevocationSkipContext[] = [];
+  remote.mockClear();
+  await expect(
+    restarted.hub.importRepo("acme/public", publicRepo.first, {
+      confirmSkippedRevocationCheck: async (context) => {
+        strictPrompts.push(context);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("Could not check for blocked apps");
+  expect(remote).not.toHaveBeenCalled();
+  expect(strictPrompts).toEqual([]);
+
+  // Restart offline: known withdrawals from disk cache still block direct public imports and updates.
+  const revokedPrompts: GitHubRevocationSkipContext[] = [];
+  await expect(
+    restarted.hub.importRepo("acme/revoked", undefined, {
+      confirmSkippedRevocationCheck: async (context) => {
+        revokedPrompts.push(context);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("blocked");
+  expect(revokedPrompts).toEqual([]);
+
+  const revokedUpdate = await publicRepo.commit({ "index.html": "<h1>bad-update</h1>" });
+  online = true;
+  revoked.push(revokedUpdate);
+  await launch().community.revocations();
+  online = false;
+  const afterSecondCache = launch();
+  await expect(
+    afterSecondCache.hub.prepareUpdate(initial.id, {
+      confirmSkippedRevocationCheck: async (context) => {
+        revokedPrompts.push(context);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("blocked");
+  expect(revokedPrompts).toEqual([]);
+  expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBeUndefined();
+
+  // Direct public web import/update when refresh fails: never silently skips, confirms and honors Cancel/Continue.
+  const cleanNext = await publicRepo.commit({ "index.html": "<h1>pub2</h1>" });
+  const beforeCount = (await afterSecondCache.local.list()).length;
+  await expect(afterSecondCache.hub.importRepo("acme/public")).rejects.toThrow(
+    "Could not check for blocked apps",
+  );
+  const importPrompts: GitHubRevocationSkipContext[] = [];
+  await expect(
+    afterSecondCache.hub.importRepo("acme/public", undefined, {
+      confirmSkippedRevocationCheck: async (context) => {
+        importPrompts.push(context);
+        return false;
+      },
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(importPrompts).toEqual([
+    { repo: "acme/public", revision: cleanNext, action: "import", usedCache: true },
+  ]);
+  expect(await afterSecondCache.local.list()).toHaveLength(beforeCount);
+
+  const importedOffline = await afterSecondCache.hub.importRepo("acme/public", undefined, {
+    confirmSkippedRevocationCheck: async (context) => {
+      importPrompts.push(context);
+      return true;
+    },
+  });
+  expect(await afterSecondCache.hub.metadata(importedOffline.id)).toMatchObject({
+    repo: "acme/public",
+    revision: cleanNext,
+    isPrivate: false,
+  });
+
+  const updatePrompts: GitHubRevocationSkipContext[] = [];
+  await expect(
+    afterSecondCache.hub.prepareUpdate(initial.id, {
+      confirmSkippedRevocationCheck: async (context) => {
+        updatePrompts.push(context);
+        return false;
+      },
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(updatePrompts).toEqual([
+    { repo: "acme/public", revision: cleanNext, action: "update", usedCache: true },
+  ]);
+  expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBeUndefined();
+
+  const updatedOffline = await afterSecondCache.hub.prepareUpdate(initial.id, {
+    confirmSkippedRevocationCheck: async (context) => {
+      updatePrompts.push(context);
+      return true;
+    },
+  });
+  expect(updatedOffline.prompt).toContain(cleanNext);
+  expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBe(cleanNext);
+
+  // A saved update must not bypass a later withdrawal or a declined offline prompt.
+  await expect(
+    afterSecondCache.hub.prepareUpdate(initial.id, {
+      confirmSkippedRevocationCheck: async () => false,
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  online = true;
+  revoked.push(cleanNext);
+  await expect(afterSecondCache.hub.prepareUpdate(initial.id)).rejects.toThrow("blocked");
+  expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBe(cleanNext);
+  revoked.pop();
+  online = false;
+
+  // Cold offline direct import with no prior cache reports usedCache: false.
+  const cold = launch({ cacheDir: join(root.path, "empty-cache") });
+  const coldPrompts: GitHubRevocationSkipContext[] = [];
+  await expect(
+    cold.hub.importRepo("acme/public", undefined, {
+      confirmSkippedRevocationCheck: async (context) => {
+        coldPrompts.push(context);
+        return false;
+      },
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(coldPrompts).toEqual([
+    { repo: "acme/public", revision: cleanNext, action: "import", usedCache: false },
+  ]);
+
+  // Native desktop repos still hand off to the strict CLI flow without showing the web-import warning.
+  const nativePrompts: GitHubRevocationSkipContext[] = [];
+  await expect(
+    afterSecondCache.hub.importRepo("acme/native", undefined, {
+      confirmSkippedRevocationCheck: async (context) => {
+        nativePrompts.push(context);
+        return true;
+      },
+    }),
+  ).rejects.toMatchObject({ code: "native-app", revision: nativeRepo.first });
+  expect(nativePrompts).toEqual([]);
 });

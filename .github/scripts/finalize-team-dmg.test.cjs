@@ -149,6 +149,9 @@ test("each Desktop version pins the standalone editor archives without following
     "notecraft",
     "mailcraft",
     "lightcraft",
+    "designcraft",
+    "cadcraft",
+    "pdfcraft",
   ];
   assert.deepEqual(
     (await import("../../agent-native/shell/artcraftCatalog.ts")).artcraftCatalog

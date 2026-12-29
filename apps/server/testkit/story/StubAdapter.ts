@@ -246,6 +246,7 @@ export const make = (input: {
             threadId: turn.threadId,
             runId: turn.runId,
             messageId: turn.message.messageId,
+            attachmentIds: turn.message.attachments.map((item) => item.id),
             text: turn.message.text,
             attachments: turn.message.attachments.map((attachment) => attachment.name),
             model: turn.modelSelection.model,

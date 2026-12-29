@@ -233,6 +233,7 @@ interface StartThreadBootstrap {
 
 export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly manualContinuationOfRunId?: RunId;
+  readonly expectedStoppedRunId?: RunId | null;
   readonly message: {
     readonly messageId: MessageId;
     readonly role: "user";
@@ -317,6 +318,7 @@ export interface MergeThreadBackInput extends CommandMetadata {
 }
 
 export interface ResumeThreadQueueInput extends ThreadCommandInput {
+  readonly modelSelection?: ModelSelection;
   readonly runId?: RunId;
 }
 
@@ -1031,6 +1033,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         creationSource: input.creationSource ?? "web",
         threadId: input.threadId,
         messageId: input.message.messageId,
+        ...(input.expectedStoppedRunId === undefined
+          ? {}
+          : { expectedStoppedRunId: input.expectedStoppedRunId }),
         ...(input.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: input.manualContinuationOfRunId }),
@@ -1352,7 +1357,11 @@ export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueu
     dispatch({
       ...(input.runId === undefined
         ? { type: "queue.resume" as const }
-        : { type: "queued-run.start" as const, runId: input.runId }),
+        : {
+            type: "queued-run.start" as const,
+            runId: input.runId,
+            ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+          }),
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
     }),

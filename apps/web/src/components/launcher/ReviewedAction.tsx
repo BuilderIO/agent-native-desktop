@@ -2,7 +2,8 @@ import { hasBackgroundAction, openBackgroundAction } from "./backgroundAction";
 import { useStoreGet } from "./storeGet";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { requestConnectAi } from "~/lib/connectAi";
-import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
+import { useRepairPhase } from "./ReviewedProgress";
 import {
   Elapsed,
   roughDuration,
@@ -103,6 +104,7 @@ export function firstSetupNote(
 ) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
+  if (stage === "waiting" && running && !item.stopping) return gt`Waiting for another install`;
   if (
     item.stopping ||
     item.adaptationChat ||
@@ -161,6 +163,8 @@ function stepLabel(
       return gt`Downloading`;
     case "installing":
       return gt`Setting up tools`;
+    case "waiting":
+      return gt`Waiting for another install`;
     case "building":
       return gt`Building app`;
     case "opening":
@@ -433,7 +437,9 @@ function PendingAction({
     (!item.operation || item.operation === "install");
   return (
     <ActionSlot chat={item.installChat ? (progress ?? chat) : chat}>
-      <ReviewedProgress
+      <ModGetProgress
+        appId={item.appId}
+        modId={item.id}
         label={phase ?? action.label}
         name={item.name}
         detail={installing && !phase ? stepLabel(gt, stage, action.label, item.phase) : undefined}

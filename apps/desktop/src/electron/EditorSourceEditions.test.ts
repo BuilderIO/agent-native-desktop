@@ -14,8 +14,10 @@ import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
+import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
+import { buildSlots } from "./buildSlots.ts";
 import {
   type EditorSourceEditionsOptions,
   BUILD_DISK_FLOOR,
@@ -25,6 +27,7 @@ import {
   editorCommandDeadline,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import * as AppleTools from "./AppleTools.ts";
 import * as AdaptedMods from "./AdaptedMods.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
@@ -119,9 +122,9 @@ async function makeFakeTools(binDir: string, sysroot: string) {
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await writeExe(
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (test)"; fi`,
   );
-  await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
+  await writeExe("cargo", `echo "cargo 1.101.0 (test)"`);
   await writeExe("trunk", `echo "trunk 0.22.2"`);
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
   return [binDir, NodePath.dirname(await gitBinary)].join(NodePath.delimiter);
@@ -143,6 +146,7 @@ async function createTestHarness(
   basePath: string,
   earlierFooter = "Default",
   patches: string[] = [],
+  community?: EditorSourceEditionsOptions["community"],
 ) {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
@@ -295,6 +299,7 @@ async function createTestHarness(
       livePatch?: (spec: EditorSourceSpec, digest: string) => Promise<string | undefined>,
     ) {
       return createEditorSourceEditions(profile, {
+        ...(community && { community }),
         ...(onStage && { onStage }),
         ...(bundledStock && { bundledStock }),
         // Cold Rust builds ask for 10 GiB. Tests never depend on the runner's disk.
@@ -713,6 +718,7 @@ it("uses the build shipped with the app as the original and never builds one", a
   await mgr.viewOriginal("figcraft", true);
   expect(await mgr.activeDist("figcraft")).toMatchObject({
     dir: bundled,
+    original: true,
     preview: false,
     verifyAsset,
   });
@@ -2680,15 +2686,17 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
   ).toBe("{}");
 });
 
-it("loads both bundled LightCraft patches", async () => {
-  const spec = editorSourceById("lightcraft")!;
-  for (const name of ["001-export-memory.patch", "002-toast-contrast.patch"]) {
-    const patch = await NodeFSP.readFile(
-      new URL(`../../../../agent-native/upstream/mods/lightcraft/${name}`, import.meta.url),
-      "utf8",
-    );
-    expect(validEditorPatch(spec, patch, "base")).toBe(true);
-  }
+it.each([
+  ["lightcraft", "001-export-memory.patch"],
+  ["lightcraft", "002-toast-contrast.patch"],
+  ["lightcraft", "003-export-downloads.patch"],
+  ["pdfcraft", "001-web-save-and-export.patch"],
+])("loads the bundled %s patch %s", async (id, name) => {
+  const patch = await NodeFSP.readFile(
+    new URL(`../../../../agent-native/upstream/mods/${id}/${name}`, import.meta.url),
+    "utf8",
+  );
+  expect(validEditorPatch(editorSourceById(id)!, patch, "base")).toBe(true);
 });
 
 it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
@@ -3777,6 +3785,9 @@ it.each(["Default", "Old footer"])(
     expect(bundle).toContain("Custom V1");
     expect(bundle).not.toContain("Custom V0");
     expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    // An update that fits the new base keeps its own Undo.
+    if (earlierFooter === "Default")
+      expect((await reopened.batchPatch(id))?.undo).toEqual([offered.replacement!.id]);
     await reopened.rollback(id);
     expect(await reopened.batchPatch(id)).toMatchObject({
       installed: true,
@@ -4016,6 +4027,93 @@ it("keeps both reviewed mods visible across a bundled base change and respects e
   expect(await reopened.prepare(id)).toBe(workspace);
   expect(await rows(reopened)).toMatchObject([installed, installed]);
 });
+
+it.each(["Update", "Get"])(
+  "replaces an earlier Store mod that a new bundled base conflicts with (%s)",
+  async (entry) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-swap-"));
+    const fixture = await createTestHarness(tmp.path);
+    const id = "figcraft";
+    const signal = new AbortController().signal;
+    const title = (from: string, to: string) =>
+      [
+        "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+        "--- a/apps/figcraft-web/src/web.rs",
+        "+++ b/apps/figcraft-web/src/web.rs",
+        "@@ -1 +1 @@",
+        `-pub const TITLE: &str = "${from}";`,
+        `+pub const TITLE: &str = "${to}";`,
+        "",
+      ].join("\n");
+    const earlier = title("Stock", "Layout V1");
+    const layout = await fixture.add("Layout", title("Stock 2", "Layout V2"), [earlier]);
+    const added = [
+      "diff --git a/crates/ui-egui/src/added.rs b/crates/ui-egui/src/added.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/ui-egui/src/added.rs",
+      "@@ -0,0 +1 @@",
+      "+// Added",
+      "",
+    ].join("\n");
+    const other = await fixture.add("Added", added);
+
+    const original = fixture.makeManager();
+    await original.ensureReviewed(id, async () => true);
+    const workspace = await original.prepare(id);
+    await original.applyReviewed(id, {
+      operation: "install",
+      patches: [
+        { id: id + ":" + NodeCrypto.hash("sha256", earlier), name: "Layout", patch: earlier },
+      ],
+      signal,
+    });
+    const menus = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+    await NodeFSP.writeFile(
+      menus,
+      (await NodeFSP.readFile(menus, "utf8")).replace("Default", "Mine"),
+    );
+    await original.preview(id, await original.diff(id));
+    await original.save(id);
+    const before = await original.activeDist(id);
+
+    await NodeFSP.writeFile(
+      NodePath.join(tmp.path, "patches/004-title.patch"),
+      title("Stock", "Stock 2"),
+    );
+    const failing = fixture.makeManager(async () => {
+      throw new Error("Build stopped");
+    });
+    await expect(failing.upgrade(id, false)).rejects.toThrow("Build stopped");
+    expect(await failing.activeDist(id)).toEqual(before);
+    expect((await failing.batchPatch(id, layout))?.text).toBe(earlier);
+
+    const cold = fixture.makeManager();
+    if (entry === "Update") await cold.upgrade(id, false);
+    else
+      await cold.applyReviewed(id, {
+        operation: "install",
+        patches: [{ id: id + ":" + other, name: "Added", patch: added }],
+        signal,
+      });
+    const reopened = fixture.makeManager();
+    const row = await reopened.batchPatch(id, layout);
+    expect(row).toMatchObject({ installed: true, text: title("Stock 2", "Layout V2") });
+    expect(row?.replacement).toBeUndefined();
+    expect((await reopened.batchPatch(id, other))?.installed).toBe(entry === "Get");
+    const js = NodePath.join((await reopened.activeDist(id))!.dir, "figcraft-web.js");
+    expect(await NodeFSP.readFile(js, "utf8")).toContain('"Mine"');
+    expect((await reopened.status(id)).canRollback).toBe(true);
+    if (entry === "Update") return;
+    await reopened.applyReviewed(id, {
+      operation: "undo",
+      patches: [{ id: id + ":" + other, name: "Added", patch: added }],
+      signal,
+    });
+    expect((await reopened.batchPatch(id, other))?.installed).toBe(false);
+    expect((await reopened.batchPatch(id, layout))?.replacement).toBeUndefined();
+  },
+);
 
 it("retains both reviewed editor listings over saved changes and protects an unsaved draft", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -4349,8 +4447,9 @@ async function excalidrawFixture(
     entryMarker: "Excalidraw",
   };
 
-  const makeMgr = () =>
+  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>) =>
     createEditorSourceEditions(profileDir, {
+      ...(community && { community }),
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
@@ -4681,6 +4780,96 @@ it("names the conflicting files and leaves the old workspace alone when unsaved 
   expect(await mgr1.prepare(id)).toBe(wsDir);
 });
 
+it("restores a Store mod installed during upgrade without a mod ledger", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "store-upgrade-"),
+  );
+  const { makeMgr, wsDir, change, mgr1 } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await NodeFSP.appendFile(NodePath.join(wsDir, "excalidraw-app/index.html"), "<!-- mine -->\n");
+  await mgr1.preview(id, await mgr1.diff(id));
+  await mgr1.save(id);
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const mgr = makeMgr();
+  await mgr.applyReviewed(id, change);
+  const [entry] = (await mgr.checkpoints(id)).checkpoints;
+  await mgr.restoreCheckpoint(id, "original");
+  await expect(NodeFSP.stat(NodePath.join(tmp.path, "community-mods.json"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  const safety = createCommunitySafety(tmp.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const updated = makeMgr(safety);
+  await updated.restoreCheckpoint(id, entry!.id);
+  expect((await updated.batchPatch(id))?.installed).toBe(true);
+});
+
+it("removes the linked Excalidraw origin with its code and guards the damaged-build fallback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-stack-"));
+  const { makeMgr, wsDir, change, rev } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const editor = makeMgr(safety);
+  const lower: string[] = [];
+  for (const name of ["Footer", "Help"]) {
+    await NodeFSP.appendFile(
+      NodePath.join(wsDir, "excalidraw-app/index.html"),
+      "<!-- " + name + " -->\n",
+    );
+    const patch = await editor.diff(id);
+    const sha = patchSha(patch);
+    lower.push(sha);
+    await safety.begin(id, { title: name, sha });
+    await editor.preview(id, patch);
+    await editor.save(id);
+  }
+  const raw = change.patches[0]!.patch;
+  const revision = "b".repeat(40);
+  const patch = await editor.stageImported(id, raw, rev, undefined, false, {
+    title: "Code window",
+    revision,
+    sha: patchSha(raw),
+  });
+  await editor.preview(id, patch);
+  await editor.save(id);
+  expect((await editor.personalEdition(id)).origins?.at(-1)?.revision).toBe(revision);
+  await editor.applyReviewed(id, { ...change, operation: "remove" });
+  const cold = makeMgr(safety);
+  expect((await cold.personalEdition(id)).origins?.map((row) => row.sha)).toEqual(lower);
+  expect((await cold.batchPatch(id))?.installed).toBe(false);
+  revoked = [revision];
+  await safety.assertAllowed(id);
+  await expect(cold.rollback(id)).rejects.toThrow("blocked");
+  const clean = await cold.activeDist(id);
+  await NodeFSP.writeFile(NodePath.join(clean!.dir, "index.html"), "damaged");
+  await expect(makeMgr(safety).activeDist(id)).rejects.toThrow("blocked");
+});
+it("keeps a staged community mod separate across a Store install and removal", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));
+  const id = "excalidraw";
+  const { makeMgr, wsDir, change } = await excalidrawFixture(tmp.path);
+  const revision = "b".repeat(40);
+  const safety = createCommunitySafety(tmp.path, async () => ({
+    status: 200,
+    json: { revoked: [revision] },
+  }));
+  const editor = makeMgr(safety);
+  await NodeFSP.appendFile(NodePath.join(wsDir, "excalidraw-app/index.html"), "<!-- theme -->\n");
+  const patch = await editor.diff(id);
+  const origin = { sha: patchSha(patch), title: "Theme", revision };
+  await safety.begin(id, origin);
+  await editor.applyReviewed(id, change);
+  await safety.assertAllowed(id);
+  expect(await safety.pending(id)).toEqual(origin);
+  await editor.applyReviewed(id, { ...change, operation: "remove" });
+  expect(await editor.diff(id)).toBe(patch);
+  expect(await safety.pending(id)).toEqual(origin);
+  await expect(safety.check(patch, (await safety.pending(id))!)).rejects.toThrow("blocked");
+});
+
 it("installs reviewed Excalidraw without publishing staged or unrelated draft files", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-draft-"));
   const { makeMgr, wsDir, change, mgr1 } = await excalidrawFixture(tmp.path);
@@ -4757,19 +4946,34 @@ describe("unsaved edits across editor transactions", () => {
     upgrade = false,
     header = start[0]!,
     fileName = "app.ts",
+    safety?: ReturnType<typeof createCommunitySafety>,
+    extra = false,
+    onBuild?: (workspace: string, draftFile: string) => Promise<void>,
   ) {
     const opening = start.with(0, header);
     const fixture = await excalidrawFixture(
       root,
-      undefined,
+      onBuild && ((workspace) => onBuild(workspace, fixture.appFile)),
       [...end, ...footer],
       [...top, ...opening],
       title,
       fileName,
     );
-    const { mgr1, appFile, rev, change } = fixture;
+    const { appFile, rev, change } = fixture;
+    const mgr1 = safety ? fixture.makeMgr(safety) : fixture.mgr1;
     if (!agent) return fixture;
     await NodeFSP.writeFile(appFile, full([...opening, title("Stock"), ...end, early]));
+    if (extra)
+      await NodeFSP.writeFile(
+        NodePath.join(fixture.wsDir, "excalidraw-app/theme.ts"),
+        "export const theme = true;\n",
+      );
+    if (safety)
+      await safety.begin(id, {
+        sha: patchSha(await mgr1.diff(id)),
+        title: "Theme",
+        revision: "b".repeat(40),
+      });
     if (upgrade) await addBundledPatch(root, "excalidraw-app/defaults.ts");
     const mods = [
       {
@@ -4898,6 +5102,77 @@ describe("unsaved edits across editor transactions", () => {
     );
     expect(installed).toContain(early);
   });
+  it.each([false, true])(
+    "checks the pending mod before an adapted Store build and keeps its origin (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-adapt-"),
+      );
+      const revision = "b".repeat(40);
+      let revoked = [revision];
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked },
+      }));
+      const adapt = (folder: string) =>
+        setup(NodePath.join(tmp.path, folder), true, upgrade, undefined, undefined, safety);
+      await expect(adapt("blocked")).rejects.toThrow("blocked");
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      revoked = [];
+      const { makeMgr } = await adapt("allowed");
+      expect(await safety.pending(id)).toBeUndefined();
+      expect((await makeMgr(safety).personalEdition(id)).origins).toMatchObject([{ revision }]);
+      revoked = [revision];
+      await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+    },
+  );
+
+  it.each([false, true])(
+    "refuses a community draft withdrawn during an adapted Store build (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-withdraw-"),
+      );
+      const revision = "b".repeat(40);
+      let draftFile = "";
+      let withdrawn = false;
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked: withdrawn ? [revision] : [] },
+      }));
+      await expect(
+        setup(tmp.path, true, upgrade, undefined, undefined, safety, false, async (_, file) => {
+          draftFile = file;
+          withdrawn = true;
+        }),
+      ).rejects.toThrow("blocked");
+      expect(withdrawn).toBe(true);
+      expect(await NodeFSP.readFile(draftFile, "utf8")).toBe(
+        full([...start, title("Stock"), ...end, early]),
+      );
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      expect(await safety.origins(id, undefined)).toEqual([]);
+    },
+  );
+  it.each([false, true])(
+    "keeps the unbuilt part of a community draft pending after an adapted Store build (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-partial-"),
+      );
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked: [] },
+      }));
+      const { makeMgr } = await setup(tmp.path, true, upgrade, undefined, undefined, safety, true);
+      const cold = makeMgr(safety);
+      expect(await cold.diff(id)).toContain("theme.ts");
+      const revision = "b".repeat(40);
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      expect((await cold.personalEdition(id)).origins).toMatchObject([{ revision }]);
+    },
+  );
+
   it("keeps an approved contribution and personal line across a bundled change", async () => {
     await using tmp = await NodeFSP.mkdtempDisposable(
       NodePath.join(NodeOS.tmpdir(), "editor-base-"),
@@ -5473,6 +5748,7 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   await NodeFSP.writeFile(NodePath.join(npmBinDir, "npm-cli.js"), "// fake npm\n");
 
   const rev = await makeFixtureRepo(upstreamDir, {
+    "packages/build-packages.js": "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
     "package.json": `{"name":"super-productivity"}\n`,
     "src/index.html": `<!doctype html><body><base href="./" /><app-root></app-root></body>\n`,
     "src/app/today.ts": `export const FOCUS = false;\nexport const ALL_TASKS = false;\nexport const FRESH = false;\n`,
@@ -5551,7 +5827,9 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
 
   const mgr = makeManager();
   await mgr.ensureTools("super-productivity", async () => true);
-  await mgr.prepare("super-productivity");
+  const workspace = await mgr.prepare("super-productivity");
+  const leftover = NodePath.join(workspace, "packages", `.build-${NodeCrypto.randomUUID()}.cjs`);
+  await NodeFSP.writeFile(leftover, "execAsync(plugin.buildCommand, { cwd: pluginPath })");
 
   // Stock edition is immediately served on prepare with saved=false.
   const stockDist = await mgr.activeDist("super-productivity");
@@ -5570,6 +5848,7 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
     signal: ac.signal,
   });
   const restarted = makeManager();
+  await expect(NodeFSP.stat(leftover)).rejects.toMatchObject({ code: "ENOENT" });
   const moddedDist = await restarted.activeDist("super-productivity");
   expect(moddedDist).toBeDefined();
   expect(moddedDist?.id).not.toBe(stockDist!.id);
@@ -5595,7 +5874,11 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   const afterRetirement = makeManager({ ...spec, additionalReviewedPatches: [] });
   expect(await afterRetirement.batchPatch("super-productivity", sha2)).toBeUndefined();
   expect((await afterRetirement.status("super-productivity")).saved).toBe(true);
-  expect(await afterRetirement.activeDist("super-productivity")).toEqual(saved);
+  expect(saved).toBeDefined();
+  expect(await afterRetirement.activeDist("super-productivity")).toEqual({
+    ...saved,
+    verifyAsset: expect.any(Function),
+  });
 });
 
 async function figAdaptationFixture(root: string) {
@@ -6288,6 +6571,45 @@ it.each(["clean", "dirty"])(
     expect((await mgr.batchPatch(fixture.id))?.installed).toBe(false);
   },
 );
+
+it("waits for a build slot, says so, and cancels at once", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "slot-cancel-"));
+  const stop = new AbortController();
+  const fixture = await savedFigcraft(tmp.path, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60_000,
+  });
+  const compiled = NodePath.join(tmp.path, "compiled");
+  await NodeFSP.writeFile(
+    NodePath.join(tmp.path, "bin/trunk"),
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo "trunk 0.22.2"; exit; fi',
+      '/usr/bin/touch "' + compiled + '"',
+      "exit 1",
+    ].join("\n"),
+  );
+  const waiting = Promise.withResolvers<void>();
+  const mgr = fixture.harness.makeManager(null, undefined, (_app, stage) => {
+    if (stage === "waiting") waiting.resolve();
+  });
+  const entry = (await mgr.batchPatch(fixture.id))!;
+  const release = await buildSlots.acquire();
+  try {
+    const installing = mgr.applyReviewed(fixture.id, {
+      operation: "install",
+      patches: [{ id: "example", name: "Footer", patch: entry.text }],
+      signal: stop.signal,
+    });
+    await Promise.race([waiting.promise, installing]);
+    stop.abort(new Error("User cancelled"));
+    await expect(installing).rejects.toThrow("User cancelled");
+    expect(await NodeFSP.stat(compiled).catch(() => undefined)).toBeUndefined();
+  } finally {
+    release();
+  }
+  expect(await fixture.editions()).toEqual(fixture.before);
+});
 
 it("stops an automatic update build before the disk fills and keeps serving the saved version", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-update-"));
@@ -7227,7 +7549,7 @@ it("packages the EffectCraft web loader and worker through its pinned Cargo task
     NodePath.join(bin, "cargo"),
     `#!/bin/sh
 set -eu
-if [ "$1" = "--version" ]; then echo "cargo 1.100.0 (test)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "cargo 1.101.0 (test)"; exit 0; fi
 test "$*" = "run --locked -p xtask -- web"
 dist="$CARGO_TARGET_DIR/web/dist"
 /bin/mkdir -p "$dist"
@@ -7512,6 +7834,8 @@ if [ "$1" = "install" ]; then /bin/mkdir -p node_modules/vite/bin; : > node_modu
 it.each(["stdout", "stderr"])(
   "retains openDAW's V8 failure on %s despite a long stack and npm's stderr summary",
   async (stream) => {
+    // The fixture simulates the entire toolchain so both streams reach the failing npm build on macOS.
+    using _appleTools = vi.spyOn(AppleTools, "hasAppleTools").mockResolvedValue(true);
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "daw-heap-"));
     const bin = NodePath.join(tmp.path, "bin");
     const npm = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
@@ -7559,7 +7883,6 @@ it.each(["stdout", "stderr"])(
       env: {
         PATH: bin,
         RUSTUP_HOME: tmp.path,
-        DEVELOPER_DIR: tmp.path,
         NODE_OPTIONS: "--enable-source-maps",
       },
       freeBytes: async () => 64e9,
@@ -7571,6 +7894,65 @@ it.each(["stdout", "stderr"])(
     expect(await editions.activeDist(spec.id)).toBeUndefined();
   },
 );
+
+it("rejects a FigCraft preview withdrawn while building and keeps the draft", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-preview-"));
+  const id = "figcraft";
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const harness = await createTestHarness(tmp.path, "Default", [], safety);
+  const editor = harness.makeManager(async (input) => {
+    await harness.buildCommand(input);
+    revoked = [revision];
+  });
+  await editor.ensureTools(id, async () => true);
+  await editor.prepare(id);
+  const patch = await editor.stageReviewed(id);
+  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
+  await safety.check(patch, (await safety.pending(id))!);
+  await expect(editor.preview(id, patch)).rejects.toThrow("blocked");
+  expect(await editor.diff(id)).toBe(patch);
+  expect((await editor.status(id)).preview).toBe(false);
+});
+
+it("refuses a withdrawn FigCraft stack from History and Personal Apps after uninstall", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
+  const id = "figcraft";
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const harness = await createTestHarness(tmp.path, "Default", [], safety);
+  const editor = harness.makeManager();
+  await editor.ensureTools(id, async () => true);
+  const cwd = await editor.prepare(id);
+  const patch = await editor.stageReviewed(id);
+  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
+  await editor.preview(id, patch);
+  await editor.save(id);
+  await safety.keep(id, await editor.modVersion(id));
+  await NodeFSP.appendFile(NodePath.join(cwd, "apps/figcraft-web/src/web.rs"), "// second\n");
+  const next = await editor.diff(id);
+  await safety.begin(id, { sha: patchSha(next), title: "Shortcuts" });
+  await editor.preview(id, next);
+  await editor.save(id);
+  await safety.keep(id, await editor.modVersion(id));
+  const saved = await editor.personalEdition(id);
+  const [last, first] = (await editor.checkpoints(id)).checkpoints;
+  await editor.restoreCheckpoint(id, "original");
+  revoked = [revision];
+  await expect(editor.restoreCheckpoint(id, first!.id)).rejects.toThrow("blocked");
+  await expect(editor.restoreCheckpoint(id, last!.id)).rejects.toThrow("blocked");
+  await expect(editor.rollback(id)).rejects.toThrow("blocked");
+  expect(await editor.diff(id)).toBe("");
+  expect((await editor.personalEdition(id)).patch).toBe("");
+  await editor.remove(id);
+  await safety.removed(id);
+  const cold = harness.makeManager();
+  await cold.ensureTools(id, async () => true);
+  await cold.prepare(id);
+  await expect(cold.restorePersonal(id, saved, "")).rejects.toThrow("blocked");
+});
 
 it("pins personal editions to bundled edits and keeps the restored source private", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -8524,7 +8906,10 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
   });
 });
 
-async function installedMailCraft(root: string) {
+async function installedMailCraft(
+  root: string,
+  community?: ReturnType<typeof createCommunitySafety>,
+) {
   const source = NodePath.join(root, "source");
   const revision = await makeFixtureRepo(source, {
     ...renderPreimages([mailCraftSourcePatch], {}),
@@ -8544,6 +8929,7 @@ async function installedMailCraft(root: string) {
   let compiled = "original";
   let builds = 0;
   const options: EditorSourceEditionsOptions = {
+    ...(community && { community }),
     beforeEditionSwitch: async () => {
       if (running) throw new Error("Quit MailCraft first.");
     },
@@ -8648,6 +9034,32 @@ it("rebuilds missing saved MailCraft output on retry from the unchanged source",
   expect(app.builds()).toBe(2);
 });
 
+it("refuses a withdrawn MailCraft undo before changing the workspace or Dock bundle", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-undo-"));
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const app = await installedMailCraft(tmp.path, safety);
+  const { editions, executable } = app;
+  const id = "mailcraft";
+  const file = NodePath.join(await editions.prepare(id), "crates/core/src/lib.rs");
+  const original = await NodeFSP.readFile(file, "utf8");
+  await NodeFSP.writeFile(file, "pub fn imported() {}\n");
+  const patch = await editions.diff(id);
+  const sha = patchSha(patch);
+  await safety.begin(id, { sha, title: "Imported" });
+  app.compile("imported");
+  await editions.preview(id, patch);
+  await editions.save(id);
+  app.compile("original");
+  await editions.restoreCheckpoint(id, "original");
+  revoked = [sha];
+  await expect(editions.rollback(id)).rejects.toThrow("blocked");
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(original);
+  expect(await editions.diff(id)).toBe("");
+  await safety.assertAllowed(id);
+});
+
 it("verifies the native MailCraft edition separately from its retained browser edition", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "mailcraft-edition-"),
@@ -8702,3 +9114,92 @@ it("verifies the native MailCraft edition separately from its retained browser e
   expect(await editions.activeDist("mailcraft")).toBeUndefined();
   expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
 });
+
+it("retires a withdrawn editor trial without deleting later edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "edited-trial-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
+  const id = "figcraft";
+  await mgr.ensureTools(id, async () => true);
+  const cwd = await mgr.prepare(id);
+  const patch = await mgr.stageReviewed(id);
+  await mgr.preview(id, patch);
+  await NodeFSP.appendFile(NodePath.join(cwd, "apps/figcraft-web/src/web.rs"), "// my edit\n");
+  await expect(mgr.discard(id, "stale")).rejects.toThrow("changed");
+  expect((await mgr.status(id)).previewing).toBe(true);
+  await expect(mgr.discard(id, patch)).resolves.toMatchObject({ dirty: true, previewing: false });
+  expect(await mgr.diff(id)).toContain("my edit");
+});
+
+it("recovers an inactive preview after restart and preserves kept mods and newer edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const path = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  const kept = (await NodeFSP.readFile(path, "utf8")) + "\n// kept\n";
+  await NodeFSP.writeFile(path, kept);
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  for (const after of ["", "my newer edit", "already restored"]) {
+    await NodeFSP.writeFile(path, kept + "// trial\n");
+    const trial = await mgr.preview("figcraft", await mgr.diff("figcraft"));
+    if (after) await NodeFSP.writeFile(path, after === "already restored" ? kept : kept + after);
+    const reopened = harness.makeManager();
+    expect(await reopened.status("figcraft")).toMatchObject({
+      preview: true,
+      previewing: false,
+      inactivePreviewId: trial.editionId,
+    });
+    await expect(reopened.discardInactivePreview("figcraft", "another-build")).rejects.toThrow(
+      "preview changed",
+    );
+    const result = await reopened.discardInactivePreview("figcraft", trial.editionId);
+    expect(result).toMatchObject({ preview: false, saved: true, dirty: after === "my newer edit" });
+    expect(await NodeFSP.readFile(path, "utf8")).toBe(
+      after === "my newer edit" ? kept + after : kept,
+    );
+  }
+});
+
+it.each([false, true])(
+  "unblocks installs, editing, rollback and removal after a cancelled trial (restart %s)",
+  async (restart) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "editor-src-"),
+    );
+    const harness = await createTestHarness(tmp.path);
+    const mgr = harness.makeManager();
+    const id = "figcraft";
+    await mgr.ensureTools(id, async () => true);
+    const workspace = await mgr.prepare(id);
+    // Older clients closed the confirmation without discarding the built changes.
+    const patch = await mgr.stageReviewed(id);
+    const trial = await mgr.preview(id, patch);
+    const editor = restart ? harness.makeManager() : mgr;
+    const status = await editor.status(id);
+    expect(status).toMatchObject({ preview: true, previewing: !restart });
+    if (restart) {
+      expect(status.inactivePreviewId).toBe(trial.editionId);
+      await editor.discardInactivePreview(id, trial.editionId);
+    } else {
+      await editor.discard(id, patch);
+    }
+    expect(await editor.diff(id)).toBe("");
+    expect(await editor.stageReviewed(id)).toBe(patch);
+    await editor.discard(id, patch);
+    await NodeFSP.appendFile(
+      NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+      "// my change\n",
+    );
+    await editor.preview(id, await editor.diff(id));
+    await editor.save(id);
+    await editor.rollback(id);
+    expect((await editor.status(id)).saved).toBe(false);
+    await editor.remove(id);
+    expect((await editor.status(id)).prepared).toBe(false);
+  },
+);

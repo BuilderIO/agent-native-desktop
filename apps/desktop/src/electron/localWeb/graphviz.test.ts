@@ -1,3 +1,4 @@
+import LZString from "lz-string";
 import * as NodeVM from "node:vm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -205,7 +206,10 @@ describe("Graphviz draft persistence pageFix", () => {
         return node;
       },
     };
+    const share = new EventTarget();
+    const shareUrl = { value: "", style: { display: "none" }, select: vi.fn() };
     const context = {
+      URL,
       window: win,
       globalThis: {} as Record<string, unknown>,
       GraphvizOnline: graphvizOnline,
@@ -230,6 +234,8 @@ describe("Graphviz draft persistence pageFix", () => {
           return el;
         },
         querySelector: (selector: string) => {
+          if (selector === "#share") return share;
+          if (selector === "#shareurl") return shareUrl;
           if (selector === "#engine select") return engineEl;
           if (selector === "#format select") return formatEl;
           if (selector === `[${GRAPHVIZ_STORAGE_WARNING_ATTR}]`) return banners[0] ?? null;
@@ -252,6 +258,12 @@ describe("Graphviz draft persistence pageFix", () => {
     return {
       store,
       banners,
+      share,
+      shareUrl,
+      decode: (value: string) =>
+        (
+          context.globalThis.LZString as { decompressFromEncodedURIComponent(s: string): string }
+        ).decompressFromEncodedURIComponent(value),
       getDot: () => dot,
       setThrowOnWrite: (next: boolean) => {
         throwOnWrite = next;
@@ -300,6 +312,23 @@ describe("Graphviz draft persistence pageFix", () => {
       },
     };
   }
+
+  it("shares the current diagram offline and reads compressed links before the editor starts", () => {
+    const page = runPage({ search: "?compressed=old&private=unused" });
+    const dot = 'digraph { "🦊" -> "A & B + #" }';
+    page.typeDot(dot);
+    const upstream = vi.fn();
+    page.share.addEventListener("click", upstream);
+    page.share.dispatchEvent(new Event("click", { cancelable: true }));
+    expect(upstream).not.toHaveBeenCalled();
+    expect(page.shareUrl.select).toHaveBeenCalled();
+    const link = new URL(page.shareUrl.value);
+    expect(link.origin + link.pathname).toBe("https://dreampuf.github.io/GraphvizOnline/");
+    expect([...link.searchParams.keys()]).toEqual(["engine", "format", "compressed"]);
+    const receiver = runPage({ ready: false });
+    expect(link.searchParams.get("compressed")).toBe(LZString.compressToEncodedURIComponent(dot));
+    expect(receiver.decode(link.searchParams.get("compressed")!)).toBe(dot);
+  });
 
   it("attaches the persistence script as Graphviz Online's early pageFix", () => {
     expect(graphviz.pageFix).toBe(graphvizPersistScript);

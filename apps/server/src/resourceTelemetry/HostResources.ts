@@ -34,7 +34,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Config from "../config.ts";
-import { macAgentUsage } from "./Model.ts";
+import { macAgentUsage, macCpuUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
 
@@ -1245,6 +1245,16 @@ const make = Effect.fn("makeHostResources")(function* () {
     const overLimit = appBytes > MAC_MEMORY_WARNING_BYTES;
     const roots = agentScope.processes?.roots;
     const macAgents = overLimit && roots?.size ? macAgentUsage(roots, footprints) : [];
+    // macOS has no per-agent CPU accounting, so the sidecar measures the processes while it matters.
+    const macCpu =
+      platform === "darwin" && next.cpu !== "none"
+        ? yield* nativeTelemetry.sampleNow.pipe(
+            Effect.map(({ snapshot }) => macCpuUsage(process.pid, roots ?? new Map(), snapshot)),
+            // Bounds the command write too: a stalled sidecar must not hold up the warning.
+            Effect.timeout("2 seconds"),
+            Effect.orElseSucceed(() => null),
+          )
+        : null;
     // One normal poll can be a blip. Two clear the dismissal even inside the episode gap.
     if (platform === "darwin" && previous.memory === "none" && next.memory === "none") {
       yield* Ref.set(macWarning, null);
@@ -1262,7 +1272,9 @@ const make = Effect.fn("makeHostResources")(function* () {
       : null;
     const agentUsage =
       agents === undefined || (next.memory === "none" && next.cpu === "none")
-        ? macAgents
+        ? overLimit
+          ? macAgents
+          : (macCpu?.agents ?? [])
         : yield* Effect.forEach(agents.scopes, (scope) =>
             Effect.all([
               readFile(`${root}${scope.path}/memory.current`),
@@ -1301,6 +1313,9 @@ const make = Effect.fn("makeHostResources")(function* () {
                 }
               : null,
           }
+        : {}),
+      ...(macCpu && macCpu.appCores >= MIN_REPORTED_CPU_CORES
+        ? { appCpuCores: roundCores(macCpu.appCores) }
         : {}),
       diskFreeBytes: next.disk === "none" || disk === null ? null : roundCoarsely(disk.free),
       severeSince: since,

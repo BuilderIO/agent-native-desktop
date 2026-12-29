@@ -15,6 +15,7 @@ import { AppTile } from "./StoreArt";
 import { StoreCapability } from "./StoreCapability";
 import { appLink } from "./storeLinks";
 import { StoreDetailHeader } from "./StoreShare";
+import { officialAppInstallItem, StoreInstallCount } from "./StoreInstallCount";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { useWorkspaceSubtitle } from "./storeCatalogSearch";
@@ -110,6 +111,7 @@ export function WorkspaceAppDetail({
         }
       >
         {category && <p className="text-xs text-muted-foreground">{category}</p>}
+        <StoreInstallCount kind="app" item={officialAppInstallItem(detail.catalogId)} />
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
         {installed && (

@@ -11,6 +11,7 @@ type Submission = {
   reviewedDigest: string;
   account: string;
   repo?: string;
+  modPath?: string;
   receiptId?: string;
   action: "modPublish" | "modSubmit" | "communityDraft" | "communityPublish";
 };
@@ -65,29 +66,58 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
             JSON.stringify({ app: request.id, confirmation }) +
             ".",
         publishing
-          ? "Only publish the approved version on GitHub and in Apps & Mods."
+          ? app
+            ? "Only publish the approved version on GitHub and in Apps & Mods."
+            : "Run basic checks, publish the reviewed mod to the author's agent-native-mods GitHub repository and verify the listing in Apps & Mods."
           : request.action === "communityPublish"
-            ? "Submit only the listing for the existing public repository for review. Do not push."
+            ? "Publish only the listing for the existing public repository to Apps & Mods. Do not push."
             : "Private review only. Do not publish.",
         "Use only this tool. Never send files yourself. Report the verified result and next step briefly. On failure stop, without retrying the submission.",
       ].join(" "),
     (key, messageId, current) => {
       async function apply(): Promise<AppControlResult> {
         const result = await source(request);
+        const submission =
+          request.action === "communityPublish"
+            ? (result.submission as
+                | { repo?: string; revision?: string; status?: "approved" | "pending" }
+                | undefined)
+            : undefined;
         if (
-          request.action === "communityPublish" &&
-          result.submission?.repo &&
-          result.submission.repo === request.repo &&
-          result.submission.status === "pending"
+          submission?.repo &&
+          submission.repo === request.repo &&
+          (submission.status === "approved" || submission.status === "pending")
         ) {
-          receipt = { id: result.submission.repo, status: "pending", repo: result.submission.repo };
+          receipt = {
+            id: submission.repo,
+            status: submission.status,
+            repo: submission.repo,
+            ...(submission.revision ? { revision: submission.revision } : {}),
+          };
           trackPublishCompleted("app");
+          const repoUrl = submission.revision
+            ? "https://github.com/" + receipt.repo + "/tree/" + submission.revision
+            : "https://github.com/" + receipt.repo;
           return {
             status: "ok",
-            message: "Submitted for review. Repository: https://github.com/" + receipt.repo,
+            message:
+              submission.status === "approved"
+                ? "Published and listed in Apps & Mods. Repository: " + repoUrl
+                : "Submitted for review. Repository: " + repoUrl,
           };
         }
         const verified = request.action === "communityPublish" ? undefined : result.receipt;
+        if (
+          request.action === "modPublish" &&
+          verified &&
+          (verified.status === "blocked" || verified.status === "rejected")
+        ) {
+          receipt = verified;
+          return toolError(
+            "failed",
+            verified.reason ?? "Basic checks blocked this mod. Nothing was uploaded to GitHub.",
+          );
+        }
         if (
           !verified ||
           (publishing &&
@@ -95,8 +125,9 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
               verified.status === "approved" &&
               verified.repo &&
               verified.revision &&
-              verified.id === request.receiptId &&
-              verified.repo === request.repo
+              (!request.receiptId || verified.id === request.receiptId) &&
+              verified.repo === request.repo &&
+              (!request.modPath || !verified.path || verified.path === request.modPath)
             ))
         )
           return toolError(
@@ -105,17 +136,21 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
           );
         receipt = verified;
         if (publishing) trackPublishCompleted("mod");
+        const publishedUrl =
+          verified.repo && verified.revision
+            ? "https://github.com/" +
+              verified.repo +
+              "/tree/" +
+              verified.revision +
+              (verified.path ? "/" + verified.path : "")
+            : undefined;
         return {
           status: "ok",
-          message:
-            verified.repo && verified.revision
-              ? "Published and verified. Share https://github.com/" +
-                verified.repo +
-                "/tree/" +
-                verified.revision
-              : "Private review status: " +
-                verified.status +
-                ". Public release requires a separate click on Publish on GitHub.",
+          message: publishedUrl
+            ? "Published and verified. Share " + publishedUrl
+            : "Review status: " +
+              verified.status +
+              ". Public release requires a separate click on Publish on GitHub.",
         };
       }
       pending.set(messageId, { key, id, current, apply: () => (applying = apply()) });

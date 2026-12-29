@@ -246,6 +246,15 @@ export function getUserQueuedThreadRuns(
   );
 }
 
+export function heldBuildRunId(projection: Projection, latestStatus: Run["status"] | undefined) {
+  // A stopped turn must continue before its follow-ups, including after a usage limit.
+  if (latestStatus === "interrupted" || latestStatus === "failed" || latestStatus === "cancelled")
+    return undefined;
+  return deriveThreadQueueWorkflowState(projection).queuedRuns.find(
+    ({ run, message }) => run.queueHeld && message !== undefined,
+  )?.run.id;
+}
+
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
   resolve: M = mSource,

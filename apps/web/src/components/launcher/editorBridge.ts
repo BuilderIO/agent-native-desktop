@@ -48,6 +48,8 @@ import {
   openDrawingChat,
   openPhotoCopy,
   subscribeEditorMod,
+  editorPaneHidden,
+  subscribeEditorDeparture,
 } from "./library";
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
@@ -61,8 +63,8 @@ const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 const isPin = Schema.is(
   Schema.Struct({
-    documentId: Schema.String,
-    page: Schema.String,
+    documentId: Schema.String.check(Schema.isMaxLength(512)),
+    page: Schema.String.check(Schema.isMaxLength(512)),
     x: Schema.Finite,
     y: Schema.Finite,
   }),
@@ -75,11 +77,15 @@ type Editor = {
   scene: (input: SceneRequest, pinned?: boolean) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  // The last board announced. It outlasts hiding, so the same board can be recognised on return.
+  lastCanvas?: string | undefined;
   documentId?: string | undefined;
   page?: string | undefined;
   sceneId: symbol;
   // What the guest says the board holds, so a reload of the same drawing can be told apart.
   fingerprint?: string | undefined;
+  // Changes with every edit, even when the board holds the same elements.
+  revision?: string | undefined;
   codeWindow?: boolean;
   lastFrames?:
     | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
@@ -118,6 +124,7 @@ const reloadedGrants = new Map<
     origin: string;
     environment: string | null;
     fingerprint: string;
+    revision: string | undefined;
     at: number;
   }
 >();
@@ -204,6 +211,20 @@ function visibleEditorFrame(key: string) {
     : null;
 }
 
+// Showing a hidden pane registers it again. The same mounted frame, page and revision is the same view.
+function sameEditorFrame(
+  before: Grant["capture"],
+  now: NonNullable<ReturnType<typeof visibleEditorFrame>>,
+) {
+  return (
+    before === now ||
+    (before.kind === now.kind &&
+      before.key === now.key &&
+      before.token === now.token &&
+      before.getElement?.() === now.getElement?.())
+  );
+}
+
 // A FigCraft frame owns every layer up to the next frame.
 function groupFrames(elements: Creation["elements"]) {
   const groups: Creation["elements"][number][][] = [];
@@ -258,7 +279,8 @@ export async function createVisibleContent(
   const bridge = id && editors.get(id);
   if (!bridge) return refused("frame-hidden");
   const grant = bridge.grants.get(threadId);
-  if (!bridge.canvas || !grant) return refused("grant-revoked");
+  if (!grant) return refused("grant-revoked");
+  if (!bridge.canvas) return refused("frame-hidden");
   // Recheck the live guest before asking for approval, even on a restored turn.
   const types = canvasCreationTypes(id, bridge.codeWindow);
   if (
@@ -297,7 +319,8 @@ export async function createVisibleContent(
     if (images.length && grant.imageSelection !== currentAppSelection(grant.capture.key))
       return "capture-changed";
     const frame = visibleEditorFrame(grant.capture.key);
-    if (grant.capture !== frame) return frame ? "capture-changed" : "frame-hidden";
+    if (!frame) return "frame-hidden";
+    if (!sameEditorFrame(grant.capture, frame)) return "capture-changed";
     // Only a local refusal before dispatch is retryable. A guest reply, even
     // "post-busy", cannot give a spent grant back to the chat.
     return bridge.busy ? "post-busy" : undefined;
@@ -429,6 +452,12 @@ type CanvasPost = {
 };
 const posts = new Map<string, CanvasPost>();
 
+let chatEpoch = 0;
+export function leaveCanvasChat(threadId: string) {
+  chatEpoch++;
+  for (const key of posts.keys())
+    if (key.startsWith("assistant-discussion-mention:" + threadId + ":")) posts.delete(key);
+}
 export function canvasPost(messageId: string) {
   const post = posts.get(messageId);
   return post?.current() ? post : undefined;
@@ -446,7 +475,14 @@ export async function runCanvasPost(
   const post = currentPost();
   const live = () => onScreen() && !!post && currentPost() === post;
   const denied = { available: false, applied: false, reason: "guest-stale-target" };
-  if (!post || !live() || post.busy || post.edited) return denied;
+  if (
+    !post ||
+    !live() ||
+    post.busy ||
+    post.edited ||
+    (post.app === "figcraft" && (post.read || input.operation !== "readElements"))
+  )
+    return denied;
   post.busy = true;
   try {
     if (input.operation === "readElements") {
@@ -693,12 +729,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
   const roster = () => {
     const target = mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null;
-    if (!target || !isCanvasEditor(app) || !target.canvasHandles) return target;
-    const allowed = ({ handle }: { handle: string }) => target.canvasHandles?.has(handle);
+    if (!target || app !== "figcraft") return target;
     return {
       ...target,
-      assistants: target.assistants.filter(allowed),
-      editorRecipients: (target.editorRecipients ?? []).filter(allowed),
+      assistants: [],
+      editorRecipients: (target.editorRecipients ?? []).filter((entry) =>
+        target.canvasProviders?.has(entry.editorProvider),
+      ),
     };
   };
   const sync = () => {
@@ -717,6 +754,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   // Only a successful callback from this exact setup may resume this post. Dismissal
   // and replacement clear the pending request before any later sign-in can use it.
   let documentEpoch = 0;
+  const stopDeparture =
+    app === "figcraft"
+      ? subscribeEditorDeparture(id, () => {
+          documentEpoch++;
+        })
+      : undefined;
   let cancelSetup: (() => void) | undefined;
   function connectRecipient() {
     return new Promise<string | undefined>((resolve) => {
@@ -784,11 +827,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     });
   }
   const posted = new Set<string>();
+  let latestPin = 0;
   // A guest can only stop a delivery it started on this port.
   const stops = new Map<string, () => void>();
   async function mention(raw: unknown, connected: (handle: string) => void) {
     if (
       activeEditor() !== id ||
+      (app === "figcraft" && editorPaneHidden()) ||
       environment !== readPrimaryEnvironmentId() ||
       !raw ||
       typeof raw !== "object"
@@ -802,10 +847,19 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       !roster()?.assistants.length &&
       !roster()?.editorRecipients?.length;
     posted.add(deliveryId);
+    const pinNumber = app === "figcraft" ? ++latestPin : undefined;
+    const epoch = documentEpoch;
+    const departure = chatEpoch;
+    const superseded = () => pinNumber !== undefined && pinNumber !== latestPin;
     let delivered = false;
     try {
       const handle = connecting ? await connectRecipient() : requested;
-      if (!handle) return false;
+      if (
+        !handle ||
+        superseded() ||
+        (pinNumber !== undefined && (epoch !== documentEpoch || departure !== chatEpoch))
+      )
+        return false;
       const target = roster();
       if (
         !target ||
@@ -831,8 +885,11 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
       )
         return false;
-      const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
-      const pinned = isCanvasEditor(app) && !!target.canvasHandles;
+      const anchor =
+        app === "figcraft" && isPin(pin)
+          ? { documentId: pin.documentId, page: pin.page, x: pin.x, y: pin.y }
+          : undefined;
+      const pinned = target.canvasApps?.has(app);
       if (app === "figcraft" && pinned && !anchor) return false;
       if (
         anchor &&
@@ -858,10 +915,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         selection?.metadata.count === 1
           ? selection.metadata.editTarget
           : undefined;
-      const editTarget = typeof selected === "string" ? selected : undefined;
+      const editTarget = app !== "figcraft" && typeof selected === "string" ? selected : undefined;
       const documentId = anchor?.documentId ?? layer?.documentId;
       const scene = bridge.sceneId;
-      const epoch = documentEpoch;
       const canvas: CanvasPost | undefined =
         pinned && bridge.canvas && (anchor || layer || drawing)
           ? {
@@ -871,6 +927,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
               read: false,
               busy: false,
               current: () =>
+                !superseded() &&
                 epoch === documentEpoch &&
                 mentionsEnabled &&
                 !lifetime.signal.aborted &&
@@ -888,6 +945,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         canvas && (anchor || editTarget)
           ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
           : "";
+      if (context.length >= 8000) return false;
       let bound: string | undefined;
       let answered = false;
       const stopRequest = isCanvasEditor(app) ? new AbortController() : undefined;
@@ -918,9 +976,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ...message,
           ...(canvas && {
             bindCanvas(threadId: string) {
-              if (lifetime.signal.aborted || bound || answered) return;
+              if (
+                lifetime.signal.aborted ||
+                bound ||
+                answered ||
+                superseded() ||
+                epoch !== documentEpoch ||
+                (pinNumber !== undefined && departure !== chatEpoch)
+              )
+                return false;
               bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
               posts.set(bound, canvas);
+              return true;
             },
           }),
           ...(provider ? { editorProvider: provider.editorProvider } : {}),
@@ -1028,7 +1095,15 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     grants: new Map(),
   };
   editors.set(id, bridge);
+  let actionsRequested = false;
   port.onmessage = ({ data }) => {
+    if (app === "figcraft" && data?.type === "requestFigcraftActions" && !actionsRequested) {
+      actionsRequested = true;
+      void import("./figcraftActions").then(({ syncFigcraftActions }) => {
+        if (!lifetime.signal.aborted) stopMods.push(syncFigcraftActions(port));
+      });
+      return;
+    }
     // Only the installed comment tool on the local drawing can request the roster.
     if (
       data?.type === "commentsReady" &&
@@ -1072,6 +1147,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
           ? data.fingerprint
           : undefined;
+      const revision =
+        typeof data.revision === "string" && /^[0-9a-f]{1,8}$/.test(data.revision)
+          ? data.revision
+          : undefined;
       // A guest that has not got a board yet announces none: keep waiting for the real one.
       const announced = typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target);
       // Hiding a drawing clears its target. Showing it mints a new one even for the same board.
@@ -1081,6 +1160,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           bridge.sceneId = Symbol();
         }
         bridge.fingerprint = fingerprint;
+        bridge.revision = revision;
       }
       const stashed = announced ? reloadedGrants.get(id) : undefined;
       if (announced) reloadedGrants.delete(id);
@@ -1090,13 +1170,16 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         stashed.origin === origin &&
         stashed.environment === environment &&
         stashed.fingerprint === fingerprint &&
+        stashed.revision === revision &&
         Date.now() - stashed.at <= RELOAD_WINDOW_MS
           ? stashed.grant
           : undefined;
       const capture = carried && currentAppCaptureTarget(carried.capture.key);
       const first = !bridge.canvas && bridge.grants.size === 0;
-      // Any board change revokes every chat's target. Only the one reload carry survives.
-      bridge.grants.clear();
+      // Any board change revokes every chat's target. Only the one reload carry survives. A drawing
+      // that hides or takes a click without changing announces the same target again.
+      if (!drawing || (announced && data.target !== bridge.lastCanvas)) bridge.grants.clear();
+      if (announced) bridge.lastCanvas = data.target;
       if (carried && first && capture && carried.expires > Date.now())
         bridge.grants.set(carried.threadId, { ...carried, capture });
       bridge.codeWindow = data.codeWindow === true;
@@ -1280,6 +1363,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
   }
   return () => {
+    stopDeparture?.();
     lifetime.abort();
     for (const unsubscribe of stopMods) unsubscribe();
     stop?.();
@@ -1295,12 +1379,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     );
     const newest = Math.max(...live.map((grant) => grant.at));
     const [only, ...rest] = live.filter((grant) => grant.at === newest);
-    if (drawing && only && !rest.length && bridge.fingerprint)
+    // A hidden drawing can't be told from its replacement, so its target ends here.
+    if (drawing && only && !rest.length && bridge.fingerprint && bridge.canvas)
       reloadedGrants.set(id, {
         grant: only,
         origin,
         environment,
         fingerprint: bridge.fingerprint,
+        revision: bridge.revision,
         at: Date.now(),
       });
     publishAppSelection(key, id, name, null);

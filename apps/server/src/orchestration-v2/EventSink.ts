@@ -55,6 +55,10 @@ import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
+type PlannedCommandEvent = OrchestrationV2DomainEvent & {
+  readonly updateDelegatedCompletionOnlyRunId?: RunId;
+};
+
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
   {
@@ -250,7 +254,7 @@ export interface EventSinkV2Shape {
     readonly threadId: ThreadId;
     readonly commandType: string;
     readonly acceptedAt: DateTime.Utc;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly events: ReadonlyArray<PlannedCommandEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
     readonly cancelUnsettledEffects?: EffectCancellation;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
@@ -760,22 +764,27 @@ const layerBase: Layer.Layer<
 
     // The enclosing write or commit span already traces this per-event projection merge.
     const updateDelegatedCompletionOnly = Effect.fnUntraced(function* (
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+      events: ReadonlyArray<PlannedCommandEvent>,
       includesRun: (runId: RunId) => boolean,
     ) {
-      return yield* Effect.forEach(events, (event) =>
+      const staged = new Map<RunId, OrchestrationV2Run>();
+      return yield* Effect.forEach(events, (planned) =>
         Effect.gen(function* () {
-          if (event.type !== "run.updated" || !includesRun(event.payload.id)) return event;
-          const { runs } = yield* projectionStore.getThreadRecords(event.threadId, ["runs"], {
-            runIds: [event.payload.id],
-          });
-          const current = runs[0];
-          return current === undefined
-            ? event
-            : {
-                ...event,
-                payload: { ...current, delegatedCompletion: event.payload.delegatedCompletion },
-              };
+          if (planned.type !== "run.created" && planned.type !== "run.updated") return planned;
+          const { updateDelegatedCompletionOnlyRunId, ...event } = planned;
+          const id = event.payload.id;
+          let payload = event.payload;
+          if (
+            event.type === "run.updated" &&
+            (id === updateDelegatedCompletionOnlyRunId || includesRun(id))
+          ) {
+            // Stop can interrupt this run earlier in the same command before disposing its cohort.
+            const current = staged.get(id) ?? (yield* projectionStore.getRun(event.threadId, id));
+            if (current !== undefined)
+              payload = { ...current, delegatedCompletion: payload.delegatedCompletion };
+          }
+          staged.set(id, payload);
+          return { ...event, payload };
         }),
       );
     });
@@ -1417,7 +1426,8 @@ const layerBase: Layer.Layer<
               ? yield* Effect.forEach(input.events, keepStoredGoal)
               : input.events;
           const normalized = yield* normalizeEvents(
-            runId === undefined
+            runId === undefined &&
+              !input.events.some((event) => event.updateDelegatedCompletionOnlyRunId !== undefined)
               ? events
               : yield* updateDelegatedCompletionOnly(events, (id) => id === runId),
           );

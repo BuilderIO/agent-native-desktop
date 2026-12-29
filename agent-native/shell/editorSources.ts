@@ -545,6 +545,12 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
         previousPatchIds: sourcePackages["figcraft-check-tap-zones"].previousPatchIds,
       },
+      {
+        name: sourcePackages["figcraft-explode-layers"].manifest.title,
+        description: sourcePackages["figcraft-explode-layers"].manifest.description,
+        sha256: sourcePackages["figcraft-explode-layers"].patchId,
+        previousPatchIds: sourcePackages["figcraft-explode-layers"].previousPatchIds,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
@@ -554,6 +560,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "24784f1552471dad877558495d2f3acfc50430c5",
     canvasId: "figcraft_canvas",
+    baseOnlyPaths: ["crates/ui-egui/locales/en.toml"],
     editableRoots: ["apps/figcraft-web/", "crates/"],
   },
   {
@@ -579,6 +586,10 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
           "Edge-to-edge canvas under a compact dark header, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e",
         previousPatchIds: [
+          "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+          "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
+          "26d6f74768db936f0689cdcc5faeda1ca44d6e15edfea6b02cc91e0defaf9606",
+          "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
           "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
           "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
         ],
@@ -615,6 +626,10 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
       },
     ],
     canvasId: "photocraft_canvas",
+    baseOnlyPaths: [
+      "apps/photocraft-web/Cargo.toml",
+      "crates/engine/tests/global_state/memory_gate.rs",
+    ],
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
   {
@@ -689,7 +704,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
     canvasId: "deckcraft_canvas",
-    baseOnlyPaths: ["apps/deckcraft-web/Cargo.toml"],
+    baseOnlyPaths: ["Cargo.lock", "apps/deckcraft-web/Cargo.toml", "crates/pdf/Cargo.toml"],
     editableRoots: ["apps/deckcraft-web/", "crates/"],
   },
   {
@@ -797,7 +812,9 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
       "apps/filmcraft-web/src/import.rs",
       "apps/filmcraft-web/src/download_pacing.rs",
       "apps/filmcraft-web/src/fs.rs",
+      "apps/filmcraft-web/src/webcodecs.rs",
       "apps/filmcraft-web/tests/it/download_pacing.rs",
+      "crates/interchange/tests/it/uncarried_clips.rs",
       "crates/ui-egui/tests/it/clip_dialogs_ui.rs",
     ],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
@@ -910,6 +927,8 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
     baseOnlyPaths: [
+      "crates/ui-egui/tests/doc_windows.rs",
+      "crates/ui-egui/tests/it/clipboard.rs",
       "crates/ui-egui/tests/it/file_menu.rs",
       "crates/ui-egui/tests/it/macro_editor.rs",
     ],
@@ -1238,6 +1257,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/super-productivity/super-productivity",
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
+    stock: {
+      url: "https://github.com/BuilderIO/agent-native-desktop/releases/download/stock-super-productivity-20.3.2-7719d27b2cad/super-productivity-20.3.2.zip",
+      size: 9151996,
+      sha256: "7719d27b2cad345fff4bd6e6b87dbc8c922a9ea2a30df7436ae85c89f47b5546",
+    },
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [

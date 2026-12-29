@@ -6,6 +6,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { rememberCheckoutIsRepo } from "./ChatView.logic";
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -77,14 +78,23 @@ const photoPrompt =
   "Can you put a subtle accent border around the Layer comments input in PhotoCraft?";
 const workspace = "/managed/photocraft";
 
-async function renderChat(app: "photocraft" | "excalidraw") {
+type ChatFolder = "project" | "unknown" | boolean;
+
+async function renderChat(app: "photocraft" | "excalidraw", folder: ChatFolder = "project") {
   await using resources = new AsyncDisposableStack();
-  const thread = { ...threadWithHistory(app + "-appearance", 1), runtimeMode: "auto" as const };
+  const worktreePath = folder === "project" ? null : `/workspace/render/photo-${folder}`;
+  if (worktreePath && typeof folder === "boolean")
+    rememberCheckoutIsRepo(ENVIRONMENT_ID, worktreePath, folder);
+  const thread = {
+    ...threadWithHistory(`${app}-appearance-${folder}`, 1),
+    runtimeMode: "auto" as const,
+    worktreePath,
+  };
   const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   resources.use(
     installFakeEnvironment([thread], {
       acceptCommands: true,
-      useScratchProject: app === "photocraft",
+      useScratchProject: folder !== "project",
     }),
   );
   const entities = await vi.importActual<typeof import("~/state/entities")>("~/state/entities");
@@ -150,6 +160,7 @@ async function renderChat(app: "photocraft" | "excalidraw") {
       launchFakeThread(thread);
     });
   await vi.waitFor(() => expect(readThreadShell(ref)?.runtimeMode).toBe("auto"));
+  expect(readThreadShell(ref)?.worktreePath).toBe(worktreePath);
   const activeResources = resources.move();
   return {
     ref,
@@ -207,8 +218,13 @@ it("submits only once when Enter repeats while reading app state", async () => {
   expect(chat.dispatches()[0]?.text).toContain("Describe this image");
 });
 
-it("delivers appearance paraphrases in the same PhotoCraft Auto chat with one prepared workspace", async () => {
-  await using chat = await renderChat("photocraft");
+it.each([false, true, "unknown", "project"] as const)(
+  "keeps PhotoCraft attached on follow-ups with Git status %s",
+  checkFollowUps,
+);
+
+async function checkFollowUps(folder: ChatFolder) {
+  await using chat = await renderChat("photocraft", folder);
   const visibleDocument = page.getByTestId("editor-document").element();
   const initialRoute = chat.router.state.location.href;
   const fallbackTurns: string[] = [];
@@ -286,7 +302,7 @@ it("delivers appearance paraphrases in the same PhotoCraft Auto chat with one pr
       (command) => command.type === "thread.create" || command.type === "thread.runtime-mode.set",
     ),
   ).toEqual([]);
-});
+}
 
 it("keeps an explicitly PhotoCraft-targeted appearance request out of an Excalidraw chat", async () => {
   await using chat = await renderChat("excalidraw");

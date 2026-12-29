@@ -91,6 +91,8 @@ export const ServerProviderAuth = Schema.Struct({
   endpoint: Schema.optional(TrimmedNonEmptyString),
   /** The instance's routing could not be read, so it may send its requests to a custom endpoint. */
   endpointUnknown: Schema.optional(Schema.Boolean),
+  /** The provider confirmed that it runs without a sign-in. Never inferred from "unknown". */
+  notRequired: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 

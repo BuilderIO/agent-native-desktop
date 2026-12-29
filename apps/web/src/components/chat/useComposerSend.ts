@@ -16,7 +16,7 @@ import {
 } from "../launcher/library";
 import { hasSource } from "../launcher/sourceClient";
 import { usePreparedSourceChat } from "../launcher/useSourceChat";
-import { editorSourceBusy } from "../launcher/prepareAttachedSource";
+import { editorSourceBusy, isScratchChatFolder } from "../launcher/prepareAttachedSource";
 import {
   editorChatMatchesProject,
   editorFeatureTarget,
@@ -492,13 +492,19 @@ export function useComposerSend(input: ComposerSendInput) {
   const gt = useGT();
   const { styleWorkspace, proposalWorkspace, proposalMessage, panel } = useLibrary();
   const sendPreparedSource = usePreparedSourceChat();
+  // A scratch folder can contain a Git repo or still be waiting for its first status.
+  const localEditorChat = activeThread?.worktreePath
+    ? activeProjectIsScratch &&
+      !!activeProject &&
+      isScratchChatFolder(activeThread.worktreePath, activeProject.workspaceRoot)
+    : sendEnvMode === "local";
   const currentChat = useStableCallback(() => ({
     activeProject,
     activeThreadKey,
     proposalMessage,
     proposalWorkspace,
     runtimeMode,
-    sendEnvMode,
+    localEditorChat,
   }));
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -1267,7 +1273,7 @@ export function useComposerSend(input: ComposerSendInput) {
       !directAnnotation &&
       submissionIntent === "foreground" &&
       dispatchMode === "auto" &&
-      sendEnvMode === "local" &&
+      localEditorChat &&
       appAtomRegistry.get(localEnvironmentIdAtom) === environmentId;
     const attached = editorId && canUseLocalEditorSource ? sourceEditor(editorId) : undefined;
     const preparedWorkspace = attached && preparedSourceCheckout(attached.id, threadIdForSend);
@@ -1365,7 +1371,7 @@ export function useComposerSend(input: ComposerSendInput) {
           !editorSourceBusy(feature.id, ref) &&
           editorChatMatchesProject(ref, activeProject.id, activeProject.workspaceRoot) &&
           chat.runtimeMode === runtimeMode &&
-          chat.sendEnvMode === "local" &&
+          chat.localEditorChat &&
           appAtomRegistry.get(localEnvironmentIdAtom) === environmentId &&
           readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) &&
           !pendingApprovalsRef.current.length &&
@@ -1443,7 +1449,6 @@ export function useComposerSend(input: ComposerSendInput) {
       attached &&
       !editor?.source &&
       !activeWorkspace &&
-      !activeThread.worktreePath &&
       !multipleModelSelections &&
       editorTab?.active === "editor:" + attached.id
         ? {

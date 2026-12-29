@@ -22,6 +22,7 @@ export function ChatBannerLane(props: {
   threadError: string | null;
   threadErrorClass: OrchestrationV2ProviderFailureClass | null;
   threadErrorCode: string | null;
+  onRetry?: (() => void) | undefined;
   threadErrorBannerKey: string | null;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   setThreadErrorBannerDismissTick: Dispatch<SetStateAction<number>>;
@@ -48,6 +49,7 @@ export function ChatBannerLane(props: {
       />
       <ThreadErrorBanner
         error={threadError}
+        onRetry={props.onRetry}
         errorClass={threadErrorClass}
         errorCode={threadErrorCode}
         onDismiss={() => {

@@ -233,6 +233,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
             stage === "approval" ||
             stage === "downloading" ||
             stage === "installing" ||
+            stage === "waiting" ||
             stage === "building")
         )
           listener(app, stage, startedAt);

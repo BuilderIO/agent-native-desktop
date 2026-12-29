@@ -168,4 +168,13 @@ describe("SidebarHostPressureWarning", () => {
       .element(page.getByRole("button", { name: "Move", exact: true }))
       .not.toBeInTheDocument();
   });
+
+  it("says that installs keep the CPU busy", async () => {
+    setup({ air: { cpu: "severe", appCpuCores: 7 } });
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    await screen.getByRole("button", { name: "air is overloaded" }).click();
+    await expect
+      .element(page.getByText(/apps and mods uses about 7 of its CPU cores/))
+      .toBeVisible();
+  });
 });

@@ -73,6 +73,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: fixture.start }));
 vi.mock("~/providerInstances", () => ({
+  isProviderConnected: () => true,
   isProviderInstanceHealthy: () => true,
   providerInstanceEntriesFor: () => [
     {
@@ -405,6 +406,9 @@ it("sends a confirmed publish event only after the Store accepted it, never for 
   expect(await attempt(mod, { receipt: approved }, "completed", 2)).toEqual([
     { event: "desktop.publish_mod.completed" },
   ]);
+  expect(
+    await attempt(app, { submission: { repo: "acme/notes", status: "approved" } }, "completed", 2),
+  ).toEqual([{ event: "desktop.publish_app.completed" }]);
   expect(
     await attempt(app, { submission: { repo: "acme/notes", status: "pending" } }, "completed", 2),
   ).toEqual([{ event: "desktop.publish_app.completed" }]);

@@ -38,12 +38,17 @@ export function providerProcessGroup(name: string, command: string) {
   return matchProviderGroup(label);
 }
 
+type MacUsageProcess = Pick<
+  ResourceMonitorProcessTableEntry,
+  "pid" | "ppid" | "startTimeMicros" | "footprintBytes"
+> & { readonly cpuPercent?: number };
+
 export function macAgentUsage(
   roots: ReadonlyMap<number, AgentProcess>,
-  processes: ReadonlyArray<ResourceMonitorProcessTableEntry>,
+  processes: ReadonlyArray<MacUsageProcess>,
 ): ReadonlyArray<HostPressureAgent> {
-  const children = new Map<number, ResourceMonitorProcessTableEntry[]>();
-  const agentRoots: ResourceMonitorProcessTableEntry[] = [];
+  const children = new Map<number, MacUsageProcess[]>();
+  const agentRoots: MacUsageProcess[] = [];
   for (const process of processes) {
     const root = roots.get(process.pid);
     // A reused PID may now be a tool of another live agent.
@@ -65,9 +70,13 @@ export function macAgentUsage(
     const { agent, threadId } = roots.get(root.pid)!;
     const key = threadId === undefined ? `shared:${agent}` : `thread:${threadId}`;
     let memoryBytes = totals.get(key)?.memoryBytes ?? 0;
+    let cpuCores = totals.get(key)?.cpuCores ?? null;
     const tree = [root];
     for (const process of tree) {
       memoryBytes += process.footprintBytes ?? 0;
+      if (process.cpuPercent !== undefined) {
+        cpuCores = (cpuCores ?? 0) + finiteNonNegative(process.cpuPercent) / 100;
+      }
       for (const child of children.get(process.pid) ?? []) {
         tree.push(child);
       }
@@ -76,10 +85,52 @@ export function macAgentUsage(
       agent,
       threadId: threadId === undefined ? null : ThreadId.make(threadId),
       memoryBytes,
-      cpuCores: null,
+      cpuCores,
     });
   }
   return [...totals.values()].filter((agent) => agent.memoryBytes > 0);
+}
+
+/** What the CPU goes to: each agent, and everything Desktop itself started for apps and mods. */
+export function macCpuUsage(
+  serverPid: number,
+  roots: ReadonlyMap<number, AgentProcess>,
+  snapshot: ResourceMonitorSnapshotEvent,
+): { readonly agents: ReadonlyArray<HostPressureAgent>; readonly appCores: number } {
+  const children = Map.groupBy(snapshot.processes, (process) => process.ppid);
+  const byPid = new Map(snapshot.processes.map((process) => [process.pid, process]));
+  let appCores = 0;
+  for (const { pid } of snapshot.externalProcesses ?? []) {
+    const shell = byPid.get(pid);
+    if (shell === undefined) continue;
+    // Electron's helpers and forked workers carry the app's name. The server's tree holds the agents.
+    const forApps = (parent: number) =>
+      (children.get(parent) ?? []).filter(
+        (child) =>
+          child.pid !== serverPid &&
+          child.electronRole === undefined &&
+          child.name !== shell.name &&
+          !child.name.startsWith(`${shell.name} Helper`),
+      );
+    const tree = forApps(pid);
+    for (const process of tree) {
+      appCores += finiteNonNegative(process.cpuPercent) / 100;
+      tree.push(...forApps(process.pid));
+    }
+  }
+  return {
+    appCores,
+    agents: macAgentUsage(
+      roots,
+      snapshot.processes.map(({ pid, ppid, startTimeMs, residentBytes, cpuPercent }) => ({
+        pid,
+        ppid,
+        startTimeMicros: startTimeMs * 1000,
+        footprintBytes: residentBytes,
+        cpuPercent,
+      })),
+    ),
+  };
 }
 
 export interface ProcessState {

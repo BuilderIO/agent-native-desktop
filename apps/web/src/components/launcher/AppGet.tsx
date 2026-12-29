@@ -15,7 +15,14 @@ import { LauncherSetupContext } from "~/lib/appLauncher";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasLocalWebMods } from "./LocalWebMods";
-import { acquire, reserveInstallFailure, showSetupPage, useLibrary } from "./library";
+import {
+  acquire,
+  unreachableDownloadMessage,
+  reserveInstallFailure,
+  showSetupPage,
+  useLibrary,
+} from "./library";
+import { nativeInstallRefusalMessage } from "./launcherError";
 import { source } from "./sourceClient";
 
 export function AppGet({
@@ -78,7 +85,13 @@ export function AppGet({
       appId={app.id}
       prominent={prominent}
       actionLabel={actionLabel}
-      label={progress?.stage === "approval" ? gt`Waiting for approval` : gt`Preparing…`}
+      label={
+        progress?.stage === "approval"
+          ? gt`Waiting for approval`
+          : progress?.stage === "waiting"
+            ? gt`Waiting for another install`
+            : gt`Preparing…`
+      }
       name={app.name}
       onCancel={
         progress?.stage === "approval"
@@ -120,6 +133,7 @@ function installFailureText(
   name: string,
   outcome: Awaited<ReturnType<typeof acquire>>,
 ): string | undefined {
+  if (outcome === "unreachable") return unreachableDownloadMessage();
   if (outcome === "spaceFailed")
     return m(msg`Not enough free space to install ${{ name }}. Free up disk space and try again.`);
   if (outcome === "downloadFailed")
@@ -146,7 +160,24 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       failInline(app.name, () => getCatalogApp(app, router, showSetup));
       return;
     }
-    const failureMessage = installFailureText(app.name, outcome);
+    const refusal =
+      outcome === "handyRunning" ||
+      outcome === "handyPersonal" ||
+      outcome === "handyEarlier" ||
+      outcome === "handyNewer" ||
+      outcome === "handyChanged" ||
+      outcome === "handyLibrary" ||
+      outcome === "openWhisprRunning" ||
+      outcome === "openWhisprRunningShared" ||
+      outcome === "openWhisprConflict" ||
+      outcome === "openWhisprLookup" ||
+      outcome === "openWhisprSeparate" ||
+      outcome === "openWhisprNewer"
+        ? outcome
+        : undefined;
+    const failureMessage = refusal
+      ? nativeInstallRefusalMessage(refusal)
+      : installFailureText(app.name, outcome);
     if (setup) {
       const failed =
         outcome &&
@@ -156,7 +187,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
         failed
           ? {
               retry: () => getCatalogApp(app, router, true),
-              resume: () => getCatalogApp(app, router, true, true),
+              ...(!refusal && { resume: () => getCatalogApp(app, router, true, true) }),
               ...(failureMessage && { failureMessage }),
             }
           : undefined,
@@ -167,7 +198,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       failInline(
         app.name,
         () => getCatalogApp(app, router, false),
-        () => getCatalogApp(app, router, false, true),
+        refusal ? undefined : () => getCatalogApp(app, router, false, true),
         failureMessage,
       );
     }

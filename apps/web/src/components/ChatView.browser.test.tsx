@@ -1465,6 +1465,44 @@ it("a send leaves a queued message alone that was opened for an edit before it e
   );
 });
 
+it("retries an exhausted provider connection from the error banner", async () => {
+  const history = threadWithHistory("connection-recovery", 1);
+  const source = { ...history.runs[0]!, status: "failed" as const };
+  const answer = history.items[1]!;
+  if (answer.type !== "assistant_message") throw new Error("Expected an assistant turn item");
+  const error = {
+    ...answer,
+    type: "error" as const,
+    status: "failed" as const,
+    title: "Provider error",
+    nodeId: source.rootNodeId,
+    failure: {
+      class: "transport_error" as const,
+      message: "Connection error.",
+      code: null,
+      retryable: false,
+    },
+    retry: { attempt: 3, maxAttempts: 3, retryDelayMs: null },
+  };
+  const thread = { ...history, runs: [source], items: [history.items[0]!, error] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", manualContinuationOfRunId: source.id }),
+    ),
+  );
+});
+
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };

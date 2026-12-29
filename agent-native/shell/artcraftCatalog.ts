@@ -34,7 +34,10 @@ export const editorDownloads: Partial<
     | "wordcraft"
     | "notecraft"
     | "mailcraft"
-    | "lightcraft",
+    | "lightcraft"
+    | "designcraft"
+    | "cadcraft"
+    | "pdfcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -131,6 +134,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.23.2",
       url: "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
       sha256: "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+      ...editorDownloads.pdfcraft,
       matchTheme: true,
     },
   },
@@ -162,6 +166,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.22.0",
       url: "https://github.com/storytold/designcraft/releases/download/v0.22.0/designcraft-web-0.22.0.zip",
       sha256: "8c7359147ee37299e06c3b3a1bac14bdae28abe1f69f6c0a05522358959ddaa9",
+      ...editorDownloads.designcraft,
     },
   },
   {
@@ -224,6 +229,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       url: "https://github.com/storytold/cadcraft/releases/download/v0.21.0/cadcraft-web-0.21.0.zip",
       sha256: "196dcb94489b088079790378ee331765d7abf4738da262563ceb08019b408ee3",
       matchTheme: true,
+      ...editorDownloads.cadcraft,
     },
   },
   {

@@ -17,14 +17,21 @@ export function sourceEditor(id: string) {
 // Only a direct request starts a listing. While it is open, follow-ups refine that listing.
 function listingIntent(prompt: string, open: boolean) {
   if (open) return "refine" as const;
-  const text = prompt.trim().replace(/\s+/g, " ");
-  if (/^(?:please )?(?:edit|update|refine) (?:this |my |the )?mod listing\b/i.test(text))
+  const text = prompt
+    .trim()
+    .replaceAll("’", "'")
+    .replace(/\s+/g, " ")
+    .replace(
+      /^(?:(?:can|could|would) you |i(?:'d like| want| need)(?: you)? to )?(?:please )?/i,
+      "",
+    );
+  if (/^(?:edit|update|refine) (?:this |my |the )?mod listing\b/i.test(text))
     return "refine" as const;
   if (
-    /^(?:please )?(?:publish|share) (?:this |my |a )?(?:custom )?mod(?:[.!]?$| (?:for|with|called|named) )/i.test(
+    /^(?:publish|share) (?:this |my |a )?(?:custom )?mod(?:[.!?]?$| (?:for|with|called|named) )/i.test(
       text,
     ) ||
-    /^(?:please )?(?:publish|share) (?:(?:this|that)(?: change)?|my (?:last )?change) as (?:a )?(?:custom )?mod[.!]?$/i.test(
+    /^(?:publish|share) (?:(?:this|that)(?: (?:change|edit))?|my (?:last |recent )?(?:changes?|edits?)) as (?:a )?(?:custom )?mod(?:[.!?]?$| (?:for|with|called|named) )/i.test(
       text,
     )
   )
@@ -229,7 +236,14 @@ export async function startEditorFeature(
   activeWorkspace?: string,
   onPreparing?: () => void,
 ) {
-  const prepared = await prepareEditorSource(request.appId, current, activeWorkspace, onPreparing);
+  const authorized = request.runtimeMode === "auto" || request.runtimeMode === "full-access";
+  const prepared = await prepareEditorSource(
+    request.appId,
+    current,
+    activeWorkspace,
+    onPreparing,
+    authorized,
+  );
   if (typeof prepared === "string") return prepared;
   if (!current()) return "stale";
   await send({ ...request, ...prepared, isCurrent: current });
@@ -261,7 +275,7 @@ export async function prepareEditorSource(
 
   // Check against the saved edition without copying its diff into chat.
   const chatSave = thread && id !== t3App.id ? { thread } : undefined;
-  const { draftDigest, proposalStamp, interruptedSave } = await source({
+  const { draftDigest, proposalStamp, proposalIncomplete, interruptedSave } = await source({
     action: "sourceDraft",
     id,
     workspace,
@@ -275,6 +289,7 @@ export async function prepareEditorSource(
     baseline: {
       digest: draftDigest,
       stamp: proposalStamp,
+      ...(proposalIncomplete && { proposalIncomplete: true }),
       ...(draftDigest && { interruptedSave: true }),
     },
   };

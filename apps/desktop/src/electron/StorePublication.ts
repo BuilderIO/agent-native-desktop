@@ -47,6 +47,7 @@ export async function reviewStatus(
   cwd: string,
   slug: string,
   existingRepo?: string,
+  directGithub = false,
 ) {
   try {
     const receipt = await read();
@@ -57,10 +58,20 @@ export async function reviewStatus(
     )
       return { receipt };
     const profile = await storeAccount(transport);
-    const repo =
-      existingRepo ??
-      (receipt?.status === "approved" ? await githubDestination(slug, cwd) : undefined);
-    return { receipt, destination: { ...profile, repo } };
+    if (existingRepo) return { receipt, destination: { ...profile, repo: existingRepo } };
+    if (!directGithub && receipt?.status !== "approved")
+      return { receipt, destination: { ...profile, repo: undefined } };
+    try {
+      const repo = await githubDestination(slug, cwd);
+      return { receipt, destination: { ...profile, repo } };
+    } catch (error) {
+      return {
+        receipt,
+        destination: { ...profile, repo: undefined },
+        ...(error instanceof PublicationSignInRequired ? { signInRequired: error.service } : {}),
+        receiptError: error instanceof Error ? error.message : "Sign in to GitHub CLI to publish.",
+      };
+    }
   } catch (error) {
     return {
       ...(error instanceof PublicationSignInRequired ? { signInRequired: error.service } : {}),

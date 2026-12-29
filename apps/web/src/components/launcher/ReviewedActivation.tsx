@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { didReloadT3, isLocalBuildId, useLibrary } from "./library";
-import { trackLocalModRefresh } from "./localModRefresh";
+import { cancelledTrial, trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { editorSaved } from "./editorDirty";
 import { ModReopenNotice } from "./ModReopenNotice";
@@ -21,14 +21,14 @@ export function ReviewedActivation({
   // Remounts the tab on its saved build. The frame reopens at the page the guest last reported.
   onReload?: () => void;
   // Shows Reopen on the tab itself while the Mods drawer, which has its own, is closed.
-  notice?: boolean;
+  notice?: boolean | "inline";
 }) {
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId));
   // Local web hosts apply reversible changes in place. Startup hooks and
   // unresponsive guests always need an explicit Reopen.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
   useEffect(() => {
-    if (busy || !pending.size || attempts.has(pending)) return;
+    if (busy || !pending.size || pending.has(cancelledTrial) || attempts.has(pending)) return;
     if (isLocalBuildId(appId) && onReload) {
       let current = true;
       void editorSaved(appId).then((saved) => {
@@ -54,10 +54,18 @@ export function ReviewedActivation({
   }, [appId, busy, pending, onReload]);
   return (
     <>
-      {appId === "excalidraw" && <LocalRefresh pending={pending} busy={busy} />}
+      {appId === "excalidraw" && !pending.has(cancelledTrial) && !pending.has("source-edition") && (
+        <LocalRefresh pending={pending} busy={busy} />
+      )}
       {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
       {notice && appId !== "t3" && (
-        <div className="pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4">
+        <div
+          className={
+            notice === "inline"
+              ? "flex shrink-0 justify-center px-4 [&>div:not(:empty)]:my-2"
+              : "pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4"
+          }
+        >
           <div className="pointer-events-auto w-full max-w-md rounded-lg shadow-xl ring-1 ring-border empty:hidden">
             <ModReopenNotice appId={appId} />
           </div>

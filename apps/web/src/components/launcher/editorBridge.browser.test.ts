@@ -1,8 +1,11 @@
+import { figcraftActions } from "./figcraftActions";
 import { createElement } from "react";
 import { act, fakeTimers, render } from "../../../test/render";
 import { EditorChartReadRequest, EditorChartReadResult } from "@t3tools/contracts/agentNativeApps";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { createShownChats } from "../preview/shownChats";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import * as Schema from "effect/Schema";
 import { bindSelectedItem } from "~/lib/selectedItem";
@@ -39,7 +42,11 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  revealEditorChat,
   setAppPaneHidden,
+  setPickerOpen,
+  showModListing,
+  toggleDrawer,
   setEditor,
   toggleEditorChat,
   toggleMod,
@@ -92,7 +99,7 @@ const visible = () => true;
 const createVisibleContent = (...args: Parameters<typeof createVisibleContentResult>) =>
   createVisibleContentResult(...args).then((result) => result.applied);
 type MentionDelivery = {
-  bindCanvas?: (threadId: string) => void;
+  bindCanvas?: (threadId: string) => boolean;
   response: { send(text: string): void; stopRequested?: AbortSignal };
 };
 
@@ -317,6 +324,16 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
       app.name,
       location.protocol + "//figcraft.artcraft.invalid/",
     )!;
+  const checkActions = () =>
+    vi.waitFor(() =>
+      expect(received).toContainEqual({
+        type: "figcraftActions",
+        actions: expect.arrayContaining([
+          ["photo-copy", "Edit copy in PhotoCraft", expect.any(String)],
+          ["color-variants", "Preview color variant", expect.any(String)],
+        ]),
+      }),
+    );
   let detach = attach();
   const check = (photoCopy: boolean, colorVariants: boolean) =>
     vi.waitFor(() =>
@@ -329,11 +346,15 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
     await check(false, true);
     toggleMod(app.id, "photo-copy", true);
     await check(true, true);
+    port.postMessage({ type: "requestFigcraftActions" });
+    await checkActions();
     detach();
     port.close();
     received.length = 0;
     detach = attach();
     await check(true, true);
+    port.postMessage({ type: "requestFigcraftActions" });
+    await checkActions();
     toggleMod(app.id, "photo-copy", false);
     await check(false, true);
     ensure.mockClear();
@@ -359,10 +380,32 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
   }
 });
 
+function openOverlay(action: "open picker" | "open mods" | "open listing") {
+  if (action === "open picker") {
+    setPickerOpen(true);
+    return () => setPickerOpen(false);
+  }
+  if (action === "open mods") {
+    toggleDrawer();
+    return toggleDrawer;
+  }
+  showModListing("workspace", "proposal", "figcraft");
+  return () => showModListing("workspace");
+}
+
 it.each([
   ["figcraft", "reply"],
   ["photocraft", "reply"],
   ["photo-copy-1", "reply"],
+  ["figcraft", "switch tabs"],
+  ["figcraft", "switch chats"],
+  ["figcraft", "late delivery"],
+  ["figcraft", "leave during delivery"],
+  ["figcraft", "hide pane"],
+  ["figcraft", "open picker"],
+  ["figcraft", "open mods"],
+  ["figcraft", "open listing"],
+  ["figcraft", "close listing chat"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -374,7 +417,8 @@ it.each([
     environmentId: EnvironmentId.make("local"),
     editorsOnly: true,
     assistants: [],
-    canvasHandles: new Set(["editor-codex"]),
+    canvasApps: new Set([app]),
+    canvasProviders: new Set(["codex"]),
     editorRecipients: [
       { name: "Other", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
       { name: "Local", handle: "editor-codex", editorProvider: ProviderInstanceId.make("codex") },
@@ -407,7 +451,10 @@ it.each([
     const empty = { type: "assistants", assistants: [] };
     const roster = {
       type: "assistants",
-      assistants: [{ name: "Local", handle: "editor-codex" }],
+      assistants: [
+        ...(app === "figcraft" ? [] : [{ name: "Other", handle: "editor-pi" }]),
+        { name: "Local", handle: "editor-codex" },
+      ],
     };
     await vi.waitFor(() => expect(received).toContainEqual(empty));
     expect(received).not.toContainEqual(roster);
@@ -438,6 +485,40 @@ it.each([
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: false }));
     expect(deliver).toHaveBeenCalledTimes(1);
     deliver.mockClear();
+    if (action === "late delivery" || action === "leave during delivery") {
+      const chats = createShownChats();
+      const show = (thread: string) =>
+        chats.show(scopeThreadRef(EnvironmentId.make("local"), ThreadId.make(thread)));
+      setEditor(id, true);
+      show("chat");
+      const pending = Promise.withResolvers<boolean>();
+      deliver.mockReturnValueOnce(pending.promise);
+      port.postMessage({ type: "mention", mention, id: 2 });
+      await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+      const first = (deliver.mock.calls[0] as unknown as [string, string, MentionDelivery])[2];
+      if (action === "late delivery") {
+        port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "second" }, id: 3 });
+        await vi.waitFor(() =>
+          expect(received).toContainEqual({ type: "result", id: 3, ok: true }),
+        );
+        const second = (deliver.mock.calls[1] as unknown as [string, string, MentionDelivery])[2];
+        expect(second.bindCanvas?.("other-chat")).toBe(true);
+        expect(canvasPost("assistant-discussion-mention:other-chat:second")?.app).toBe(app);
+      } else show("other-chat");
+      const accepted = first.bindCanvas?.("chat");
+      pending.resolve(accepted === true);
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+      show("other-chat");
+      show("chat");
+      expect(canvasPost("assistant-discussion-mention:chat:post")).toBeUndefined();
+      return;
+    }
+    if (action === "close listing chat") {
+      setEditor(id, true);
+      showModListing("workspace", "proposal", id);
+      toggleEditorChat();
+      expect(activeEditorChat()).toBeNull();
+    }
     port.postMessage({ type: "mention", mention, id: 2 });
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
     expect(deliver).toHaveBeenCalledExactlyOnceWith(
@@ -451,7 +532,8 @@ it.each([
     const { response, bindCanvas } = (
       deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
     )[2];
-    setEditor(id, true);
+    if (action === "close listing chat") revealEditorChat();
+    else setEditor(id, true);
     bindCanvas?.("chat");
     const messageId = "assistant-discussion-mention:chat:post";
     expect(canvasPost(messageId)?.app).toBe(app);
@@ -465,13 +547,65 @@ it.each([
       port.postMessage({ type: "selection", documentId: "8", item: null });
       await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
     }
-    if (app === "figcraft" && action !== "hide chat") {
+    if (
+      action === "switch chats" ||
+      action === "switch tabs" ||
+      action === "open picker" ||
+      action === "open mods" ||
+      action === "open listing" ||
+      action === "hide pane" ||
+      action === "hide chat"
+    ) {
+      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "second" }, id: 5 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: true }));
+      const second = (deliver.mock.calls[1] as unknown as [string, string, MentionDelivery])[2];
+      expect(canvasPost(messageId)).toBeUndefined();
+      second.bindCanvas?.("other-chat");
+      const secondId = "assistant-discussion-mention:other-chat:second";
+      expect(canvasPost(secondId)?.app).toBe(app);
+      if (action === "switch chats") {
+        const chats = createShownChats();
+        const show = (thread: string) =>
+          chats.show(scopeThreadRef(EnvironmentId.make("local"), ThreadId.make(thread)));
+        show("chat");
+        show("other-chat");
+        expect(canvasPost(messageId)).toBeUndefined();
+        expect(canvasPost(secondId)?.app).toBe(app);
+        show("chat");
+      } else if (action === "switch tabs") setEditor("photocraft", true);
+      else if (action === "open picker" || action === "open mods" || action === "open listing") {
+        const dismiss = openOverlay(action);
+        dismiss();
+        expect(canvasPost(secondId)).toBeUndefined();
+        const close = openOverlay(action);
+        try {
+          port.postMessage({
+            type: "mention",
+            mention: { ...mention, deliveryId: "covered" },
+            id: 9,
+          });
+          await vi.waitFor(() =>
+            expect(received).toContainEqual({ type: "result", id: 9, ok: false }),
+          );
+          expect(deliver).toHaveBeenCalledTimes(2);
+        } finally {
+          close();
+        }
+        expect(canvasPost(secondId)).toBeUndefined();
+      } else if (action === "hide pane") setAppPaneHidden(true);
+      else setEditor(id, false);
+      setEditor(id, true);
+      setAppPaneHidden(false);
+      expect(canvasPost(messageId)).toBeUndefined();
+      expect(canvasPost(secondId)).toBeUndefined();
+      return;
+    }
+    if (app === "figcraft") {
       port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
       await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
       port.postMessage({ type: "canvas", target, documentId: "7", page: "3" });
     }
     if (action !== "reply") {
-      if (action === "hide chat") setEditor(id, false);
       port.postMessage({ type: "stopMention", deliveryId: "post" });
       await vi.waitFor(() => expect(response.stopRequested?.aborted).toBe(true));
       setEditor(id, true);
@@ -504,7 +638,18 @@ it.each([
   }
 });
 
-it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
+const setupActions = [
+  "dismiss",
+  "connect",
+  "close",
+  "change page",
+  "open picker",
+  "open mods",
+  "open listing",
+  "switch chats",
+  "unsupported",
+] as const;
+it.each(setupActions)(
   "keeps a FigCraft post tied to the setup that opened it (%s)",
   async (action) => {
     const app = editors.find((entry) => entry.id === "figcraft")!;
@@ -548,6 +693,18 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
       const setup = readConnectAi();
       expect(deliver).not.toHaveBeenCalled();
       if (action === "dismiss") closeConnectAi();
+      if (action === "switch chats") {
+        const chats = createShownChats();
+        const show = (thread: string) =>
+          chats.show(scopeThreadRef(environmentId, ThreadId.make(thread)));
+        show("chat");
+        show("other-chat");
+        show("chat");
+      }
+      if (action === "open picker" || action === "open mods" || action === "open listing") {
+        const close = openOverlay(action);
+        close();
+      }
       if (action === "close") detach();
       if (action === "change page") {
         port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
@@ -574,6 +731,7 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
         environmentId,
         assistants: [],
         deliver,
+        canvasProviders: new Set([instance]),
         editorRecipients: [{ handle: "editor-codex", name: "Local", editorProvider: instance }],
       });
       if (action !== "close")
@@ -599,7 +757,7 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
   },
 );
 
-it("starts a normal chat for a FigCraft pin when canvas replies are off", async () => {
+it("refuses FigCraft providers without isolation", async () => {
   const app = editors.find((entry) => entry.id === "figcraft")!;
   await acquire(app, "get");
   const deliver = vi.fn(async () => true);
@@ -632,22 +790,13 @@ it("starts a normal chat for a FigCraft pin when canvas replies are off", async 
     await vi.waitFor(() =>
       expect(received.at(-1)).toEqual({
         type: "assistants",
-        assistants: [{ name: "Local", handle: "editor-pi" }],
+        assistants: [{ name: "Agent", handle: "connect-agent" }],
       }),
     );
     const mention = { handle: "editor-pi", prompt: "What color?", source: "session:7:3:pin" };
     port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 1 });
-    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: true }));
-    const delivered = (deliver.mock.calls[0] as unknown as [string, string, MentionDelivery])[2];
-    expect(delivered).toMatchObject({ editorProvider: "pi", prompt: "What color?" });
-    expect(delivered).not.toHaveProperty("bindCanvas");
-    port.postMessage({ type: "stopMention", deliveryId: "post" });
-    await vi.waitFor(() => expect(delivered.response.stopRequested?.aborted).toBe(true));
-    received.length = 0;
-    delivered.response.send("Too late");
-    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 2 });
-    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
-    expect(received).not.toContainEqual(expect.objectContaining({ type: "reply" }));
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: false }));
+    expect(deliver).not.toHaveBeenCalled();
   } finally {
     detach();
     stop();
@@ -659,12 +808,12 @@ it("starts a normal chat for a FigCraft pin when canvas replies are off", async 
   }
 });
 
-it("does not replay an unconfirmed canvas edit or edit after a stop", async () => {
-  const id = "figcraft";
+it("does not replay an unconfirmed PhotoCraft edit or edit after a stop", async () => {
+  const id = "photocraft";
   const frame = document.createElement("div");
   document.body.append(frame);
   const hide = registerAppCaptureTarget({
-    key: "editor:figcraft",
+    key: "editor:photocraft",
     appId: id,
     appName: id,
     token: "mounted",
@@ -685,13 +834,14 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
     guest,
     id,
     id,
-    location.protocol + "//figcraft.artcraft.invalid/",
+    location.protocol + "//photocraft.artcraft.invalid/",
   )!;
   let unbind: (() => void) | undefined;
   try {
     setEditor(id, true);
     port.postMessage({
       type: "selection",
+      documentId: "7",
       item: {
         id: "2",
         documentId: "7",
@@ -701,17 +851,24 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
       },
     });
     await vi.waitFor(() =>
-      expect(currentAppSelection("editor:figcraft")?.metadata.editTarget).toBe(target),
+      expect(currentAppSelection("editor:photocraft")?.metadata.editTarget).toBe(target),
     );
-    unbind = bindSelectedItem("side-chat", currentAppSelection("editor:figcraft")!);
+    unbind = bindSelectedItem("side-chat", currentAppSelection("editor:photocraft")!);
     const post = { app: id, target, busy: false, read: true, edited: false, current: () => true };
     let stopped = false;
     const current = () => (stopped ? undefined : post);
-    vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+    const confirmEdit = { ...edit, confirm: true };
+    const pin = { ...post, app: "figcraft" };
+    const confirm = vi.mocked(requestConfirmDialog).mockClear();
+    expect(await runCanvasPost(confirmEdit, () => pin, visible)).toMatchObject({
+      applied: false,
+      reason: "guest-stale-target",
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockImplementationOnce(async () => {
       stopped = true;
       return true;
     });
-    const confirmEdit = { ...edit, confirm: true };
     expect(await runCanvasPost(confirmEdit, current, visible)).toMatchObject({
       applied: false,
     });
@@ -724,6 +881,7 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
     expect(await runCanvasPost(edit, current, visible)).toMatchObject({ applied: false });
     expect(sent).toBe(1);
   } finally {
+    vi.mocked(requestConfirmDialog).mockReset();
     unbind?.();
     detach();
     port.close();
@@ -1949,8 +2107,10 @@ describe("a create target across a mid-turn reload", () => {
       port?: MessagePort | undefined;
       stop: () => void;
       frame: HTMLIFrameElement;
+      hide: () => void;
+      show: () => void;
       refuse?: string;
-    } = { stop: () => {}, frame };
+    } = { stop: () => {}, hide: () => {}, show: () => {}, frame };
     guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
       if (!(ports?.[0] instanceof MessagePort)) return;
       const port = ports[0];
@@ -1989,14 +2149,20 @@ describe("a create target across a mid-turn reload", () => {
         );
       };
     };
-    const clear = registerAppCaptureTarget({
-      key,
-      appId: "excalidraw",
-      appName: "excalidraw",
-      token: "mounted",
-      kind: "editor-frame",
-      getElement: () => frame,
-    });
+    const register = () =>
+      registerAppCaptureTarget({
+        key,
+        appId: "excalidraw",
+        appName: "excalidraw",
+        token: "mounted",
+        kind: "editor-frame",
+        getElement: () => frame,
+      });
+    let clear = register();
+    mounted.hide = () => clear();
+    mounted.show = () => {
+      clear = register();
+    };
     const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", guestOrigin + "/")!;
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -2092,6 +2258,66 @@ describe("a create target across a mid-turn reload", () => {
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("third"));
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     expect(sent).toHaveLength(1);
+  });
+
+  scenario("keeps the target while the same board takes a click or hides and returns", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    first.hide();
+    expect(await create(token)).toEqual({ applied: false, reason: "frame-hidden" });
+    expect(sent).toEqual([]);
+    first.show();
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    await settle(first, "back");
+    expect(await create(token)).toEqual({ applied: true });
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("moves to the reloaded board only while its elements are unchanged", async () => {
+    for (const [revision, result] of [
+      ["2f", { applied: true }],
+      ["30", { applied: false, reason: "grant-revoked" }],
+    ] as const) {
+      const { first, token } = await sendPrompt();
+      first.port!.postMessage(
+        { type: "canvas", target, fingerprint: "2:1a2b", revision: "2f" },
+        [],
+      );
+      await settle(first, "settled");
+      first.stop();
+      const second = mount();
+      second.port!.postMessage(
+        { type: "canvas", target: other, fingerprint: "2:1a2b", revision },
+        [],
+      );
+      await settle(second, "m9");
+      expect(await create(token)).toEqual(result);
+      second.stop();
+    }
+  });
+
+  scenario("does not move from a hidden board to its replacement", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(second, "m8");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("revokes the target when another board returns after hiding", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    first.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(first, "replaced");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
   });
 
   scenario("does not move to another thread", async () => {
@@ -2702,5 +2928,58 @@ it("publishes Excalidraw's selected elements as a chip and clears it on deselect
     frame.remove();
     port?.close();
     setEditor(null);
+  }
+});
+
+it("indexes installed FigCraft source mods by Store title across package updates", async () => {
+  const { desktopSourcePackages } = await import("@agent-native/shell/sourcePackages");
+  const packages = desktopSourcePackages.filter(({ manifest }) => manifest.app === "figcraft");
+  const items = packages.map(({ manifest, patchId }) => ({
+    appId: "figcraft",
+    id: "figcraft:" + patchId,
+    name: manifest.title,
+    description: manifest.description,
+    installed: true,
+    canUndo: true,
+    phase: "installed" as const,
+  }));
+  const actions = figcraftActions(items, []);
+  expect(packages.length).toBeGreaterThan(1);
+  for (const { manifest } of packages) {
+    expect(actions).toContainEqual([manifest.id, manifest.title, manifest.description]);
+  }
+  expect(
+    figcraftActions(
+      items.map((item) => ({ ...item, installed: false })),
+      [],
+    ),
+  ).toEqual(figcraftActions([], []));
+});
+
+it("uses the downloaded package identity only after the FigCraft tab reloads", async () => {
+  const { noteModChanges, settleTabMods, subscribeEditorModLoad } = await import("./library");
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  await acquire(app, "get");
+  setEditor(app.id);
+  const item = {
+    appId: app.id,
+    id: "figcraft:downloaded-version",
+    packageId: "figcraft-simulate-colorblindness",
+    name: "Simulate colorblindness",
+    description: "View menu",
+    installed: true,
+    canUndo: true,
+    phase: "installed" as const,
+  };
+  const snapshots: string[][][] = [];
+  const stop = subscribeEditorModLoad(app.id, () => snapshots.push(figcraftActions([item], [])));
+  try {
+    noteModChanges([item]);
+    expect(snapshots.at(-1)).toEqual(figcraftActions([], []));
+    settleTabMods(app.id, new Set([item.id]));
+    expect(snapshots.at(-1)).toContainEqual([item.packageId, item.name, item.description]);
+  } finally {
+    stop();
+    closeEditor(app.id);
   }
 });

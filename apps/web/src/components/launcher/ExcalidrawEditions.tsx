@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { toastManager } from "../ui/toast";
+import { cancelledTrial } from "./localModRefresh";
 import { source } from "./sourceClient";
 import { setTabEdition, settleTabMods } from "./library";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
@@ -51,7 +52,13 @@ export function ExcalidrawEditions({
   // A website tab moves to the local edition once one is active. Only the menu choice keeps the website.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the edition actually committed by the host after the queue drains.
   useEffect(() => {
-    if (busy || (hasLocal && (!pending?.size || !refreshLocal))) return;
+    if (
+      busy ||
+      pending?.has(cancelledTrial) ||
+      pending?.has("source-edition") ||
+      (hasLocal && (!pending?.size || !refreshLocal))
+    )
+      return;
     const controller = new AbortController();
     const { signal } = controller;
     let retry: number | undefined;

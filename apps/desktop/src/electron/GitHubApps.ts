@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { rejectGitHubRedirect } from "./GitHubProvenance.ts";
 import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
 import { createLocalApps, type GitHubImport as Meta } from "./LocalApps.ts";
 
@@ -25,11 +26,42 @@ function connectError(code: GitHubConnectCode, message: string, connect: string)
   return Object.assign(new Error(`${message} ${connect}`), { code, connect });
 }
 
+export interface GitHubRevocationCheckResult {
+  readonly skipped: boolean;
+  readonly usedCache: boolean;
+}
+
+export interface GitHubRevocationSkipContext {
+  readonly repo: string;
+  readonly revision: string;
+  readonly action: "import" | "update";
+  readonly usedCache: boolean;
+}
+
+interface GitHubRevocationSkipOptions {
+  readonly confirmSkippedRevocationCheck?: (
+    context: GitHubRevocationSkipContext,
+  ) => Promise<boolean>;
+}
+
+export interface GitHubRevocationOptions {
+  readonly failClosed?: boolean;
+  readonly mode?: "open" | "document";
+  readonly updateFrom?: string;
+}
+
 export interface GitHubAppsOptions {
   // Tests point this at local bare repositories. Production always reads github.com over https.
   remote?: (repo: string, authenticated: boolean) => string;
   // A path to use, or null for "not installed". Defaults to searching the usual install folders.
   gh?: string | null;
+  // Aborts revoked community app revisions before fetching or materializing untrusted source.
+  checkRevoked?: (
+    revision: string,
+    options?: GitHubRevocationOptions,
+  ) => Promise<GitHubRevocationCheckResult | void>;
+  // Confirms continuing a direct public web import or update when the withdrawal list could not be refreshed.
+  confirmSkippedRevocationCheck?: (context: GitHubRevocationSkipContext) => Promise<boolean>;
 }
 
 export function parseRepo(input: string) {
@@ -135,6 +167,8 @@ const checkoutConfig = [
   "-c",
   "core.hooksPath=/dev/null",
   "-c",
+  "http.followRedirects=false",
+  "-c",
   "core.fsmonitor=false",
   "-c",
   "core.symlinks=false",
@@ -201,7 +235,7 @@ Inspect \`source/\` read-only first (README, \`package.json\`, workspace config,
 ## 4. Deliverables
 
 - \`app.json\` (\`{"name":"..."}\` plus optional \`capabilities\`) and \`public/index.html\` with locally bundled assets under \`public/\`.
-- \`app.yaml\` (16 KiB max), \`icon.png\`, \`tile-1.png\`, \`tile-2.png\` (PNG, 512 KiB max each, from real artwork or screenshots), and \`listing.json\` (\`{"name":"...","description":"..."}\`, 80 and 500 chars max).
+- \`app.yaml\` (16 KiB max), \`icon.png\` (actual art from upstream when available and license-compatible, or a clear original icon legible at 32px), \`tile-1.png\`, \`tile-2.png\` (two real PNG screenshots of the running saved app with synthetic data, verified at card size ~280-320px wide, <= 512 KiB each, metadata stripped), and \`listing.json\` (\`{"name":"...","description":"..."}\`, 80 and 500 chars max, 2-3 specific sentences).
 - Do not deploy, publish, or push.
 `;
 
@@ -429,6 +463,8 @@ export function createGitHubApps(
   function requireAccessError(error: unknown, publicRepo?: string) {
     if (!(error instanceof Error) || !("commandFailed" in error)) throw error;
     const { message } = error;
+    const redirect = /returned error: (30[1278])/i.exec(message);
+    if (redirect) rejectGitHubRedirect(Number(redirect[1]));
     if (/not our ref|couldn't find remote ref|unadvertised object/i.test(message))
       throw new Error(
         "GitHub couldn't find this revision. Check the commit or default branch and try again.",
@@ -537,9 +573,14 @@ export function createGitHubApps(
     return inspectTree(destination);
   }
 
-  async function prepareSource(gitDir: string, sha: string, stage: string) {
+  async function prepareSource(gitDir: string, sha: string, stage: string, publicImport = false) {
     const source = join(stage, "source");
     const { desktopOnly } = await materialize(gitDir, sha, source, stage);
+    if (desktopOnly && publicImport)
+      throw Object.assign(new Error("This project appears to require a native desktop app."), {
+        code: "native-app",
+        revision: sha,
+      });
     if (desktopOnly)
       throw new Error(
         "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
@@ -624,11 +665,60 @@ export function createGitHubApps(
     );
   }
 
+  async function confirmSkippedRevocation(
+    context: GitHubRevocationSkipContext,
+    callOptions?: GitHubRevocationSkipOptions,
+  ) {
+    const confirm =
+      callOptions?.confirmSkippedRevocationCheck ?? options.confirmSkippedRevocationCheck;
+    if (!confirm)
+      throw new Error("Could not check for blocked apps. Check your connection and try again.");
+    if (!(await confirm(context))) throw new DOMException("Cancelled", "AbortError");
+    // A withdrawal may have become available while the offline warning was open.
+    await options.checkRevoked?.(context.revision, { failClosed: false });
+  }
+
+  async function checkEdition(
+    meta: Meta | undefined,
+    preview: boolean,
+    mode?: "open" | "document",
+  ) {
+    if (!meta || meta.isPrivate) return;
+    const revision = preview ? (meta.pending ?? meta.revision) : meta.revision;
+    await options.checkRevoked?.(revision, {
+      failClosed: false,
+      ...(mode && { mode }),
+      ...(preview && meta.pending && { updateFrom: meta.revision }),
+    });
+  }
+
   return {
-    async importRepo(repoInput: string, revision?: string) {
+    async assertAllowed(id: string, preview: boolean) {
+      await checkEdition(await readMeta(id), preview, preview ? undefined : "open");
+    },
+    async assertDocumentAllowed(id: string, preview: boolean) {
+      await checkEdition(await readMeta(id), preview, "document");
+    },
+
+    async importRepo(
+      repoInput: string,
+      revision?: string,
+      callOptions?: GitHubRevocationSkipOptions & {
+        installThread?: string;
+        confirmInstall?: (target: {
+          repo: string;
+          owner: string;
+          name: string;
+          revision: string;
+          isPrivate: boolean;
+        }) => Promise<boolean>;
+      },
+    ) {
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
         throw new Error("Pin the install to the full 40-character commit.");
+      if (revision !== undefined && options.checkRevoked)
+        await options.checkRevoked(revision, { failClosed: true });
       return withStage(async (stage) => {
         // Only the final rename makes the draft visible to list(), with its exact Git revision.
         const drafts = createLocalApps(stage);
@@ -637,8 +727,45 @@ export function createGitHubApps(
         const { value: sha, isPrivate } = await access(repo, undefined, (url, env) =>
           fetchCommit(gitDir, url, env, revision ?? "HEAD"),
         );
-        const source = await prepareSource(gitDir, sha, stage);
+        if (revision !== undefined && sha !== revision)
+          throw new Error("GitHub returned a different revision than the one requested.");
+        const revocationCheck =
+          !isPrivate && options.checkRevoked && sha !== revision
+            ? await options.checkRevoked(sha, { failClosed: false })
+            : undefined;
+        const source = await prepareSource(gitDir, sha, stage, !isPrivate);
+        if (revocationCheck?.skipped)
+          await confirmSkippedRevocation(
+            {
+              repo,
+              revision: sha,
+              action: "import",
+              usedCache: revocationCheck.usedCache,
+            },
+            callOptions,
+          );
 
+        // The agent only receives the workspace after the person accepts this exact revision.
+        if (callOptions?.confirmInstall) {
+          const approved = await callOptions.confirmInstall({
+            repo,
+            owner: repo.split("/")[0]!,
+            name: repoDisplayName(repo),
+            revision: sha,
+            isPrivate,
+          });
+          if (!approved) throw new DOMException("Cancelled", "AbortError");
+          if (!isPrivate) {
+            const latest = await options.checkRevoked?.(sha, {
+              failClosed: revision !== undefined,
+            });
+            if (latest?.skipped && !revocationCheck?.skipped)
+              await confirmSkippedRevocation(
+                { repo, revision: sha, action: "import", usedCache: latest.usedCache },
+                callOptions,
+              );
+          }
+        }
         let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
         if (await isStaticApp(source)) {
@@ -681,6 +808,10 @@ export function createGitHubApps(
         await NodeFSP.mkdir(join(dir, "github"), { mode: 0o700 });
         await NodeFSP.rename(gitDir, join(dir, "github", "repo.git"));
         const meta: Meta = { repo, revision: sha, pinned: revision !== undefined, isPrivate };
+        if (callOptions?.installThread) {
+          meta.installThread = callOptions.installThread;
+          await drafts.startBuild(id, callOptions.installThread);
+        }
         await drafts.setGithub(id, meta);
         const destination = join(base, id);
         await NodeFSP.rename(dir, destination);
@@ -732,7 +863,7 @@ export function createGitHubApps(
     // Stages the update without advancing the kept revision. Only source/ changes (the old copy moves to
     // source-previous/); app.json, public/ and every saved edition stay untouched, so Preview, Save,
     // Discard and Roll back keep working on the user's edits. Calling it again resumes the same update.
-    prepareUpdate: (id: string) =>
+    prepareUpdate: (id: string, callOptions?: GitHubRevocationSkipOptions) =>
       locked(id, async () => {
         const workspace = await apps.workspace(id);
         const dir = NodePath.dirname(workspace);
@@ -742,7 +873,17 @@ export function createGitHubApps(
           throw new Error(
             "This install is pinned to a verified revision. Install a newer reviewed revision.",
           );
+        const checkUpdate = async (revision: string) => {
+          if (meta.isPrivate || !options.checkRevoked) return;
+          const result = await options.checkRevoked(revision, { failClosed: false });
+          if (result?.skipped)
+            await confirmSkippedRevocation(
+              { repo: meta.repo, revision, action: "update", usedCache: result.usedCache },
+              callOptions,
+            );
+        };
         if (meta.pending) {
+          await checkUpdate(meta.pending);
           await installImportSkill(workspace);
           return { id, workspace, prompt: updatePrompt(meta, meta.pending) };
         }
@@ -758,6 +899,7 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
+          await checkUpdate(target);
           await prepareSource(gitDir, target, stage);
           const patch = await git(
             [
@@ -794,6 +936,7 @@ export function createGitHubApps(
     save: (id: string, reviewedUrl: string) =>
       locked(id, async () => {
         const meta = await readMeta(id);
+        await checkEdition(meta, true);
         if (!meta?.pending) return apps.save(id, reviewedUrl);
         return apps.save(id, reviewedUrl, meta);
       }),

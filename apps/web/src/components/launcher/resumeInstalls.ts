@@ -1,7 +1,10 @@
 import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { readThreadShells } from "~/state/entities";
 import type { AnyRouter } from "@tanstack/react-router";
+import { getOnboardingProviderState } from "~/onboarding/providerReadiness.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -37,7 +40,13 @@ type Launcher = { router: AnyRouter; host: ReturnType<typeof useAdaptationHost> 
 if (typeof window !== "undefined") {
   // Asked before a close, a reload or a quit that can still be cancelled, so it only answers.
   window.addEventListener(CHECK_INSTALLS_EVENT, (event) => {
-    (event as CustomEvent<{ names?: string[] }>).detail?.names?.push(...runningInstallNames());
+    const detail = (event as CustomEvent<{ names?: string[]; chats?: string[] }>).detail;
+    detail?.names?.push(...runningInstallNames());
+    detail?.chats?.push(
+      ...readThreadShells()
+        .filter(isThreadWorking)
+        .map((thread) => thread.title.trim()),
+    );
   });
   window.addEventListener(QUITTING_EVENT, (event) => {
     noteQuitting((event as CustomEvent<{ quitting?: boolean }>).detail?.quitting === true);
@@ -113,10 +122,7 @@ async function start(
 }
 
 /** Returns once the Get runs again, so the next one keeps its place behind it. */
-async function resume(id: string, launcher: () => Launcher) {
-  // Another window may still be installing it, or have picked it up first.
-  const unlock = await holdSavedInstall(id);
-  if (!unlock) return;
+async function resume(id: string, unlock: () => void, launcher: () => Launcher) {
   const record = readSavedInstall(id);
   if (!record || record.ended) return unlock();
   const thread = { environmentId: record.environmentId, threadId: record.threadId };
@@ -166,20 +172,37 @@ export async function resumeInstalls(environmentId: EnvironmentId, launcher: () 
     (row) => !row.ended && row.environmentId === environmentId,
   );
   if (!pending.length) return;
-  const ready = await waitForAtomValue({
+  // Without an account each Get asks for one in its chat, so only wait until that is known.
+  await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
-    predicate: () => hasAppProvider(),
+    predicate: (configs) => {
+      const providers = configs.get(environmentId)?.providers;
+      return (
+        hasAppProvider() ||
+        (!!providers?.length &&
+          providers.every((provider) => getOnboardingProviderState(provider) !== "checking"))
+      );
+    },
     timeoutMs: 60_000,
   });
-  // No account answered yet. Keep the Gets for a start that has one.
-  if (!ready) return;
+  if (!appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId)) return;
   await Promise.all(
     [...new Set(pending.map((row) => row.appId))].map(async (appId) => {
       const rows = pending.filter((row) => row.appId === appId);
-      // The app before its mods, then the mods in click order.
-      for (const row of [...rows.filter((entry) => !entry.modId), ...rows.filter((e) => e.modId)])
-        await resume(row.id, launcher);
+      // Two windows that start together must not split these, or each holds up the other's queue.
+      const collected = await holdSavedInstall(JSON.stringify(["resume", environmentId, appId]));
+      if (!collected) return;
+      // The app before its mods, then the mods in click order. All are held first, so the first
+      // one can take every turn of theirs out of the queue.
+      const held = await Promise.all(
+        [...rows.filter((entry) => !entry.modId), ...rows.filter((e) => e.modId)].map(
+          async ({ id }) => ({ id, unlock: await holdSavedInstall(id) }),
+        ),
+      );
+      collected();
+      // Another window may still be installing one, or have picked it up first.
+      for (const { id, unlock } of held) if (unlock) await resume(id, unlock, launcher);
     }),
   );
 }

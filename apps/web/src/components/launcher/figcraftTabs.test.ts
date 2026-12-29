@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { connectFigcraft, figcraftSaved } from "./FigcraftTabs";
+import { askFigcraft, connectFigcraft, figcraftSaved } from "./FigcraftTabs";
 
 it("accepts only the mounted editor and drops the unified strip on invalid state or disconnect", () => {
   const origin = "t3code://figcraft.artcraft.invalid";
@@ -364,4 +364,37 @@ it("does not request or fulfill FigCraft focus when close is sent with focus: fa
   expect(focus.cancel).not.toHaveBeenCalled();
   expect(onEmpty).toHaveBeenCalledOnce();
   disconnect();
+});
+
+it("lets a woken pane go back to sleep when the request cannot be sent", async () => {
+  const origin = "t3code://figcraft.artcraft.invalid";
+  const host = new EventTarget() as Window;
+  const postMessage = vi.fn();
+  const guest = { postMessage, focus: vi.fn() } as unknown as Window;
+  const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+  connectFigcraft(host, guest, origin, publish, vi.fn(), vi.fn());
+  const documents = [{ id: 1, active: true, dirty: false, name: "Drawing" }];
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: { channel: "figcraft:tabs", documents },
+    }),
+  );
+  const awake = new Set<string>();
+  const pane = {
+    parentElement: null,
+    setAttribute: (name: string) => awake.add(name),
+    removeAttribute: (name: string) => awake.delete(name),
+  };
+  const dataset: Record<string, string> = {};
+  const frame = { dataset, parentElement: { closest: () => pane } } as unknown as HTMLIFrameElement;
+  postMessage.mockImplementation(() => {
+    expect(awake.size).toBe(1);
+    throw new Error("The frame is gone");
+  });
+  expect(await askFigcraft(publish.mock.lastCall![0]!, frame)).toBe(false);
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  expect(awake.size).toBe(0);
+  expect(dataset.unsavedSync).toBe("stale");
 });

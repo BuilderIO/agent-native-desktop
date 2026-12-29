@@ -26,6 +26,7 @@ import { provideEditableAppProject } from "../lib/editableAppProject";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
+import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
 
@@ -335,6 +336,76 @@ describe("Agent-Native New Chat", () => {
       } else expect(copy).toBeUndefined();
       expect(projects).not.toHaveBeenCalled();
       expect(openPicker).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens a fresh plain chat when the empty scratch chat has an editor tab", () => {
+    using cleanup = new DisposableStack();
+    edition.agentNative = true;
+    cleanup.defer(() => {
+      edition.agentNative = false;
+    });
+    const fixture = project("scratch");
+    const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
+    const draftId = DraftId.make("open-scratch");
+    const drafts = useComposerDraftStore.getState();
+    drafts.setLogicalProjectDraftThreadId("local:scratch", projectRef, draftId);
+    cleanup.defer(() => drafts.clearDraftThread(draftId));
+    using _project = vi.spyOn(entities, "readProject").mockReturnValue(fixture);
+    const startScratchThread = vi.fn().mockResolvedValue(undefined);
+    using _scratch = vi.spyOn(scratchProjects, "createScratchProjectActions").mockReturnValue({
+      scratchEnvironmentId: () => fixture.environmentId,
+      scratchWorkspaceRootFor: () => fixture.workspaceRoot,
+      openScratchProject: async () => null,
+      startScratchThread,
+    });
+    const router = { state: { matches: [{ params: { draftId } }] } } as unknown as AnyRouter;
+    cleanup.defer(installChatRouteCommands(router));
+    const previousTabs = useLauncherThreads.getState();
+    cleanup.defer(() => useLauncherThreads.setState(previousTabs, true));
+    showThreadTab(
+      scopedThreadKey({ environmentId: fixture.environmentId, threadId: ThreadId.make(draftId) }),
+      "editor:figcraft",
+      true,
+    );
+    dispatcher.dispatchMenuAction("chat.new");
+    expect(startScratchThread).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])(
+    "keeps the visible draft until navigation commits (terminal open: %s)",
+    async (terminalOpen) => {
+      const fixture = project("header-new-chat");
+      const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
+      using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([fixture]);
+      using _project = vi.spyOn(entities, "readProject").mockReturnValue(fixture);
+      using _fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 404 }));
+      const drafts = useComposerDraftStore.getState();
+      const state = { location: { href: "/" }, matches: [{ params: {} as { draftId?: DraftId } }] };
+      using cleanup = new DisposableStack();
+      const router = {
+        state,
+        navigate: async ({ params }: { params: { draftId: DraftId } }) => {
+          cleanup.defer(() => drafts.clearDraftThread(params.draftId));
+          const visible = state.matches[0]!.params.draftId;
+          if (visible) expect(drafts.getDraftSession(visible)).not.toBeNull();
+          state.matches[0]!.params = params;
+          state.location.href = `/draft/${params.draftId}`;
+        },
+      } as unknown as AnyRouter;
+      const open = createNewThreadHandler(router);
+      const first = await open(projectRef, { fresh: true });
+      if (terminalOpen) {
+        const terminals = useTerminalUiStateStore.getState();
+        const ref = { environmentId: fixture.environmentId, threadId: first!.threadId };
+        terminals.setTerminalOpen(ref, true);
+        cleanup.defer(() => terminals.setTerminalOpen(ref, false));
+      }
+      const second = await open(projectRef, { fresh: true });
+      expect(second?.draftId).not.toBe(first!.draftId);
+      expect(drafts.getDraftSession(first!.draftId) !== null).toBe(terminalOpen);
     },
   );
 

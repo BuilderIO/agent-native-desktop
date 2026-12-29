@@ -1,3 +1,4 @@
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -19,6 +20,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
+  providerFailureTitle,
   MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   ContextHandoffBudgetError,
   ContextHandoffBackgroundWorkError,
@@ -152,9 +154,20 @@ it("explains ACP sign-in and MCP startup failures without exposing agent details
     }),
   });
 
+  const refused = makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) });
   assert.equal(
-    makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) }).message,
+    refused.message,
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
+  );
+  assert.equal(refused.code, ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE);
+  // Kiro answers -32000 for a model it does not offer and passes that text on.
+  assert.equal(
+    makeProviderFailure({
+      cause: { _tag: "AcpRequestError", code: -32000 },
+      message: "The model is not available.",
+      code: "-32000",
+    }).code,
+    "-32000",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603, "fetch failed")));
@@ -315,6 +328,31 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
       providerTurnId: firstTurnId,
     });
 
+    const expired = makeProviderFailureTurnItem({
+      ...base,
+      providerTurnId: firstTurnId,
+      failure: makeProviderFailure({
+        cause: new ProviderAdapter.ProviderAdapterResumeThreadError({
+          driver,
+          providerSessionId: ProviderSessionId.make("pin-session"),
+          providerThreadId: base.providerThreadId,
+          cause: new ProviderAdapter.ProviderAdapterProtocolError({
+            driver,
+            reason: "canvas_pin_expired",
+            detail: "Expired",
+          }),
+        }),
+      }),
+    });
+    assert.equal(expired.failure.code, "canvas_pin_expired");
+    assert.equal(expired.title, "Read access ended");
+    const resumeTitle = "Provider turn failed to start";
+    assert.equal(providerFailureTitle(expired.failure, resumeTitle), "Read access ended");
+    assert.equal(providerFailureTitle(firstAttempt.failure, resumeTitle), resumeTitle);
+    assert.equal(firstAttempt.title, "Provider error");
+    const unrelated = makeProviderFailure({ code: "canvas_pin_expired", message: "Other failure" });
+    assert.equal(providerFailureTitle(unrelated), "Provider error");
+    assert.equal(providerFailureTitle(unrelated, resumeTitle), resumeTitle);
     assert.notEqual(firstAttempt.id, retriedAttempt.id);
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);

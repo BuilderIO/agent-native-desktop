@@ -21,6 +21,7 @@ type Scope = {
   readonly parentId: number;
   readonly parentIsValid: () => boolean;
   readonly onBlockedNavigation?: (host: string) => void;
+  readonly externalConsent?: (opened: boolean, authorizeUrl?: string) => void;
   readonly gate?: PopupGate | undefined;
 };
 const sessions = new WeakMap<object, string>();
@@ -70,8 +71,18 @@ export function appAuthOrigin(session: object): string | undefined {
 export function isAuthAppSession(session: object): boolean {
   return appAuthOrigin(session) !== undefined;
 }
-export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN): boolean {
-  return isAuthOrigin(origin) && url === `${origin}/_agent-native/oauth/popup`;
+export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN, parentUrl?: string): boolean {
+  if (!isAuthOrigin(origin)) return false;
+  if (url === `${origin}/_agent-native/oauth/popup`) return true;
+  if (!parentUrl) return false;
+  const basePath = appBasePath(parentUrl, origin);
+  if (basePath === undefined) return false;
+  const target = URL.parse(url);
+  if (!target || target.origin !== origin || target.username || target.password || target.hash)
+    return false;
+  if (!target.pathname.startsWith(basePath + "/")) return false;
+  const path = target.pathname.slice(basePath.length);
+  return /^\/_agent-native\/connections\/oauth\/[a-z0-9_-]+\/start$/.test(path);
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";
 const BUILDER_CONNECT_PATH = "/_agent-native/builder/connect";
@@ -181,6 +192,19 @@ export function registerAuthPopup(session: object, id: number, scope: Scope): bo
     return false;
   entries.set(id, scope);
   return true;
+}
+export function notifyPopupExternalConsent(
+  session: object,
+  id: number,
+  opened: boolean,
+  authorizeUrl?: string,
+): void {
+  const scope = popups.get(session)?.get(id);
+  if (scope && (!opened || scope.parentIsValid())) scope.externalConsent?.(opened, authorizeUrl);
+}
+export function authPopupParentId(session: object, id: number): number | undefined {
+  const scope = popups.get(session)?.get(id);
+  return scope?.parentIsValid() ? scope.parentId : undefined;
 }
 export function unregisterAuthPopup(session: object, id: number): void {
   popups.get(session)?.delete(id);

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The static editor shares Desktop's verified downloads, private app profiles and loopback gateway.
+import { fetchStoreDownload } from "../StoreDownload.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -48,8 +49,7 @@ export async function installStaticEditor(
     ? "https://auth.docker.io/token?service=registry.docker.io"
     : "https://ghcr.io/token?service=ghcr.io";
   const limited = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public registry discovery never uses the user's browser session.
-  const response = await fetch(auth + "&scope=repository:" + editor.repo + ":pull", {
+  const response = await fetchStoreDownload(auth + "&scope=repository:" + editor.repo + ":pull", {
     credentials: "omit",
     signal: limited,
   });
@@ -84,6 +84,7 @@ export async function editorFile(
   root: string,
   path: string,
   enabled: boolean,
+  drawDBAssets = NodePath.join(import.meta.dirname, "drawdb"),
 ) {
   // Do not let an upstream service worker replay a page from an earlier mod selection.
   if (path === "/sw.js" || path === "/service-worker.js") return;
@@ -91,9 +92,25 @@ export async function editorFile(
     path === "/" || path === editor.path || (editor.id === "drawdb" && path.startsWith("/editor/"));
   const name = page ? editor.page : decodeURIComponent(path.slice(1));
   if (!page && name.endsWith(".html")) return;
-  const bytes = await readEditionFile(root, name);
+  const bytes =
+    editor.id === "drawdb" && name.startsWith("drawdb/")
+      ? await readEditionFile(drawDBAssets, name.slice("drawdb/".length))
+      : await readEditionFile(root, name);
   if (!bytes) return;
   const type = Option.getOrElse(Mime.getType(name), () => "application/octet-stream");
+  if (page && editor.id === "drawdb") {
+    const html = Buffer.from(bytes)
+      .toString("utf8")
+      .replace(
+        "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css",
+        "/drawdb/bootstrap-icons/font/bootstrap-icons.css",
+      )
+      .replace(
+        "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css",
+        "/drawdb/@fortawesome/fontawesome-free/css/all.min.css",
+      );
+    return { type, data: Buffer.from(html) };
+  }
   if ((enabled || editor.id === "drawdb") && name === editor.bundle)
     return { type, data: Buffer.from(connectEditor(editor, Buffer.from(bytes).toString("utf8"))) };
   return { type, data: bytes };

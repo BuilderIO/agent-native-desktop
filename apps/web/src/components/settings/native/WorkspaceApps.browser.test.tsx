@@ -29,6 +29,7 @@ import {
   toggleWorkspaceAppChat,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
+import type { FlushEditors } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { setWorkspaceInstalled } from "../../launcher/library";
@@ -1612,9 +1613,11 @@ async function launcherFrame(title: string, editorId: string) {
   };
 }
 
-function answerFlush(answer: (pending: Promise<boolean>[]) => void) {
-  const listener = (event: Event) =>
-    answer((event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending);
+function answerFlush(answer: (pending: Promise<boolean>[], only?: HTMLIFrameElement) => void) {
+  const listener = (event: Event) => {
+    const { pending, frame } = (event as CustomEvent<FlushEditors>).detail;
+    answer(pending, frame);
+  };
   window.addEventListener("agent-native:flush-editors", listener);
   return listener;
 }
@@ -1649,7 +1652,9 @@ it("asks before reloading a launcher editor that reports unsaved changes", async
 
 it("reloads a clean launcher editor without asking", async () => {
   const { frame, loaded } = await launcherFrame("PhotoCraft", "photocraft");
-  const listener = answerFlush((pending) => {
+  const listener = answerFlush((pending, only) => {
+    // Waiting for a slower editor would leave time to draw in this one after its answer.
+    expect(only).toBe(frame);
     frame.dataset.unsavedChanges = "false";
     pending.push(Promise.resolve(true));
   });
@@ -2185,6 +2190,52 @@ it("dismisses a blocked navigation warning on a ready guest without reloading", 
   expect(appSurface(screen.container, entry).querySelector("webview")?.isSameNode(guest)).toBe(
     true,
   );
+});
+
+it("announces a connection retry in the existing status region and clears it on handoff", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  const surface = appSurface(screen.container, entry);
+  const status = surface.querySelector('[aria-live="polite"][aria-atomic="true"]');
+  const connecting = (active: boolean) =>
+    window.dispatchEvent(
+      new CustomEvent("agent-native-app-connecting", {
+        detail: { guestId: guestIdOf(guest), active },
+      }),
+    );
+  await act(async () => {
+    dispatchBlockedNavigation(guest, "timeout");
+  });
+  expect(surface.querySelector('[role="alert"]')?.textContent).toContain("timed out");
+  await act(async () => {
+    connecting(true);
+  });
+  expect(status?.textContent).toBe("Connecting…");
+  await act(async () => {
+    dispatchBlockedNavigation(guest, "blocked");
+  });
+  expect(surface.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => {
+    connecting(false);
+  });
+  expect(status?.textContent).toBe("");
+  await act(async () => {
+    connecting(true);
+    guest.dispatchEvent(new Event("render-process-gone"));
+  });
+  expect(status?.textContent).toBe("");
 });
 
 it("shows an honest error instead of hanging when the failed guest cannot reload", async () => {

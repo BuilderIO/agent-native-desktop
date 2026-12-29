@@ -18,13 +18,26 @@ import { reportReloadPaint } from "./appRestarts";
 import { onFramePainted } from "@t3tools/shared/framePaint";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
-import { trackLocalModRefresh } from "./localModRefresh";
+import { cancelledTrial, trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
-import { connectEditorDirty, dirtyChannel, refreshPhotoCraft } from "./editorDirty";
+import {
+  connectEditorDirty,
+  dirtyChannel,
+  forgetFigcraftDirty,
+  readFigcraftDirty,
+  refreshPhotoCraft,
+  reportFigcraftDirty,
+  subscribeToFigcraftDirty,
+  wakeFrame,
+} from "./editorDirty";
 import { connectEditorPrint, isPrintableEditor, type EditorPrintHandle } from "./editorPrint";
-import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
+import {
+  FLUSH_EDITORS_EVENT,
+  RELOAD_EDITOR_EVENT,
+  type FlushEditors,
+} from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
@@ -54,6 +67,8 @@ function connectFigcraftSession(host: Window, guest: Window, origin: string) {
     waiting.get(data.syncId)?.();
   };
   const onFlush = (event: Event) => {
+    const { pending, frame } = (event as CustomEvent<FlushEditors>).detail;
+    if (frame && frame.contentWindow !== guest) return;
     const syncId = ++sessionFlushCount;
     const promise = new Promise<boolean>((resolve) => {
       const settle = () => {
@@ -65,7 +80,7 @@ function connectFigcraftSession(host: Window, guest: Window, origin: string) {
       waiting.set(syncId, settle);
       guest.postMessage({ channel: "figcraft:session", action: "flush", syncId }, origin);
     });
-    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(promise);
+    pending.push(promise);
   };
   host.addEventListener("message", onMessage);
   host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
@@ -80,7 +95,7 @@ type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
   /** Asks the guest for its current documents; false when it does not answer in time. */
-  sync: () => Promise<boolean>;
+  sync: (timeoutMs?: number) => Promise<boolean>;
 };
 const SYNC_TIMEOUT_MS = 400;
 const CLOSE_TIMEOUT_MS = 2_000;
@@ -171,13 +186,13 @@ export function connectFigcraft(
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
   const waiting = new Map<number, () => void>();
-  function sync() {
+  function sync(timeoutMs = SYNC_TIMEOUT_MS) {
     return new Promise<boolean>((resolve) => {
       const syncId = ++syncCount;
       const timer = setTimeout(() => {
         waiting.delete(syncId);
         resolve(false);
-      }, SYNC_TIMEOUT_MS);
+      }, timeoutMs);
       waiting.set(syncId, () => {
         clearTimeout(timer);
         waiting.delete(syncId);
@@ -249,10 +264,28 @@ function subscribe(fn: () => void) {
 }
 function publish(next: FigcraftSession | null) {
   session = next;
+  reportFigcraftDirty(next?.documents.some((doc) => doc.dirty));
   for (const fn of subscribers) fn();
 }
 function snapshot() {
   return session;
+}
+
+export async function askFigcraft(
+  { sync }: Pick<FigcraftSession, "sync">,
+  frame: HTMLIFrameElement | null,
+) {
+  const wake = frame ? wakeFrame(frame) : undefined;
+  let ok = false;
+  try {
+    ok = await sync(wake?.timeoutMs);
+  } catch {
+    // The request could not be sent, so the answer stays unknown.
+  } finally {
+    wake?.release();
+  }
+  if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
+  return ok;
 }
 
 /**
@@ -261,17 +294,12 @@ function snapshot() {
  */
 if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
-    const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
+    const { pending, frame: only } = (event as CustomEvent<Partial<FlushEditors>>).detail ?? {};
     if (session && Array.isArray(pending)) {
-      pending.push(
-        session.sync().then((ok) => {
-          const frame = document.querySelector<HTMLIFrameElement>(
-            'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
-          );
-          if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
-          return ok;
-        }),
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
       );
+      if (!only || only === frame) pending.push(askFigcraft(session, frame));
     }
   });
   // A version switch nobody confirmed asks this right before it reloads FigCraft.
@@ -450,6 +478,7 @@ export function EditorFrame({
       suspended ||
       !pending?.size ||
       pending.has("source-edition") ||
+      pending.has(cancelledTrial) ||
       busy ||
       frozen
     )
@@ -524,6 +553,11 @@ export function EditorFrame({
     };
   }, [visible, load, local, editorId, pending, busy]);
   const tabs = useFigcraftTabs();
+  const figcraftDirty = useSyncExternalStore(subscribeToFigcraftDirty, readFigcraftDirty);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved work reported by this frame ends with the frame, not with a reconnect or another kind of tabs.
+  useLayoutEffect(() => {
+    if (editorId === "figcraft") return forgetFigcraftDirty;
+  }, [editorId]);
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
   useLayoutEffect(() => {
@@ -625,13 +659,11 @@ export function EditorFrame({
           title={name}
           data-launcher-app-frame=""
           data-editor-id={editorId}
-          // The unified strip reports FigCraft's documents here. With original tabs the guest answers
-          // each flush instead. Absent means unknown, which the desktop treats as possibly unsaved.
+          // FigCraft's documents, reported by the unified strip or, with original tabs, by the guest on
+          // each flush. Absent means unknown, which the desktop treats as possibly unsaved.
           data-unsaved-changes={
-            editorId === "figcraft" && tabs
-              ? tabs.documents.some((doc) => doc.dirty)
-                ? "true"
-                : "false"
+            editorId === "figcraft" && figcraftDirty !== undefined
+              ? String(figcraftDirty)
               : undefined
           }
           data-figcraft-tabs={clipped ? "unified" : undefined}
@@ -640,8 +672,12 @@ export function EditorFrame({
               ? "absolute -top-[40px] h-[calc(100%+40px)] w-full border-0"
               : "size-full border-0"
           }
-          // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
-          sandbox="allow-scripts allow-same-origin allow-downloads"
+          sandbox={
+            editorId === "super-productivity" &&
+            url === window.location.protocol + "//super-productivity.artcraft.invalid/"
+              ? "allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"
+              : "allow-scripts allow-same-origin allow-downloads"
+          }
           // Both editors write the clipboard inside the copy event Cmd+C sends them.
           allow={
             isDrawingFrame(editorId, url) ||

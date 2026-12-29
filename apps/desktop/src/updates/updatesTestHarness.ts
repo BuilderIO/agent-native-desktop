@@ -19,6 +19,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
@@ -45,6 +46,7 @@ export interface UpdatesHarnessOptions {
     | ((
         options: Parameters<ElectronUpdater.ElectronUpdater["Service"]["quitAndInstall"]>[0],
       ) => Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError, Scope.Scope>);
+  readonly onDialog?: (options: Electron.MessageBoxOptions) => void;
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly idleSeconds?: number;
@@ -166,7 +168,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         Effect.andThen(
           typeof options.quitAndInstall === "function"
             ? options.quitAndInstall(installOptions)
-            : (options.quitAndInstall ?? Effect.void),
+            : (options.quitAndInstall ?? Effect.void).pipe(
+                Effect.andThen(installOptions.onHandoff ?? Effect.void),
+              ),
         ),
       ),
     on: (eventName, listener) =>
@@ -443,6 +447,15 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     ),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerPowerMonitor),
+    Layer.provide(
+      Layer.mock(ElectronDialog.ElectronDialog, {
+        showMessageBox: (dialog) =>
+          Effect.sync(() => {
+            options.onDialog?.(dialog);
+            return { response: dialog.cancelId ?? 0, checkboxChecked: false };
+          }),
+      }),
+    ),
     Layer.provideMerge(layerWindow),
     Layer.provideMerge(layerBackend),
     Layer.provideMerge(layerSshEnvironment),

@@ -1,4 +1,3 @@
-import type { StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
 import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
@@ -7,11 +6,12 @@ import { createContext, Fragment, useContext, useRef, useState, type ReactNode }
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
+import { officialModInstallItem, StoreInstallCount } from "./StoreInstallCount";
 import { modLink } from "./storeLinks";
 import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
 import { ModArtwork, modDescription, modImages, modVideo, modSummary } from "./ModArtwork";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
@@ -55,12 +55,13 @@ type ModCardProps = {
   appId?: string;
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
+  creator?: string | undefined;
   grouped?: boolean;
   requiresApp?: string | undefined;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
-  palette?: StorePalette | undefined;
+  installItem?: string | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
   feedback?: ReactNode;
@@ -71,6 +72,8 @@ type ModCardProps = {
 } & (
   | { action: ReactNode }
   | {
+      /** With `appId`, lets a waiting Get offer Connect AI here. */
+      modId?: string;
       installed: boolean;
       pending?: boolean | undefined;
       viewProgress?: (() => Promise<void>) | undefined;
@@ -162,6 +165,10 @@ export function ModCard(props: ModCardProps) {
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
+  const creatorOwner =
+    props.creator && /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(props.creator)
+      ? props.creator
+      : undefined;
   const app =
     props.sidebar || (props.grouped && !detail && !props.detailOnly) ? undefined : props.appName;
   const icon = promoId ? (
@@ -193,7 +200,9 @@ export function ModCard(props: ModCardProps) {
     "action" in props ? (
       props.action
     ) : props.pending ? (
-      <ReviewedProgress
+      <ModGetProgress
+        appId={props.appId}
+        modId={props.modId}
         name={name}
         label={props.installed ? gt`Removing…` : gt`Installing…`}
         onCancel={props.onCancel}
@@ -220,7 +229,7 @@ export function ModCard(props: ModCardProps) {
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
-      showLabel={tile || detail}
+      showLabel={detail}
       onClick={() => void viewProgress()}
     />
   ) : null;
@@ -235,6 +244,7 @@ export function ModCard(props: ModCardProps) {
     </>
   );
   if (detail || props.detailOnly) {
+    const installItem = props.installItem ?? officialModInstallItem(promoId);
     const description = (promoId && modDescription(promoId)) || summary;
     const showDescription = !images.length || description !== pitch;
     const body = (
@@ -268,10 +278,28 @@ export function ModCard(props: ModCardProps) {
             <h3 className="text-lg font-semibold tracking-tight">
               <StoreTitle>{name}</StoreTitle>
             </h3>
-            {app && (
-              <p className="text-sm text-muted-foreground">
-                <ModAppLabel app={app} />
+            {app ? (
+              <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+                <span>
+                  <ModAppLabel app={app} />
+                  {props.creator && " · "}
+                  {creatorOwner ? (
+                    <a
+                      href={"https://github.com/" + creatorOwner}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-foreground hover:underline hover:underline-offset-2"
+                    >
+                      {"@" + creatorOwner}
+                    </a>
+                  ) : (
+                    props.creator && "@" + props.creator
+                  )}
+                </span>
+                <StoreInstallCount kind="mod" item={installItem} prefix="·" />
               </p>
+            ) : (
+              <StoreInstallCount kind="mod" item={installItem} className="mt-1" />
             )}
           </div>
           <div
@@ -400,14 +428,14 @@ export function ModCard(props: ModCardProps) {
           pitch={pitch || summary}
           image={images[0]}
           video={video}
+          icon={icon}
           badge={badge}
-          palette={props.palette}
           onSelect={showDetails}
           triggerRef={restoreTrigger}
           action={
             <>
               {action}
-              {chat}
+              {"viewProgress" in props && <span data-mod-chat="">{chat}</span>}
               {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
                   {setupNote}
@@ -427,6 +455,7 @@ export function ModCard(props: ModCardProps) {
         summary={props.installedStatus ? undefined : pitch || summary}
         setupNote={setupNote}
         app={app}
+        creator={props.creator}
         icon={icon}
         action={
           props.installedStatus ||

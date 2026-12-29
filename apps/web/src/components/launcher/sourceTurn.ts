@@ -6,6 +6,7 @@ import { isExternalNativeApp } from "./nativeExternalClient";
 
 export type SourceDigest = {
   interruptedSave?: boolean;
+  proposalIncomplete?: boolean;
   digest: string | null;
   stamp: string | undefined;
 };
@@ -46,7 +47,11 @@ export async function readSourceDigest(
 ): Promise<SourceDigest | null> {
   try {
     const result = await source({ action: "sourceDraft", id, workspace });
-    return { digest: result.draftDigest ?? null, stamp: result.proposalStamp };
+    return {
+      digest: result.draftDigest ?? null,
+      stamp: result.proposalStamp,
+      ...(result.proposalIncomplete && { proposalIncomplete: true }),
+    };
   } catch {
     return null;
   }
@@ -90,6 +95,7 @@ export async function rememberSourceDraft(
       ...(selectedChange ? { selectedChange } : {}),
       digest: digest?.digest ?? null,
       stamp: digest?.stamp,
+      ...(digest?.proposalIncomplete && { proposalIncomplete: true }),
       ...(digest?.interruptedSave && { interruptedSave: true }),
       thread,
       at,

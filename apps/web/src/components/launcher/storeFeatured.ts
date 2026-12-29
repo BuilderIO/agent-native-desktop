@@ -1,5 +1,8 @@
-import { weightedShuffle } from "@agent-native/shell/storeShuffle";
-import { featuredWeight } from "./storeCollections";
+import { shuffled } from "@agent-native/shell/storeShuffle";
+import {
+  featuredOrder,
+  featuredAppIds,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { MessageResolver } from "~/i18n/messages";
 import { featureImage } from "./StoreArt";
@@ -9,8 +12,7 @@ import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
 import { canHighlight, mixCraft } from "./storeMix";
 
-export const featuredCount = 8;
-const starterIds = ["excalidraw", "photocraft", "hyperframes", "figcraft", "code-server"];
+export const featuredCount = featuredAppIds.length;
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
@@ -18,7 +20,7 @@ const desktopPitches = {
   zen: msg("A Firefox-based browser with workspaces and split views."),
   openpencil: msg("Design screens and .fig files on a local canvas."),
   univer: msg("Edit spreadsheets built on an open-source engine."),
-  "code-server": msg("Run VS Code in a browser tab."),
+  "code-server": msg("An open-source VS Code you can customize."),
   openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("An open-source AI assistant that runs on your own computer."),
   ghostty: msg("A fast, GPU-accelerated terminal with a native interface."),
@@ -31,6 +33,7 @@ const desktopPitches = {
   musescore: msg("Free, open-source software for writing sheet music."),
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
+  kdenlive: msg("Free and open-source video editor."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);
@@ -64,19 +67,13 @@ export function featuredStoreApps(available: readonly ArtcraftApp[] = editors, s
   const eligible = available.filter(
     (app) => canHighlight(app.id) && (canGet(app) || canImportEditor(app)) && canLaunch(app),
   );
-  const byId = new Map(eligible.map((app) => [app.id, app]));
-  const starters = starterIds.flatMap((id) => byId.get(id) ?? []);
-  const ranked =
-    seed === undefined
-      ? [...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]
-      : weightedShuffle(eligible, seed, featuredWeight);
-  const illustrated = mixCraft(
-    ranked.filter((app) => featureImage(app.id)),
+  const order = seed === undefined ? eligible : shuffled(eligible, seed);
+  const hero = mixCraft(
+    featuredOrder(order.filter((app) => featureImage(app.id))).slice(0, featuredCount),
     (app) => app.id,
   );
-  const hero = illustrated.slice(0, featuredCount);
   return {
     hero,
-    recommendations: [...hero, ...ranked.filter((app) => !hero.includes(app))],
+    recommendations: [...hero, ...featuredOrder(order.filter((app) => !hero.includes(app)))],
   };
 }

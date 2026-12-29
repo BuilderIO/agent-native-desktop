@@ -1,18 +1,31 @@
 import "~/index.css";
-import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+import {
+  FLUSH_EDITORS_EVENT,
+  protectedEditors,
+  injectedDirtyEditors,
+} from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ToastProvider } from "../ui/toast";
-import { page } from "vite-plus/test/browser";
+import { commands, page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import {
   editors,
   isAppInstalled,
+  liveTab,
   rememberNativeInstall,
   removalReceipt,
   removeEditor,
+  restoreEditorTab,
+  toggleMod,
 } from "./library";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { editorDirtyScript } from "../../../../desktop/src/electron/EditorDirtyGuest.ts";
+import { figcraftTabsScript } from "../../../../desktop/src/electron/FigcraftTabs.ts";
+import { EditorFrame } from "./FigcraftTabs";
+import { wakeFrame } from "./editorDirty";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
 import { manageInstalledApp, type runBackgroundAction } from "./backgroundAction";
@@ -60,6 +73,7 @@ vi.mock("./backgroundAction", async (original) => ({
 }));
 vi.mock("./reviewedGetQueue", () => ({
   hasPendingGets: () => false,
+  subscribeToGets: () => () => {},
   forgetAppGets: forget,
 }));
 vi.unstubAllGlobals();
@@ -85,6 +99,7 @@ it.each([
   async (outcome) => {
     vi.clearAllMocks();
     rememberNativeInstall(app.id, "1");
+    if (outcome === "clean") toggleMod(app.id, "agent-mentions", true);
     const receipt = removalReceipt(app.id);
     let installed = true;
     const sibling = { appId: "excalidraw", id: "other", installed: true, name: "Paste Table" };
@@ -134,19 +149,27 @@ it.each([
     try {
       await screen.getByRole("button", { name: "Remove FigCraft" }).click();
       const dialog = page.getByRole("alertdialog");
-      await dialog.getByText("1 installed mod").click();
-      await expect.element(dialog.getByText("Align layers")).toBeVisible();
-      await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      if (outcome !== "dirty") {
+        await dialog
+          .getByText(outcome === "clean" ? "2 installed mods" : "1 installed mod")
+          .click();
+        if (outcome === "clean")
+          await expect.element(dialog.getByText("Agent mentions for FigCraft")).toBeVisible();
+        await expect.element(dialog.getByText("Align layers")).toBeVisible();
+        await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      }
       if (outcome === "stale") window.addEventListener(FLUSH_EDITORS_EVENT, failedFlush);
       if (outcome === "edited") {
         const frame = screen.container.querySelector("iframe")!;
         frame.dataset.unsavedChanges = "true";
         frame.contentDocument!.body.textContent = "Unsaved drawing";
       }
-      await dialog
-        .getByRole("button", { name: outcome === "deny" ? "Cancel" : "Uninstall" })
-        .click();
+      if (outcome !== "dirty")
+        await dialog
+          .getByRole("button", { name: outcome === "deny" ? "Cancel" : "Uninstall" })
+          .click();
       await finished.promise;
+      expect(dialog.elements()).toHaveLength(0);
       if (outcome === "edited") {
         const frame = screen.container.querySelector("iframe")!;
         expect(frame.contentDocument!.body.textContent).toBe("Unsaved drawing");
@@ -171,6 +194,307 @@ it.each([
     }
   },
 );
+
+const figcraftUrl = `${location.protocol}//figcraft.artcraft.invalid/`;
+const reportHidden = `<style>html { height: 100%; }</style><script>
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) parent.postMessage("hidden", "*");
+  }).observe(document.documentElement);
+</script>`;
+
+// FigCraft's own page scripts on a stand-in engine that, like the real one, answers from its drawing loop.
+const figcraftPage = [
+  new URL(`${figcraftUrl}?control`),
+  artcraftCatalog.find((entry) => entry.id === "figcraft")!.web!,
+  location.origin,
+] as const;
+const figcraftGuest = `<!doctype html><body>${reportHidden}<script>
+  const docs = [
+    { id: 1, index: 0, name: "Drawing", dirty: false, active: true },
+    { id: 2, index: 1, name: "Second", dirty: false, active: false },
+  ];
+  const drawn = (read) => new Promise((done) => requestAnimationFrame(() => done(read())));
+  window.figcraft = {
+    execute: () => drawn(() => docs.map((doc) => ({ ...doc }))),
+    uiInspect: () => drawn(() => ({ home: false, presenting: false, viewOnly: null, presentTabs: [] })),
+  };
+  addEventListener("message", ({ data }) => {
+    if (data === "edit") docs[1].dirty = true;
+    if (data === "save") docs[1].dirty = false;
+    if (data !== "stop") return;
+    const notice = document.createElement("div");
+    notice.id = "figcraft_stopped";
+    document.body.append(notice);
+  });
+</script>${figcraftTabsScript(...figcraftPage)}${editorDirtyScript(...figcraftPage)}</body>`;
+
+// Answers from its drawing loop, which Chromium pauses while the pane is hidden.
+const drawingGuest = `<!doctype html><body>${reportHidden}<script>
+  let dirty = false;
+  let stopped = false;
+  addEventListener("message", ({ data }) => {
+    if (data === "edit") dirty = true;
+    if (data === "stop") stopped = true;
+    if (stopped || typeof data?.syncId !== "number") return;
+    const { channel, syncId } = data;
+    requestAnimationFrame(() => parent.postMessage({ channel, syncId, dirty }, "*"));
+  });
+</script></body>`;
+
+const guestMessage = (matches: (data: unknown) => boolean) =>
+  new Promise<void>((resolve) => {
+    const listen = ({ data }: MessageEvent) => {
+      if (!matches(data)) return;
+      window.removeEventListener("message", listen);
+      resolve();
+    };
+    window.addEventListener("message", listen);
+  });
+
+// The pinned page APIs answer on the editor's next draw. WordCraft's document-only
+// commands reject on Home, where uiInspect still includes the whole document list.
+it.each(
+  artcraftCatalog.filter(
+    (app) => injectedDirtyEditors.has(app.id) || app.id === "notecraft" || app.id === "photocraft",
+  ),
+)("checks a background $name on quit and restart", async ({ id, name, web }) => {
+  // FilmCraft and EffectCraft use Web Locks and OPFS, which require a secure context.
+  const entry = location.protocol + "//" + id + ".artcraft.invalid/";
+  const url =
+    id === "filmcraft" || id === "effectcraft" ? entry.replace(/^http:/, "https:") : entry;
+  const served = id === "figcraft" ? url + "?control" : url;
+  const bridge = editorDirtyScript(new URL(entry), web!, location.origin);
+  const html = `<!doctype html><body>${reportHidden}<canvas id="${id}_canvas"></canvas><script>
+      let dirty = false, stopped = false;
+      const drawn = read => new Promise(resolve => requestAnimationFrame(() => resolve(read())));
+      const docs = () => [{ dirty: false, active: true }, { dirty, active: false }];
+      window.${id} = {
+        uiInspect: () => drawn(() => ({documents: docs(), editor: null, dialog: null, scriptRunning: false, background: [],
+          session: {documents: docs(), running: null}, focus: {keyboardInput: false}, closePrompt: null,
+          opening: [], placing: [], dialogs: [], fileDialog: null,
+          home: false, presenting: false, presentTabs: []})),
+        request: method => drawn(() => method === "window.list" ? docs() : method === "session.inspect" ? {dirty} : null),
+        execute: command => drawn(() => {
+          if (command === "document.find") return {total: 1};
+          if (command === "doc.list") return docs();
+          if (command === "project.inspect" || command === "project.summary") return {dirty};
+          return null;
+        }),
+        command: () => drawn(() => JSON.stringify({dirty, storage: "opfs"})),
+      };
+      addEventListener("beforeunload", event => { if (dirty && ["solidcraft", "pdfcraft", "mailcraft"].includes("${id}")) event.preventDefault() });
+      addEventListener("message", event => {
+        const data = event.data;
+        if (data === "stop") stopped = true;
+        if (data === "edit") {
+          stopped = false;
+          dirty = true;
+          dispatchEvent(new Event("pointerdown"));
+          dispatchEvent(new Event("pointerup"));
+        }
+        if (data === "held") document.body.dataset.agentNativeNotSaved = "";
+        if (stopped) event.stopImmediatePropagation();
+        else if (data.channel === "photocraft:dirty" || ("${id}" === "notecraft" && data.channel === "agent-native:dirty"))
+          drawn(() => parent.postMessage({...data, dirty}, "*"));
+      });
+    </script>${bridge}</body>`;
+  await commands.routeCrossSiteHtml(served, html);
+  try {
+    const view = (visible: boolean) => (
+      <section className={visible ? "relative h-64" : "relative h-64 hidden"}>
+        <EditorFrame
+          editorId={id}
+          name={name}
+          url={url}
+          unified={false}
+          appearance={undefined}
+          visible={visible}
+        />
+      </section>
+    );
+    await using screen = await render(view(true));
+    const frame = screen.container.querySelector("iframe")!;
+    const flush = async () => {
+      const pending: Promise<boolean>[] = [];
+      window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending, frame } }));
+      const synced = (await Promise.all(pending)).every(Boolean);
+      expect(frame.closest("[data-answering]")).toBeNull();
+      return protectedEditors({
+        synced,
+        frames: [{ id, title: name, unsaved: frame.dataset.unsavedChanges ?? null }],
+      });
+    };
+    await vi.waitFor(async () => expect(await flush()).toEqual([]));
+    const hidden = guestMessage((data) => data === "hidden");
+    await screen.rerender(view(false));
+    await hidden;
+    expect(await flush()).toEqual([]);
+    frame.contentWindow!.postMessage("stop", "*");
+    expect(await flush()).toEqual([{ title: name, known: false }]);
+    frame.contentWindow!.postMessage("edit", "*");
+    if (["texturecraft", "materialcraft", "designcraft"].includes(id)) {
+      expect(await flush()).toEqual([{ title: name, known: false }]);
+      frame.contentWindow!.postMessage("held", "*");
+    }
+    expect(await flush()).toEqual([{ title: name, known: true }]);
+  } finally {
+    await commands.unrouteCrossSiteHtml(served);
+  }
+});
+
+it("keeps clicks and focus out of a hidden pane while it answers", async () => {
+  await using screen = await render(
+    <>
+      <input aria-label="Chat" />
+      <section className="hidden">
+        <button className="pointer-events-auto size-full">Reopen</button>
+        <iframe title="Editor" sandbox="" srcDoc="<input autofocus>" />
+      </section>
+    </>,
+  );
+  const chatInput = screen.container.querySelector("input")!;
+  const pane = screen.container.querySelector("section")!;
+  chatInput.focus();
+  const wake = wakeFrame(pane.querySelector("iframe")!);
+  try {
+    expect(pane.checkVisibility()).toBe(true);
+    for (const target of pane.querySelectorAll<HTMLElement>("button, iframe")) {
+      const { left, top, width, height } = target.getBoundingClientRect();
+      expect(width * height).toBeGreaterThan(0);
+      expect(
+        pane.contains(document.elementFromPoint(left + width / 2, top + Math.min(height / 2, 50))),
+      ).toBe(false);
+      target.focus();
+      expect(document.activeElement).toBe(chatInput);
+    }
+  } finally {
+    wake.release();
+  }
+  expect(pane.checkVisibility()).toBe(false);
+});
+
+it.each([
+  ["photocraft", "clean"],
+  ["figcraft", "clean"],
+  ["photocraft", "edit"],
+  ["photocraft", "stop"],
+  ["figcraft", "edit then stop"],
+  ["figcraft", "edit, stop, then original tabs"],
+  ["figcraft", "edit, stop, then unified tabs"],
+  ["figcraft", "edit, then save in original tabs"],
+] as const)("asks a hidden %s before uninstalling (%s)", async (id, state) => {
+  vi.clearAllMocks();
+  const target = editors.find((entry) => entry.id === id)!;
+  const url = `${location.protocol}//${id}.artcraft.invalid/`;
+  const served = id === "figcraft" ? `${url}?control` : url;
+  await commands.routeCrossSiteHtml(served, id === "figcraft" ? figcraftGuest : drawingGuest);
+  rememberNativeInstall(id, "1");
+  let installed = true;
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: { items: [{ appId: id, id: "one", name: "Align layers", installed }] },
+        }
+      : {},
+  );
+  remove.mockImplementation(async () => {
+    installed = false;
+  });
+  let unified = id === "figcraft" && state !== "edit, stop, then unified tabs";
+  const view = (visible: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ToastProvider>
+        <section className={visible ? "relative h-64" : "relative h-64 hidden"}>
+          <EditorFrame
+            editorId={id}
+            name={target.name}
+            url={url}
+            unified={unified}
+            appearance={undefined}
+            visible={visible}
+          />
+        </section>
+      </ToastProvider>
+    </GTProvider>
+  );
+  try {
+    await using screen = await render(view(true));
+    const frame = screen.container.querySelector("iframe")!;
+    const flush = async () => {
+      const pending: Promise<boolean>[] = [];
+      window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
+      await Promise.all(pending);
+    };
+    await vi.waitFor(
+      async () => {
+        await flush();
+        expect(frame.dataset.unsavedChanges).toBe("false");
+      },
+      { timeout: 5000 },
+    );
+    const switchTabs = async () => {
+      unified = !unified;
+      await screen.rerender(view(true));
+    };
+    if (state.startsWith("edit") && state !== "edit") {
+      frame.contentWindow!.postMessage("edit", "*");
+      await flush();
+      await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("true"));
+    }
+    if (state.includes("stop") && id === "figcraft") {
+      // Only the unified strip hears that the page stopped.
+      const stopped = guestMessage((data) => (data as { documents?: unknown }).documents === null);
+      frame.contentWindow!.postMessage("stop", "*");
+      if (!unified) await switchTabs();
+      await stopped;
+      if (state === "edit, stop, then original tabs") await switchTabs();
+    }
+    if (state === "edit, then save in original tabs") {
+      await switchTabs();
+      expect(frame.dataset.unsavedChanges).toBe("true");
+      frame.contentWindow!.postMessage("save", "*");
+      await flush();
+      expect(frame.dataset.unsavedChanges).toBe("false");
+      await switchTabs();
+      await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("false"));
+    }
+    const hidden = guestMessage((data) => data === "hidden");
+    await screen.rerender(view(false));
+    await hidden;
+    if (state === "edit" || state === "stop") frame.contentWindow!.postMessage(state, "*");
+    const heldStill: boolean[] = [];
+    using checks = new DisposableStack();
+    const onFlush = () => heldStill.push(frame.inert);
+    window.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
+    checks.defer(() => window.removeEventListener(FLUSH_EDITORS_EVENT, onFlush));
+    const done = uninstallApp(target);
+    if (state === "edit" || (state.startsWith("edit") && state.includes("stop"))) {
+      await expect
+        .element(
+          page.getByText(
+            `You have unsaved changes in ${target.name}. Save them before uninstalling.`,
+          ),
+        )
+        .toBeVisible();
+      expect(await done).toBe("declined");
+      expect(remove).not.toHaveBeenCalled();
+      return;
+    }
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.element().textContent.includes("couldn't check")).toBe(state === "stop");
+    expect(frame.checkVisibility()).toBe(false);
+    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+    expect(await done).toBe("ok");
+    // The last answer before removal must come from an editor that takes no more input.
+    expect(heldStill).toEqual([false, true]);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(id);
+  } finally {
+    remove.mockResolvedValue(undefined);
+    if (isAppInstalled(id)) await removeEditor(target);
+    await commands.unrouteCrossSiteHtml(served);
+  }
+});
 
 const chatRef = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
 const uninstall = {
@@ -237,9 +561,11 @@ it.each([
   try {
     const result = manageInstalledApp(chatRef, uninstall, () => visible);
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog.getByText("Uninstall FigCraft?")).toBeVisible();
-    await dialog.getByText("1 installed mod").click();
-    await expect.element(dialog.getByText("Align layers")).toBeVisible();
+    if (outcome !== "dirty") {
+      await expect.element(dialog.getByText("Uninstall FigCraft?")).toBeVisible();
+      await dialog.getByText("1 installed mod").click();
+      await expect.element(dialog.getByText("Align layers")).toBeVisible();
+    }
     expect(remove).not.toHaveBeenCalled();
     if (outcome === "confirmed") {
       const duplicate = await manageInstalledApp(chatRef, uninstall, () => true);
@@ -250,9 +576,10 @@ it.each([
     if (outcome === "stopped") chat.stopping = true;
     if (outcome === "superseded") chat.run.id = "later";
     if (outcome === "replaced") rememberNativeInstall(app.id, "1");
-    await dialog
-      .getByRole("button", { name: outcome === "declined" ? "Cancel" : "Uninstall" })
-      .click();
+    if (outcome !== "dirty")
+      await dialog
+        .getByRole("button", { name: outcome === "declined" ? "Cancel" : "Uninstall" })
+        .click();
     const receipt = await result;
     const success = outcome === "confirmed";
     expect(receipt.status).toBe(success ? "ok" : outcome === "failed" ? "failed" : "declined");
@@ -406,5 +733,101 @@ it.each([
       remove.mockResolvedValue(undefined);
       await removeEditor(mail);
     }
+  },
+);
+
+const legacyWarning =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.";
+
+const openWhisprWarning =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.";
+
+async function refusedRemoval(id: string, reason: string, expected: string, status: string) {
+  const target = editors.find((entry) => entry.id === id)!;
+  rememberNativeInstall(id, "1");
+  restoreEditorTab(id, true);
+  const pane = liveTab(id);
+  expect(pane).toBeDefined();
+  const receipt = removalReceipt(id);
+  source.mockImplementation(async ({ action }) => {
+    if (action === "nativeExternalRemove")
+      throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
+    return { nativeExternal: { id, installed: true, mods: [] } };
+  });
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ToastProvider>
+        <ConfirmDialogHost />
+      </ToastProvider>
+    </GTProvider>,
+  );
+  try {
+    const done = uninstallApp(target);
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    if (id === "openwhispr")
+      expect(dialog.element().textContent).toContain(
+        "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+      );
+    const content = dialog.element().textContent;
+    expect(content?.includes("Launch on Startup")).toBe(id === "handy");
+    if (id === "handy") {
+      expect(content).toContain("history, settings, models and chats stay on this Mac");
+      expect(content).toContain("turn off Launch on Startup in Handy’s Advanced settings first");
+    }
+    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+    expect(await done).toBe(status);
+    await expect.element(page.getByText(expected, { exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toContain("/private/");
+    expect(liveTab(id)).toBe(pane);
+    expect(removalReceipt(id)).toBe(receipt);
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    source.mockResolvedValue({ nativeExternal: { id, installed: false, mods: [] } });
+    await removeEditor(target);
+  }
+  expect(liveTab(id)).toBeUndefined();
+}
+
+it.each([
+  ["openwhispr", legacyWarning, openWhisprWarning],
+  ["openwhispr", openWhisprWarning, openWhisprWarning],
+  [
+    "openwhispr",
+    "Quit the running isolated OpenWhispr instance before removing it.",
+    openWhisprWarning,
+  ],
+  ["anarlog", "Quit Anarlog before removing it.", "Quit Anarlog, then uninstall it."],
+  [
+    "anarlog",
+    "Quit the other copy of Anarlog before removing this one.",
+    "Quit Anarlog, then uninstall it.",
+  ],
+  [
+    "meetily",
+    "Quit the running isolated Meetily Community instance before removing it.",
+    "Quit Meetily Community, then uninstall it.",
+  ],
+  ["handy", "Quit Handy first, then try again in Agent-Native.", "Quit Handy, then uninstall it."],
+])("keeps the %s pane open without AI recovery when busy: %s", async (id, reason, expected) => {
+  vi.clearAllMocks();
+  await refusedRemoval(id, reason, expected, "busy");
+  expect(handoff).not.toHaveBeenCalled();
+});
+
+it.each(["unavailable", "rejected", "private"] as const)(
+  "shows the uninstall failure without AI recovery (%s)",
+  async (outcome) => {
+    vi.clearAllMocks();
+    if (outcome === "rejected") handoff.mockRejectedValueOnce(new Error("No provider"));
+    else handoff.mockResolvedValueOnce({ status: "unavailable", message: "Offline" });
+    const reason = "Could not check whether Anarlog is running.";
+    await refusedRemoval(
+      "anarlog",
+      outcome === "private" ? "Locked file /private/fixture" : reason,
+      outcome === "private" ? "Could not remove this app." : reason,
+      outcome === "rejected" ? "failed" : "unavailable",
+    );
+    expect(handoff).toHaveBeenCalledOnce();
   },
 );

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
   CommandId,
   EventId,
   MessageId,
@@ -59,16 +60,25 @@ const adapter = {
     } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime),
 } as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = Layer.mergeAll(
-  layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
-  EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-  ProviderReplayHarness.layerWithRegistry(
-    { name: "secret-request-record" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
-  ),
-);
+const makeTestLayer = (
+  wrapProjectionStore?: ProviderReplayHarness.ProviderReplayLayerOptions["wrapProjectionStore"],
+) =>
+  Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+    EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "secret-request-record" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      {
+        databaseLayer: layerDatabase,
+        runEffectWorker: false,
+        ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
+      },
+    ),
+  );
+
+const layerTest = makeTestLayer();
 
 const projectId = ProjectId.make("project:secret-request-record");
 const threadId = ThreadId.make("thread:secret-request-record");
@@ -498,4 +508,104 @@ it.effect(
       );
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "accepting a delegated wake on restart preserves a concurrently captured parent checkpoint",
+  () => {
+    const parentId = RunId.make("run:restart-parent");
+    const checkpointId = CheckpointId.make("checkpoint:restart-parent");
+    const restartMessageId = MessageId.make("message:restart-with-checkpoint");
+    const layer = makeTestLayer((store) => ({
+      ...store,
+      getThreadRecords: (id, fields, filter) =>
+        store.getThreadRecords(id, fields, filter).pipe(
+          Effect.tap(() =>
+            Effect.gen(function* () {
+              if (filter?.recentCommandRuns?.keepMessageId !== restartMessageId) return;
+              const parent = yield* store.getRun(id, parentId);
+              if (!parent || parent.checkpointId !== null) return;
+              yield* store.apply({
+                type: "run.updated",
+                threadId: id,
+                id: EventId.make("event:parent-captured"),
+                occurredAt: now,
+                payload: { ...parent, checkpointId },
+              });
+            }),
+          ),
+        ),
+    }));
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const wake = yield* seedRunningTurn("restart-delegated-wake", true);
+      const active = (yield* store.getRun(wake.threadId, wake.runId))!;
+      const taskIds = [NodeId.make("task:restart-parent")];
+      const apply = { threadId: wake.threadId, occurredAt: now };
+      yield* store.apply({
+        ...apply,
+        type: "run.updated",
+        id: EventId.make("event:wake-second"),
+        payload: { ...active, ordinal: 2 },
+      });
+      yield* store.apply({
+        ...apply,
+        type: "run.created",
+        id: EventId.make("event:parent-completed"),
+        payload: {
+          ...active,
+          id: parentId,
+          userMessageId: MessageId.make("message:parent"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed",
+          completedAt: now,
+          delegatedCompletion: {
+            disposition: "open",
+            nextGeneration: 2,
+            delivery: { generation: 1, messageId: active.userMessageId, taskIds },
+          },
+        },
+      });
+      yield* store.apply({
+        ...apply,
+        type: "message.updated",
+        id: EventId.make("event:wake-message"),
+        payload: {
+          id: active.userMessageId,
+          threadId: wake.threadId,
+          runId: wake.runId,
+          nodeId: wake.rootNodeId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "server",
+          text: "Task finished.",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+          delegatedCompletion: { parentRunId: parentId, generation: 1, taskIds },
+        },
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId: wake.threadId,
+        commandId: CommandId.make("restart-wake"),
+        messageId: restartMessageId,
+        text: "Start over.",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "restart_active", targetRunId: wake.runId },
+      });
+      const parent = yield* store.getRun(wake.threadId, parentId);
+      assert.isNull(parent?.delegatedCompletion?.delivery);
+      assert.equal(parent?.checkpointId, checkpointId);
+      assert.notEqual(
+        (yield* store.getRun(wake.threadId, wake.runId))?.activeAttemptId,
+        active.activeAttemptId,
+      );
+    }).pipe(Effect.provide(layer));
+  },
 );

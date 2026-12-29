@@ -11,6 +11,7 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
+import { BlockedAppInPane, RevokedMods } from "./RevokedMods";
 import {
   useLayoutEffect,
   useSyncExternalStore,
@@ -26,7 +27,8 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
+import { useLauncherPresentation } from "./ListingAccount";
+import { activeWorkspaceNotes } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -51,11 +53,12 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  editionTabs,
   liveTab,
+  noteModChanges,
   tabGeneration,
   setTabEdition,
   toggleDrawer,
-  useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
@@ -82,7 +85,13 @@ import {
 import { changeGuestWindow } from "./guestWindow";
 import { SeparateWindowCard } from "./SeparateWindowCard";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { hasSource, source, subscribeToT3Window, subscribeToTabStop } from "./sourceClient";
+import {
+  hasSource,
+  source,
+  subscribeTrialEnds,
+  subscribeToT3Window,
+  subscribeToTabStop,
+} from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
@@ -323,6 +332,7 @@ export function LauncherSurface({
   readonly thread?: ScopedThreadRef | null;
 }) {
   useLocalWebEditableProject();
+  const { launcher, workspaceApp, signingIn, editorChatOpen } = useLauncherPresentation();
   const {
     tabs,
     active,
@@ -337,8 +347,7 @@ export function LauncherSurface({
     setupPage,
     sourceChat,
     opening,
-  } = useLibrary();
-  const workspaceApp = useWorkspaceApp();
+  } = launcher;
   const drawer = panel === "mods";
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
@@ -376,6 +385,7 @@ export function LauncherSurface({
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
+    restore?: "blank" | "confirm",
   ): Promise<ReloadOutcome> => {
     const currentTab = liveTab(id);
     const generation = tabGeneration(id);
@@ -394,6 +404,32 @@ export function LauncherSurface({
     const verify = () => {
       if (!agent) return "unverified";
       const edition = liveTab(id);
+      // Returning to the still-mounted website does not reload its document.
+      // Check that the local guest is gone and the original board is visible.
+      if (
+        id === "excalidraw" &&
+        edition?.url === "https://excalidraw.com/" &&
+        original?.getElement
+      ) {
+        const previous = original.getElement();
+        return new Promise<ReloadOutcome>((resolve) => {
+          requestAnimationFrame(() => {
+            const next = target();
+            const frame = next?.getElement?.()?.querySelector("iframe");
+            resolve(
+              agent() &&
+                tabGeneration(id) === generation &&
+                next !== original &&
+                next?.appId === id &&
+                !previous?.isConnected &&
+                frame?.src === edition.url &&
+                frame.getClientRects().length > 0
+                ? "reopened"
+                : "unverified",
+            );
+          });
+        });
+      }
       return waitForReloadPaint(id, (frame) => {
         const next = target();
         return (
@@ -408,17 +444,26 @@ export function LauncherSurface({
         );
       });
     };
-    const confirm = async () => {
-      return current() && confirmEditorReopen(id, currentTab.app.name, current);
+    const confirm = async (skipSavedCheck = false) => {
+      return (
+        current() &&
+        confirmEditorReopen(id, currentTab.app.name, current, undefined, skipSavedCheck)
+      );
     };
     // Background activation may only remount the exact saved build the user
     // left open. Never close a native tab, prompt to switch origins or replace
     // an editor that became dirty while the status request was in flight.
     if ((automatic && isAppTab(id)) || id.startsWith("photo-copy-")) return "blocked";
     if (id === "photocraft") {
-      return (await refreshPhotoCraft(() => current() && !hasPendingGets(id)))
-        ? verify()
-        : "blocked";
+      const ready = () => current() && !hasPendingGets(id);
+      if (restore !== "blank" && (await refreshPhotoCraft(ready))) return verify();
+      if (!restore || !ready()) return "blocked";
+      if (restore === "confirm" && !(await confirm(true)))
+        return current() ? "declined" : "blocked";
+      if (!ready()) return "blocked";
+      if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
+      setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+      return verify();
     }
     if (
       isAppTab(id) &&
@@ -497,7 +542,7 @@ export function LauncherSurface({
           hasPendingGets(id))
       )
         return "blocked";
-      if (originChanging) {
+      if (originChanging && restore !== "blank") {
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
         const prompt = toLocal
@@ -529,7 +574,8 @@ export function LauncherSurface({
           }));
           return "declined";
         }
-      } else if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      } else if ((agent || restore === "confirm") && !(await confirm()))
+        return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       setPendingSwitches((prev) => {
         if (!(id in prev)) return prev;
@@ -540,7 +586,8 @@ export function LauncherSurface({
       setTabEdition(id, nextUrl, nextVersion);
     } else {
       if (automatic) return "blocked";
-      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if ((agent || restore === "confirm") && !(await confirm()))
+        return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
@@ -558,17 +605,34 @@ export function LauncherSurface({
   );
   const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
     trackAppRestart(id, () => queueReload(id, automatic)).then(() => undefined);
+  const restoreEdition = async (id: string, blockedBeforeOpen: boolean) => {
+    const opened = liveTab(id);
+    const generation = tabGeneration(id);
+    const outcome = await trackAppRestart(id, () =>
+      queueReload(id, undefined, undefined, blockedBeforeOpen ? "blank" : "confirm"),
+    );
+    if (
+      outcome !== "reopened" &&
+      outcome !== "unverified" &&
+      opened &&
+      liveTab(id) === opened &&
+      tabGeneration(id) === generation
+    ) {
+      noteModChanges([{ appId: id, id: "source-edition", update: true }]);
+    }
+  };
   const queueReload = (
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
+    restore?: "blank" | "confirm",
   ): Promise<ReloadOutcome> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
     if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id, automatic, agent)
+      const run = reloadEditionNow(id, automatic, agent, restore)
         .catch(() => "failed" as const)
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
@@ -589,15 +653,32 @@ export function LauncherSurface({
   const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
+  const owner = thread && scopedThreadKey(thread);
+  const building =
+    !!tab?.buildDraft || (!!tab?.buildThread && (!owner || tab.buildThread === owner));
   const show =
-    (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
+    !signingIn &&
+    ((!!tab && !appPaneHidden && !(sideChat && building) && (home || sideChat)) || !!opening);
+  const editionId = tab?.app.id.startsWith("photo-copy-") ? "photocraft" : tab?.app.id;
+  const warningApp =
+    show &&
+    tab &&
+    !opening &&
+    !workspaceApp &&
+    !listing &&
+    !drawer &&
+    !pickerOpen &&
+    editionId &&
+    (editionId === "t3" || isSourceEditableEditor(editionId)) &&
+    editionTabs(editionId).includes(tab)
+      ? editionId
+      : undefined;
   const session = useSyncExternalStore(subscribeInstalls, () =>
     thread ? sessionForThread(thread)?.snapshot : undefined,
   );
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
   const verified = request?.state === "installed";
-  const owner = thread && scopedThreadKey(thread);
   const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
   const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
@@ -664,7 +745,7 @@ export function LauncherSurface({
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
   }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
-  const split = opening ? opening.chat !== undefined : sideChat;
+  const split = opening ? opening.chat !== undefined : editorChatOpen;
   const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
     const request = visibleConnectAi();
@@ -690,6 +771,29 @@ export function LauncherSurface({
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
+  const restoreOpenTab = useStableCallback((id: string, blank: boolean) => {
+    const tabs = editionTabs(id);
+    if (!tabs.length) return;
+    if (tabs.some((item) => item.app.id !== id)) {
+      noteModChanges([{ appId: id, id: "source-edition", update: true }]);
+      return;
+    }
+    void restoreEdition(id, blank);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Other windows can discard the same running edition.
+  useEffect(() => {
+    if (!hasSource) return;
+    const restore = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, true);
+    const trial = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
+    const stop = subscribeTrialEnds((id) => restoreOpenTab(id, false));
+    window.addEventListener("launcher-restore-blank", restore);
+    window.addEventListener("launcher-trial-ended", trial);
+    return () => {
+      stop();
+      window.removeEventListener("launcher-restore-blank", restore);
+      window.removeEventListener("launcher-trial-ended", trial);
+    };
+  }, [restoreOpenTab]);
   const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
     trackAppRestart(id, () => queueReload(id, undefined, current)),
   );
@@ -721,7 +825,7 @@ export function LauncherSurface({
                     : null
               }
             >
-              {children}
+              <BlockedAppInPane value={warningApp}>{children}</BlockedAppInPane>
             </LauncherSetupContext>
           </LauncherSideChatContext>
         </div>
@@ -752,9 +856,20 @@ export function LauncherSurface({
             }
           />
         ) : null}
+        {warningApp && tab && (
+          <div data-app-warning="">
+            <RevokedMods
+              key={tab.app.id}
+              appId={warningApp}
+              {...(warningApp === tab.app.id && {
+                onRestored: (blank: boolean) => void restoreEdition(warningApp, blank),
+              })}
+            />
+          </div>
+        )}
         <div className="relative flex min-h-0 flex-1">
           {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
-          {listing && active && <ReviewMod key={proposalMessage} id={active} workspace={listing} />}
+          {listing && active && <ReviewMod id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >
@@ -781,10 +896,14 @@ export function LauncherSurface({
                 photo,
                 pendingMods,
                 buildDraft,
+                buildThread,
                 crossOriginIsolated,
                 downloads,
               } = guestTab;
               const showingMods = embeddedMods?.app.id === app.id;
+              // Electron draws a native app view above the DOM. Give the notice its own row
+              // so the measured guest bounds start below the Reopen button.
+              const inlineReopen = isAppTab(app.id) && !!pendingMods?.size && !drawer;
               return (
                 <div
                   key={app.id}
@@ -793,6 +912,7 @@ export function LauncherSurface({
                   className={cn(
                     "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
                     app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
+                    inlineReopen && active === app.id && "flex flex-col",
                     active !== app.id && "hidden",
                   )}
                 >
@@ -801,13 +921,13 @@ export function LauncherSurface({
                       appId={app.id}
                       pending={pendingMods}
                       onReload={() => void reloadEdition(app.id, pendingMods)}
-                      notice={!drawer}
+                      notice={inlineReopen ? "inline" : !drawer}
                     />
                   ) : null}
                   <div
                     inert={showingMods || undefined}
                     className={cn(
-                      "absolute inset-0",
+                      inlineReopen ? "relative min-h-0 flex-1" : "absolute inset-0",
                       app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
                     )}
                   >
@@ -815,6 +935,7 @@ export function LauncherSurface({
                       <LocalAppEditor
                         actionsHost={localAppActions}
                         buildDraft={buildDraft}
+                        buildThread={buildThread}
                         app={app}
                         url={url}
                         crossOriginIsolated={crossOriginIsolated}

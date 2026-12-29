@@ -5,6 +5,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchest
 import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
+  heldBuildRunId,
   resolveLatestMergeBackRun,
   queuedRunMoves,
   threadCanSteer,
@@ -314,6 +315,35 @@ describe("thread workflows", () => {
         status === "queued" ? ["Saved message"] : [],
       );
     }
+  });
+
+  it("resumes the reordered first user message only when there is no stopped build to continue", () => {
+    const projection = {
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
+      providerTurns: [],
+      providerThreads: [],
+      providerSessions: [],
+      runs: ["first", "second", "notification", "delegate"].map((id, i) => ({
+        id,
+        userMessageId: id,
+        ordinal: i + 1,
+        queuePosition: 4 - i,
+        status: "queued",
+        queueHeld: true,
+      })),
+      messages: [
+        { id: "first" },
+        { id: "second" },
+        { id: "notification", notification: {} },
+        { id: "delegate", delegatedCompletion: {} },
+      ],
+    } as never;
+    expect(heldBuildRunId(projection, undefined)).toBe("second");
+    expect(heldBuildRunId(projection, "interrupted")).toBeUndefined();
+    // A usage-limit failure must go through manual continuation before the queue can run.
+    expect(heldBuildRunId(projection, "failed")).toBeUndefined();
+    expect(heldBuildRunId(projection, "cancelled")).toBeUndefined();
   });
 
   it("hides automatic completion delivery from the visible queue", () => {

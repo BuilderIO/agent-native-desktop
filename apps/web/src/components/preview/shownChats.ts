@@ -7,7 +7,7 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { readThreadShell } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
-import { editorScene } from "../launcher/editorBridge";
+import { editorScene, leaveCanvasChat } from "../launcher/editorBridge";
 
 const HOLD_LIMIT_MS = 10 * 60_000;
 /** Time left for the action itself; a request with no more than this is never held. */
@@ -27,6 +27,7 @@ export function createShownChats() {
     show(next: ScopedThreadRef | null) {
       if (shown) {
         const key = scopedThreadKey(shown);
+        if (!next || scopedThreadKey(next) !== key) leaveCanvasChat(shown.threadId);
         const shell = readThreadShell(shown);
         left.set(key, {
           asked: shell?.latestUserMessageAt ?? null,

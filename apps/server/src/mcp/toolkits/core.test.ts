@@ -626,6 +626,19 @@ it.effect(
         clientScope("auto"),
       );
       expect(declaredFailure(forked)).toMatchObject({ code: "target_required" });
+
+      const compacted = yield* call(
+        "t3_thread_configure",
+        { threadId: otherThreadId, compactionMode: "stateless" },
+        clientScope("auto"),
+      );
+      expect(compacted.isError).toBe(false);
+      const readBack = yield* call(
+        "t3_thread_configure",
+        { threadId: otherThreadId },
+        clientScope("auto"),
+      );
+      expect(readBack.structuredContent).toMatchObject({ compactionMode: "stateless" });
     }).pipe(
       Effect.provide(
         layerThreadServer({

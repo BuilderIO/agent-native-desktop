@@ -27,6 +27,7 @@ import type {
   RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { latestBuildRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -207,6 +208,23 @@ export const Thread = {
       Effect.succeed(
         dispatchMessage(ctx, tid, "send", text, { type: "start_immediately" }, options),
       ),
+  }),
+
+  resumeBuild: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "resume stopped build",
+    threadId,
+    build: Effect.fn("Story.Thread.resumeBuild")(function* (ctx, tid) {
+      const projection = yield* projectionOf(ctx.orchestrator, tid);
+      const source = yield* orFail(
+        latestBuildRun(projection) ?? undefined,
+        "Expected a stopped build",
+      );
+      return {
+        ...dispatchMessage(ctx, tid, "continue", "Continue", { type: "start_immediately" }, {}),
+        expectedStoppedRunId: source.id,
+      };
+    }),
   }),
 
   continue: (threadId: ThreadId): CommandBuilder => ({

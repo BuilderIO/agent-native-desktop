@@ -182,6 +182,22 @@ it("routes only a publish request or an open listing refinement to the managed a
     id: "posthog",
     listing: "create",
   });
+  expect(editorFeatureTarget("figcraft", "Can you publish this as a mod?")).toMatchObject({
+    id: "figcraft",
+    listing: "create",
+  });
+  expect(
+    editorFeatureTarget("figcraft", "I’d like to publish my changes as a mod called Dark Grid"),
+  ).toMatchObject({
+    id: "figcraft",
+    listing: "create",
+  });
+  expect(editorFeatureTarget("figcraft", "Could you share my recent edit as a mod?")).toMatchObject(
+    {
+      id: "figcraft",
+      listing: "create",
+    },
+  );
   expect(editorFeatureTarget("t3", "Please publish my custom mod.")?.id).toBe("t3");
   expect(editorFeatureTarget("figcraft", "Publish custom mod")?.id).toBe("figcraft");
   expect(
@@ -294,6 +310,12 @@ it("preserves the current model, permission mode and thread on a failed start an
   const attempt = () => startEditorFeature(original, isCurrent, send);
   await expect(attempt()).rejects.toThrow("offline");
   expect(await attempt()).toBe("started");
+  expect(call.mock.calls).toEqual([
+    [{ action: "editorPrepare", id: "figcraft", authorized: true }],
+    [{ action: "sourceDraft", id: "figcraft", workspace }],
+    [{ action: "editorPrepare", id: "figcraft", authorized: true }],
+    [{ action: "sourceDraft", id: "figcraft", workspace }],
+  ]);
   expect(send.mock.calls).toEqual([
     [{ ...original, workspace, isCurrent, baseline }],
     [{ ...original, workspace, isCurrent, baseline }],

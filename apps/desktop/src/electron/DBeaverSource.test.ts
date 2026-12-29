@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { buildSlots } from "./buildSlots.ts";
 import {
   DBEAVER_SOURCE,
   createDBeaverSource,
@@ -163,6 +164,23 @@ describe("DBeaverSource setup", () => {
 });
 
 describe("DBeaverSource edit, rebuild, keep and roll back", () => {
+  it("uninstalls at once while a preview waits for another build", async () => {
+    const { base, repo, source, builds } = await fixture();
+    const patch = await editAndReview(repo, source, "class Query { int edited; }\n");
+    const release = await buildSlots.acquire();
+    try {
+      const preview = expect(source.preview(patch)).rejects.toThrow(/abort/i);
+      await source.remove();
+      await preview;
+      await expect(NodeFSP.stat(base)).rejects.toThrow(/ENOENT/);
+    } finally {
+      release();
+    }
+    // The dropped preview gave its place back.
+    await buildSlots.run(async () => {});
+    expect(builds).toHaveLength(0);
+  });
+
   it("reviews the diff, builds exactly what was reviewed, keeps it and rolls it back", async () => {
     const { repo, source, builds, jdk } = await fixture();
     expect(await source.edition()).toBeNull();

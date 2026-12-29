@@ -1,13 +1,19 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { expect, it } from "vite-plus/test";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 
 const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
-const scriptFor = (app: string) =>
-  editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
+const scriptFor = (app: string, edition?: { id: string; original?: boolean }) =>
+  editorDirtyScript(
+    new URL("t3code://" + app + ".artcraft.invalid/"),
+    releaseOf(app),
+    origin,
+    edition,
+  );
 
 type Stored = { text: string; size: number; lastModified: number };
 
@@ -102,7 +108,14 @@ function storage() {
   };
 }
 
-function mount(app: string, engine: object, stopped = false, held = false, shared = storage()) {
+function mount(
+  app: string,
+  engine: object,
+  stopped = false,
+  held = false,
+  shared = storage(),
+  edition?: { id: string; original?: boolean },
+) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
@@ -111,13 +124,22 @@ function mount(app: string, engine: object, stopped = false, held = false, share
   const files = shared.page();
   const own = app === "filmcraft" ? "recovery" : "effectcraft";
   const document = {
-    getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
+    activeElement: null as { matches: () => boolean; isContentEditable: boolean } | null,
+    createEvent: () =>
+      Object.defineProperties(new Event("beforeunload", { cancelable: true }), {
+        initEvent: { value: () => {} },
+        returnValue: { value: "", writable: true },
+      }),
+    getElementById: (id: string) =>
+      id === app + "_canvas" ? { style: {} } : stopped && id === "figcraft_stopped" ? {} : null,
     querySelector: (selector: string) =>
       held && selector === "[data-agent-native-not-saved]" ? {} : null,
   };
-  NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
+  NodeVM.runInNewContext(scriptFor(app, edition).replace(/^<script>|<\/script>$/g, ""), {
     window: win,
     document,
+    location: { search: "" },
+    requestAnimationFrame: (run: () => void) => run(),
     Event,
     performance: { now: () => clock.now },
     FileSystemFileHandle: files.FileHandle,
@@ -149,7 +171,7 @@ function mount(app: string, engine: object, stopped = false, held = false, share
     return sent;
   };
   const { write, close, refuse, refused } = files;
-  return { ask, clock, parent, win, write, close, refuse, refused };
+  return { ask, clock, parent, win, write, close, refuse, refused, document };
 }
 
 const deckcraft = (...states: boolean[]) => ({
@@ -161,26 +183,160 @@ it.each([
   ["deckcraft", deckcraft(true, false), true],
   ["deckcraft", deckcraft(false, false), false],
   ["deckcraft", deckcraft(true, true), true],
-  ["gridcraft", { request: async () => [{ dirty: false }, { dirty: true }] }, true],
-  ["gridcraft", { request: async () => [{ dirty: false }] }, false],
   [
-    "wordcraft",
+    "gridcraft",
     {
-      execute: async (command: string, args: object) =>
-        command === "view.switchWindows" &&
-        Object.keys(args).length === 0 && {
-          documents: [
-            { id: "a", dirty: false },
-            { id: "b", dirty: true },
-          ],
-        },
+      uiInspect: async () => ({
+        documents: [{ dirty: false }, { dirty: true }],
+        editor: {},
+        dialog: null,
+      }),
     },
     true,
   ],
-  ["wordcraft", { execute: async () => ({ documents: [{ dirty: false }] }) }, false],
+  [
+    "gridcraft",
+    { uiInspect: async () => ({ documents: [{ dirty: false }], editor: null, dialog: null }) },
+    false,
+  ],
+  [
+    "wordcraft",
+    { uiInspect: async () => ({ documents: [{ dirty: false }, { dirty: true }] }) },
+    true,
+  ],
+  ["wordcraft", { uiInspect: async () => ({ documents: [{ dirty: false }] }) }, false],
 ])("reports %s's own dirty state to the host", async (app, engine, dirty) => {
   const { ask } = mount(app, engine);
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
+});
+
+it.each([...injectedDirtyEditors])("gates %s clean replies on the served source", async (id) => {
+  const documents = [{ dirty: false, active: true }];
+  const api = {
+    uiInspect: async () => ({
+      documents,
+      home: false,
+      presenting: false,
+      presentTabs: [],
+      editor: null,
+      dialog: null,
+      session: { documents, running: null },
+      focus: { keyboardInput: false },
+      closePrompt: null,
+      scriptRunning: false,
+      background: [],
+      opening: [],
+      placing: [],
+      dialogs: [],
+      fileDialog: null,
+    }),
+    execute: async (cmd: string) =>
+      cmd === "doc.list" ? documents : cmd === "document.find" ? { total: 1 } : { dirty: false },
+    request: async () => ({ dirty: false }),
+    command: async () => JSON.stringify({ dirty: false, storage: "opfs" }),
+  };
+  const page = (original: boolean) =>
+    mount(id, api, false, false, storage(), { id: "build", original });
+  expect(await page(true).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+  expect(await page(false).ask(2)).toEqual([]);
+});
+
+it.each(["texturecraft", "designcraft", "materialcraft"])(
+  "never infers clean after a single %s dab",
+  async (id) => {
+    const page = mount(id, {});
+    expect(await page.ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+    page.win.dispatchEvent(new Event("pointerdown"));
+    page.clock.now = 60_000;
+    expect(await page.ask(2)).toHaveLength(1);
+  },
+);
+
+it("leaves a focused plain contenteditable draft unknown", async () => {
+  const page = mount("wordcraft", { uiInspect: async () => ({ documents: [] }) });
+  page.document.activeElement = { matches: () => false, isContentEditable: true };
+  expect(await page.ask(1)).toEqual([]);
+});
+
+it("keeps a modified editor's veto but cannot use its clean answer", async () => {
+  let dirty = false;
+  const page = mount(
+    "deckcraft",
+    { uiInspect: async () => ({ documents: [{ dirty }] }) },
+    false,
+    false,
+    storage(),
+    { id: "edited" },
+  );
+  expect(await page.ask(1)).toEqual([]);
+  dirty = true;
+  expect(await page.ask(2)).toEqual([{ channel, syncId: 2, dirty: true }]);
+});
+
+it.each(["mtext", "textedit", null])("guards CADCraft input before OK (%s)", async (running) => {
+  const ui = {
+    session: { documents: [{ dirty: false }], running },
+    focus: { keyboardInput: running === null },
+    closePrompt: null,
+  };
+  const page = mount("cadcraft", { uiInspect: async () => ui });
+  expect(await page.ask(1)).toEqual([]);
+  ui.focus.keyboardInput = false;
+  ui.session.running = null;
+  expect(await page.ask(2)).toEqual([{ channel, syncId: 2, dirty: false }]);
+});
+
+it.each([false, true])(
+  "rechecks VectorCraft after the pending tool finishes (dirty %s)",
+  async (dirty) => {
+    let applied = false;
+    const page = mount("vectorcraft", {
+      uiInspect: async () => ({
+        documents: [{ dirty: applied && dirty }],
+        scriptRunning: false,
+        background: [],
+        opening: [],
+        placing: [],
+        dialogs: [],
+        fileDialog: null,
+      }),
+      execute: async (command: string, args: object) => {
+        expect(command).toBe("document.find");
+        expect(args).toEqual({ kind: "Layer", limit: 0, select: false });
+        applied = true;
+        return { total: 1 };
+      },
+    });
+    expect(await page.ask(1)).toEqual([{ channel, syncId: 1, dirty }]);
+    expect(applied).toBe(true);
+  },
+);
+
+it("honors a leave handler setting only returnValue", async () => {
+  const { win, ask } = mount("pdfcraft", {});
+  win.addEventListener("beforeunload", (event) => Object.assign(event, { returnValue: "unsaved" }));
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+});
+
+it("honors WordCraft's comment and reply veto even with clean documents on Home", async () => {
+  const { ask, win } = mount("wordcraft", {
+    uiInspect: async () => ({ documents: [{ dirty: false }] }),
+  });
+  const veto = (event: Event) => event.preventDefault();
+  win.addEventListener("beforeunload", veto);
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+  win.removeEventListener("beforeunload", veto);
+  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
+});
+
+it.each([
+  ["gridcraft", { editor: { text: "draft" }, dialog: null }],
+  ["gridcraft", { editor: null, dialog: { name: "macroEditor" } }],
+  ["vectorcraft", { scriptRunning: true, background: [], documents: [] }],
+  ["vectorcraft", { scriptRunning: false, background: [] }],
+])("keeps unfinished %s edits unknown with clean documents (%j)", async (id, state) => {
+  const guest = mount(id, { uiInspect: async () => ({ documents: [{ dirty: false }], ...state }) });
+  expect(await guest.ask(1)).toEqual([]);
 });
 
 it("reports a cancelled save the editor counts as saved", async () => {
@@ -199,20 +355,22 @@ it.each([
     "an unreadable background deck",
     { uiInspect: async () => ({ documents: [{}, { dirty: false }] }) },
   ],
-  ["a list it cannot read", { request: async () => [{ dirty: "yes" }] }],
+  ["a list it cannot read", { uiInspect: async () => ({ documents: [{ dirty: "yes" }] }) }],
 ])("stays silent on %s so the host keeps asking", async (_, engine) => {
-  const app = "request" in engine ? "gridcraft" : "deckcraft";
-  expect(await mount(app, engine).ask(1)).toEqual([]);
+  expect(await mount("deckcraft", engine).ask(1)).toEqual([]);
 });
 
-it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", async (app) => {
-  const { ask, win } = mount(app, {});
-  let unsaved = true;
-  win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
-  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
-  unsaved = false;
-  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
-});
+it.each(["mailcraft", "solidcraft", "pdfcraft"])(
+  "asks %s whether its page may be left",
+  async (app) => {
+    const { ask, win } = mount(app, {});
+    let unsaved = true;
+    win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
+    expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+    unsaved = false;
+    expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
+  },
+);
 
 const filmcraft = (dirty: boolean, revision = 7) => ({
   execute: async (command: string) => command === "project.inspect" && { dirty, revision },
@@ -450,7 +608,7 @@ it("answers only its own host on its own channel", async () => {
 });
 
 it("adds nothing to editors that cannot report their state", () => {
-  expect(scriptFor("pdfcraft")).toBe("");
+  expect(scriptFor("notecraft")).toBe("");
 });
 
 const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };

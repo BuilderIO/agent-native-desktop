@@ -2,16 +2,78 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { parseModUrl, previewGitHubMod } from "./ModGitHubSource.ts";
+import { zip } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
+import { parseModUrl, previewGitHubMod, previewModZip } from "./ModGitHubSource.ts";
 
 const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 const packageDir = "cadcraft/cadcraft-group-circles";
+const commit = "c".repeat(40);
+const forkCommit = "f".repeat(40);
 
-function serve(files: Record<string, Buffer | string>) {
+interface ServeOptions {
+  readonly head?: string;
+  readonly branches?: Record<string, string>;
+  readonly tags?: Record<string, string>;
+  readonly compare?: Record<string, { status: string; ahead_by: number; merge_base: string }>;
+}
+
+function serve(files: Record<string, Buffer | string>, api: ServeOptions = {}) {
   const requested: string[] = [];
+  const head = api.head ?? commit;
+  const branches = api.branches ?? { main: commit };
+  const tags = api.tags ?? {};
+  const compare = api.compare ?? {};
   const fetcher = (async (input: string | URL | Request) => {
     const url = String(input);
     requested.push(url);
+    const apiMatch = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/(.+)$/.exec(url);
+    if (apiMatch) {
+      const rest = apiMatch[2]!;
+      if (rest === "commits/HEAD") return new Response(head);
+      if (rest.startsWith("git/ref/heads/")) {
+        const name = decodeURIComponent(rest.slice("git/ref/heads/".length));
+        if (branches[name])
+          return new Response(
+            JSON.stringify({
+              ref: `refs/heads/${name}`,
+              object: { type: "commit", sha: branches[name] },
+            }),
+          );
+        const prefixed = Object.entries(branches)
+          .filter(([branch]) => branch.startsWith(name + "/"))
+          .map(([branch, sha]) => ({
+            ref: `refs/heads/${branch}`,
+            object: { type: "commit", sha },
+          }));
+        if (prefixed.length) return new Response(JSON.stringify(prefixed));
+        return new Response("missing", { status: 404 });
+      }
+      if (rest.startsWith("git/ref/tags/")) {
+        const name = decodeURIComponent(rest.slice("git/ref/tags/".length));
+        if (tags[name])
+          return new Response(
+            JSON.stringify({
+              ref: `refs/tags/${name}`,
+              object: { type: "commit", sha: tags[name] },
+            }),
+          );
+        return new Response("missing", { status: 404 });
+      }
+      const compareMatch = /^compare\/HEAD\.\.\.([a-f0-9]+)\?per_page=1$/.exec(rest);
+      if (compareMatch) {
+        const ref = compareMatch[1]!;
+        const entry = compare[ref];
+        if (!entry) return new Response("missing", { status: 404 });
+        return new Response(
+          JSON.stringify({
+            status: entry.status,
+            ahead_by: entry.ahead_by,
+            merge_base_commit: { sha: entry.merge_base },
+          }),
+        );
+      }
+      return new Response("missing", { status: 404 });
+    }
     const path = url.replace("https://raw.githubusercontent.com/", "");
     const body = files[path];
     if (body === undefined) return new Response("missing", { status: 404 });
@@ -20,7 +82,7 @@ function serve(files: Record<string, Buffer | string>) {
   return { fetcher, requested };
 }
 
-function packageFiles(prefix: string, base = "owner/repo/main/" + prefix) {
+function packageFiles(prefix: string, base = `owner/repo/${commit}/` + prefix) {
   const dir = NodePath.join(mods, packageDir);
   const files: Record<string, Buffer> = {};
   for (const name of ["mod.json", "README.md", "changes.patch"])
@@ -87,9 +149,9 @@ describe("parseModUrl", () => {
 });
 
 describe("previewGitHubMod", () => {
-  it("checks a folder package like a reviewed one and describes it", async () => {
+  it("checks a folder package like a reviewed one and pins it to the resolved commit", async () => {
     const { fetcher, requested } = serve(
-      packageFiles("mods/circles", "owner/repo/main/mods/circles"),
+      packageFiles("mods/circles", `owner/repo/${commit}/mods/circles`),
     );
     const preview = await previewGitHubMod(
       "https://github.com/owner/repo/tree/main/mods/circles",
@@ -101,26 +163,71 @@ describe("previewGitHubMod", () => {
     expect(preview.icon).toMatch(/^data:image\/(png|webp|jpeg|svg\+xml);base64,/);
     expect(preview.source).toEqual({
       repo: "owner/repo",
-      url: "https://github.com/owner/repo/tree/main/mods/circles",
+      revision: commit,
+      url: `https://github.com/owner/repo/tree/${commit}/mods/circles`,
     });
     expect(preview.digest).toMatch(/^[a-f0-9]{64}$/);
+    const rawRequests = requested.filter((url) =>
+      url.startsWith("https://raw.githubusercontent.com/"),
+    );
+    expect(rawRequests.length).toBeGreaterThan(0);
     expect(
-      requested.every((url) => url.startsWith("https://raw.githubusercontent.com/owner/repo/")),
+      rawRequests.every((url) =>
+        url.startsWith(`https://raw.githubusercontent.com/owner/repo/${commit}/`),
+      ),
     ).toBe(true);
     const again = await previewGitHubMod(
       "github:owner/repo/mods/circles",
-      serve(packageFiles("", "owner/repo/HEAD/mods/circles")).fetcher,
+      serve(packageFiles("", `owner/repo/${commit}/mods/circles`)).fetcher,
     );
     expect(again.digest).toBe(preview.digest);
   });
 
   it("finds a branch with a slash by trying longer refs", async () => {
-    const { fetcher } = serve(packageFiles("", "owner/repo/feature/x/mods/circles"));
+    const { fetcher } = serve(packageFiles("", `owner/repo/${commit}/mods/circles`), {
+      branches: { "feature/x": commit },
+    });
     const preview = await previewGitHubMod(
       "https://github.com/owner/repo/tree/feature/x/mods/circles",
       fetcher,
     );
-    expect(preview.source.url).toBe("https://github.com/owner/repo/tree/feature/x/mods/circles");
+    expect(preview.source.url).toBe(`https://github.com/owner/repo/tree/${commit}/mods/circles`);
+  });
+
+  it("accepts an explicit SHA on the default branch and refuses a fork commit or PR ref", async () => {
+    const { fetcher } = serve(packageFiles("", `owner/repo/${commit}/mods/circles`), {
+      compare: {
+        [commit]: { status: "behind", ahead_by: 0, merge_base: commit },
+        [forkCommit]: { status: "diverged", ahead_by: 1, merge_base: commit },
+      },
+    });
+    const ok = await previewGitHubMod(
+      `https://github.com/owner/repo/tree/${commit}/mods/circles`,
+      fetcher,
+    );
+    expect(ok.source.url).toBe(`https://github.com/owner/repo/tree/${commit}/mods/circles`);
+
+    const fork = serve(packageFiles("", `owner/repo/${forkCommit}/mods/circles`), {
+      compare: {
+        [forkCommit]: { status: "diverged", ahead_by: 1, merge_base: commit },
+      },
+    });
+    await expect(
+      previewGitHubMod(
+        `https://github.com/owner/repo/tree/${forkCommit}/mods/circles`,
+        fork.fetcher,
+      ),
+    ).rejects.toThrow("not on the public default branch");
+    expect(fork.requested.some((url) => url.startsWith("https://raw.githubusercontent.com/"))).toBe(
+      false,
+    );
+
+    await expect(
+      previewGitHubMod(
+        "https://github.com/owner/repo/tree/refs/pull/42/head/mods/circles",
+        fetcher,
+      ),
+    ).rejects.toThrow("No mod found at this link");
   });
 
   it("imports the single file a published mod repository holds", async () => {
@@ -133,7 +240,7 @@ describe("previewGitHubMod", () => {
       patch:
         "diff --git a/apps/web/src/a.ts b/apps/web/src/a.ts\n--- a/apps/web/src/a.ts\n+++ b/apps/web/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n",
     };
-    const { fetcher } = serve({ "owner/repo/HEAD/mod.t3mod.json": JSON.stringify(mod) });
+    const { fetcher } = serve({ [`owner/repo/${commit}/mod.t3mod.json`]: JSON.stringify(mod) });
     const preview = await previewGitHubMod("https://github.com/owner/repo", fetcher);
     expect(preview).toMatchObject({
       title: "Quiet sidebar",
@@ -147,8 +254,8 @@ describe("previewGitHubMod", () => {
     await expect(
       previewGitHubMod("https://github.com/owner/repo", serve({}).fetcher),
     ).rejects.toThrow("No mod found at this link");
-    const files = packageFiles("", "owner/repo/HEAD");
-    delete files["owner/repo/HEAD/changes.patch"];
+    const files = packageFiles("", `owner/repo/${commit}`);
+    delete files[`owner/repo/${commit}/changes.patch`];
     await expect(
       previewGitHubMod("https://github.com/owner/repo", serve(files).fetcher),
     ).rejects.toThrow("changes.patch is missing");
@@ -166,7 +273,7 @@ describe("previewGitHubMod", () => {
     await expect(
       previewGitHubMod(
         "https://github.com/owner/repo",
-        serve({ "owner/repo/HEAD/mod.t3mod.json": JSON.stringify(mod) }).fetcher,
+        serve({ [`owner/repo/${commit}/mod.t3mod.json`]: JSON.stringify(mod) }).fetcher,
       ),
     ).rejects.toThrow("not valid for Agent Native");
   });
@@ -185,10 +292,10 @@ describe("previewGitHubMod", () => {
   });
 
   it("stops a package whose files add up past the package limit", async () => {
-    const files = packageFiles("", "owner/repo/HEAD");
-    const manifest = JSON.parse(String(files["owner/repo/HEAD/mod.json"]));
+    const files = packageFiles("", `owner/repo/${commit}`);
+    const manifest = JSON.parse(String(files[`owner/repo/${commit}/mod.json`]));
     const names = Array.from({ length: 12 }, (_, i) => `assets/s${i}.png`);
-    files["owner/repo/HEAD/mod.json"] = Buffer.from(
+    files[`owner/repo/${commit}/mod.json`] = Buffer.from(
       JSON.stringify({
         ...manifest,
         icon: names[0],
@@ -196,19 +303,72 @@ describe("previewGitHubMod", () => {
         screenshots: names.slice(2),
       }),
     );
-    for (const name of names) files["owner/repo/HEAD/" + name] = Buffer.alloc(4 * 1024 * 1024);
+    for (const name of names) files[`owner/repo/${commit}/` + name] = Buffer.alloc(4 * 1024 * 1024);
     const { fetcher, requested } = serve(files);
     await expect(previewGitHubMod("https://github.com/owner/repo", fetcher)).rejects.toThrow(
       "too large",
     );
-    expect(requested.length).toBeLessThan(names.length + 3);
+    expect(requested.length).toBeLessThan(names.length + 4);
   });
 
   it("stops reading an oversized download", async () => {
-    const huge = (async () =>
-      new Response(Buffer.alloc(5 * 1024 * 1024), { status: 200 })) as typeof fetch;
+    const huge = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/commits/HEAD")) return new Response(commit);
+      return new Response(Buffer.alloc(5 * 1024 * 1024), { status: 200 });
+    }) as typeof fetch;
     await expect(previewGitHubMod("https://github.com/owner/repo", huge)).rejects.toThrow(
       "too large",
     );
+  });
+});
+
+describe("portable packages", () => {
+  const manifest = {
+    schemaVersion: 2,
+    kind: "source",
+    defaultOn: false,
+    app: "squoosh",
+    id: "compact-label",
+    version: 1,
+    title: "Compact label",
+    summary: "Shorten the label.",
+    description: "Shorten the label.",
+    author: "Example",
+    base: "a".repeat(40),
+    target: { repo: "GoogleChromeLabs/squoosh", subdir: "." },
+    metadata: { intent: "Shorten the label.", networkHosts: ["example.com"], checks: [] },
+  };
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const files = (value: object = manifest) => ({
+    "mod.json": Buffer.from(JSON.stringify(value)),
+    "README.md": Buffer.from("# Compact label\n"),
+    "changes.patch": Buffer.from(
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-a\n+b\n`,
+    ),
+  });
+
+  it("reads the same three files from a repository folder and a ZIP", async () => {
+    const hosted = Object.fromEntries(
+      Object.entries(files()).map(([name, bytes]) => [
+        `author/agent-native-mods/${commit}/mods/compact-label/` + name,
+        bytes,
+      ]),
+    );
+    const linked = await previewGitHubMod(
+      "https://github.com/author/agent-native-mods/tree/main/mods/compact-label",
+      serve(hosted).fetcher,
+    );
+    const zipped = previewModZip(zip(files()));
+    expect(linked).toMatchObject({ title: "Compact label", hosts: ["example.com"] });
+    expect(zipped.mod).toEqual(linked.mod);
+    expect(zipped.digest).not.toBe(linked.digest);
+    expect(zipped.files).toEqual([file]);
+  });
+
+  it("refuses another repository's target and damaged archives", () => {
+    const elsewhere = { ...manifest, target: { repo: "someone/else", subdir: "." } };
+    expect(() => previewModZip(zip(files(elsewhere)))).toThrow("not supported");
+    expect(() => previewModZip(Buffer.from("not a zip"))).toThrow("an-mod share");
   });
 });

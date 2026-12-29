@@ -79,6 +79,30 @@ it("keeps the website visible and replaces nothing when the local board has work
   expect(mocks.confirm).not.toHaveBeenCalled();
 });
 
+it("keeps the tried drawing open after declining Reopen on Cancel", async () => {
+  const url = location.protocol + "//excalidraw.artcraft.invalid/";
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const pending = new Set(["cancelled-trial"]);
+  const view = (visible: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible={visible} pending={pending} />
+    </GTProvider>
+  );
+  await using screen = await render(view(true));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(true));
+  await screen.rerender(view(false));
+  await screen.rerender(view(true));
+  expect(post).not.toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, url.slice(0, -1));
+  expect(mocks.updated).not.toHaveBeenCalled();
+  expect(screen.container.querySelector("iframe")).toBe(frame);
+});
+
 it("refreshes an occupied local editor once after Get and waits for the new guest", async () => {
   const origin = location.protocol + "//excalidraw.artcraft.invalid";
   const url = origin + "/";
@@ -348,19 +372,45 @@ it("checks for a website drawing before asking and reads it only with consent", 
   const [website, local] = screen.container.querySelectorAll("iframe");
   const confirm = vi.fn(async () => false);
   let state: true | "occupied" | false = true;
+  let visible = true;
+  const announceReady = () =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: url.slice(0, -1),
+        source: local!.contentWindow,
+        data: { channel: "excalidraw:preview-ready" },
+      }),
+    );
   function answer(frame: HTMLIFrameElement, result: () => boolean | "occupied") {
     return vi
       .spyOn(frame.contentWindow!, "postMessage")
       .mockImplementation(
-        (message: { action: string }, origin: unknown, ports?: Transferable[]) => {
+        (
+          message: { action: string; channel: string; drawing?: string },
+          origin: unknown,
+          ports?: Transferable[],
+        ) => {
           expect(origin).toBe(frame.src.slice(0, -1));
+          if (message.channel === "excalidraw:preview-probe") {
+            expect(frame).toBe(local);
+            if (visible) announceReady();
+            return;
+          }
+          const drawing = JSON.stringify({ elements: [{ id: "rectangle" }] });
+          if (message.action === "read" && frame === website)
+            return (ports![0] as MessagePort).postMessage(drawing, []);
+          if (message.action === "insert" && frame === local)
+            return (ports![0] as MessagePort).postMessage(
+              visible && message.drawing === drawing,
+              [],
+            );
           expect(message.action).toBe("empty");
           (ports![0] as MessagePort).postMessage(result(), []);
         },
       );
   }
   using _website = answer(website!, () => state);
-  using _local = answer(local!, () => true);
+  using _local = answer(local!, () => visible);
   const copy = () => copyWebsiteDrawing(website!, local!, confirm);
   expect(await copy()).toBe("empty");
   state = false;
@@ -369,4 +419,17 @@ it("checks for a website drawing before asking and reads it only with consent", 
   state = "occupied";
   expect(await copy()).toBeUndefined();
   expect(confirm).toHaveBeenCalledOnce();
+  visible = false;
+  confirm.mockResolvedValueOnce(true);
+  _local.mockClear();
+  _website.mockClear();
+  const pendingCopy = copy();
+  expect(_local).toHaveBeenCalledExactlyOnceWith(
+    { channel: "excalidraw:preview-probe" },
+    url.slice(0, -1),
+  );
+  expect(_website).not.toHaveBeenCalled();
+  visible = true;
+  announceReady();
+  expect(await pendingCopy).toBe(true);
 });

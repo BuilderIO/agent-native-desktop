@@ -3317,6 +3317,17 @@ html[data-theme-id="agent-native"] {
   outline: none;
 }
 
+/* A closed app pane whose editor is being asked for unsaved work. Opening the pane drops .hidden,
+   and with it this rule. `interactivity` also covers descendants that take pointer events back. */
+.hidden[data-answering] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  interactivity: inert;
+}
+
 [data-launcher]
   :is(nav, [data-testid="launcher-home"], [data-app-sidebar])
   :is(button:enabled, a[href], [role="button"]:not([aria-disabled="true"]), summary) {

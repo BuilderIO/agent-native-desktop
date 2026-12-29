@@ -35,6 +35,7 @@ import { manageApp } from "./manageApp";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
+  isUnavailableZenMod,
   nativeExternalPrepareEdit,
   nativeExternalStatus,
   type NativeExternalAppId,
@@ -53,7 +54,7 @@ import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
 import { confirmPublication } from "./publication";
-import { latestSourceTurn, preparedSourceCheckout } from "./sourceTurn";
+import { latestSourceTurn, preparedSourceCheckout, rememberSourceDraft } from "./sourceTurn";
 import { isPending, reviewedModsForAgent, type ReviewedMod } from "./useReviewedMods";
 
 type SourceReply = Awaited<ReturnType<typeof source>>;
@@ -156,8 +157,12 @@ const rollbackHint =
 const toolControls: Readonly<Record<string, string>> = {
   "openwhispr:transcript-corrections": "Open text… and Save corrected copy…",
   "openwhispr:caption-check": "Open SRT… and Save WebVTT…",
+  "anarlog:check-summary-details": "Choose export… with Summary and Transcript",
+  "anarlog:find-missed-notes": "Choose export… with Memo and Summary",
   "meetily:correct-transcript": "Replace or Replace all in a transcript copy",
   "meetily:label-speakers": "Label selection in a transcript copy",
+  "handy:spoken-formatting": "Format selection",
+  "handy:voice-snippets": "Save phrase and Expand selection",
   "hex:batch-transcription": "Choose recordings…",
   "hex:document-vocabulary": "Find terms",
 };
@@ -165,12 +170,21 @@ const toolControls: Readonly<Record<string, string>> = {
 const openWhisprGuidance =
   "In OpenWhispr, choose local Audio Upload and a downloaded model, then Upload a local file. Open Note, choose Transcript, then Share and export plain text or subtitles locally. SRT times can be inaccurate. Check captions preserves supplied times. Only use files the user explicitly provides. Never read other notes or profiles, record, sync or share online.";
 
+const handyGuidance =
+  "In Handy’s panel, paste a transcript from History and choose Edit a copy, or choose Handy JSON. Select the words to edit. Never read History, the clipboard or other apps on the user’s behalf.";
+const anarlogGuidance =
+  "Use Apple Speech for Upload audio and Apple Intelligence for local summaries. Export Markdown to Anarlog’s Downloads folder. Only use explicitly attached content. Never read other meetings, record, sync or send content. Mark reviewed and Undo affect only this review window. The export stays unchanged.";
+
 const meetilyGuidance =
   "Only use text explicitly attached from the active Meetily transcript. The user can read or rename that meeting under Mods. Never inspect the meeting database, recording files, other windows or a personal profile. Do not start recording or send content.";
 
 function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
   if (
-    (appId !== "hex" && appId !== "meetily" && appId !== "openwhispr") ||
+    (appId !== "anarlog" &&
+      appId !== "hex" &&
+      appId !== "handy" &&
+      appId !== "meetily" &&
+      appId !== "openwhispr") ||
     !status ||
     status.id !== appId ||
     !managedNativeApp(status) ||
@@ -188,6 +202,10 @@ function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
     return [`${mod.name} is ${state}. When on, use ${control}.`];
   });
   if (!switches.length) return null;
+  if (appId === "handy")
+    return `Verified installed version ${status.version}. ${handyGuidance} ${switches.join(" ")} Report only the verified switches. Do not claim to have processed any text.`;
+  if (appId === "anarlog")
+    return `Verified installed version ${status.version}. With Anarlog in front, use the macOS menu bar. ${switches.join(" ")} Report switch state only. Do not claim to have read a file or verified a summary. ${anarlogGuidance}`;
   if (appId === "openwhispr")
     return `Verified installed version ${status.version}. With OpenWhispr in front, use the macOS menu bar. ${switches.join(" ")} Report switch state only. Do not claim a tool has opened or a file was processed. Save to a new file. ${openWhisprGuidance}`;
   if (appId === "meetily")
@@ -202,6 +220,8 @@ function nativeNextStep(
   pending: boolean | null,
 ) {
   if (appId === "openwhispr") return openWhisprGuidance;
+  if (appId === "handy") return handyGuidance;
+  if (appId === "anarlog") return anarlogGuidance;
   if (appId === "meetily") return meetilyGuidance;
   if (appId === "ghostty")
     return "Press ⌘⇧, in Ghostty when open to reload saved settings. Never quit, relaunch or send commands.";
@@ -214,6 +234,12 @@ function nativeNextStep(
 }
 /* oxlint-enable t3code/no-untranslated-copy */
 
+function modDescription(text: string | undefined) {
+  const cleaned = text?.replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length <= 160 ? cleaned : cleaned.slice(0, 159).trimEnd() + "…";
+}
+
 type Snapshot = {
   readonly state: LiveAppState;
   readonly mods: readonly LiveAppMod[];
@@ -221,6 +247,7 @@ type Snapshot = {
   readonly native: NativeExternalAppStatus | null;
   readonly managed: boolean;
   readonly localWeb: readonly LocalWebModState[] | null;
+  readonly saved: boolean;
 };
 
 async function snapshot(appId: string, threadId?: string): Promise<Snapshot | null> {
@@ -282,33 +309,50 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     });
   jobs.push(...reviewedJobs(appId, reviewed, now));
   const mods: LiveAppMod[] = [
-    ...reviewed.map((row) => ({
-      id: row.id,
-      title: row.name,
-      installed: row.installed,
-      enabled:
-        row.installed &&
-        !row.reopenRequired &&
-        !tab?.pendingMods?.has(row.id) &&
-        !tab?.loadingMods?.has(row.id),
-      ...(row.updateAvailable && { updateAvailable: true }),
-    })),
+    ...reviewed.map((row) => {
+      const description = modDescription(row.description);
+      return {
+        id: row.id,
+        title: row.name,
+        ...(description ? { description } : {}),
+        installed: row.installed,
+        enabled:
+          row.installed &&
+          !row.reopenRequired &&
+          !tab?.pendingMods?.has(row.id) &&
+          !tab?.loadingMods?.has(row.id),
+        ...(row.updateAvailable && { updateAvailable: true }),
+      };
+    }),
     ...runtimeModRows(appId),
-    ...(nativeStatus?.mods ?? []).map((mod) => ({
-      id: mod.id,
-      title: mod.name,
-      // The Store installs a native mod by toggling its profile setting. A matching
-      // fingerprint alone cannot establish that this process loaded that mod.
-      installed: mod.enabled,
-      configured: mod.enabled,
-      enabled: running === false ? false : null,
-    })),
-    ...(localWeb ?? []).map((mod) => ({
-      id: mod.id,
-      title: mod.name,
-      installed: mod.enabled,
-      enabled: mod.reopenRequired ? false : (mod.active ?? mod.enabled),
-    })),
+    ...(nativeStatus?.mods ?? []).map((mod) => {
+      const unavailable =
+        mod.unavailable ??
+        (appId === "zen" && isUnavailableZenMod(appId, mod.id)
+          ? "Not working. This mod isn't available in Zen yet."
+          : undefined);
+      const description = modDescription(unavailable ?? mod.summary);
+      return {
+        id: mod.id,
+        title: mod.name,
+        ...(description ? { description } : {}),
+        // The Store installs a native mod by toggling its profile setting. A matching
+        // fingerprint alone cannot establish that this process loaded that mod.
+        installed: mod.enabled && !unavailable,
+        configured: mod.enabled,
+        enabled: unavailable ? false : running === false ? false : null,
+      };
+    }),
+    ...(localWeb ?? []).map((mod) => {
+      const description = modDescription(mod.description);
+      return {
+        id: mod.id,
+        title: mod.name,
+        ...(description ? { description } : {}),
+        installed: mod.enabled,
+        enabled: mod.reopenRequired ? false : (mod.active ?? mod.enabled),
+      };
+    }),
   ];
   const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
   const lastBuildFailed = status?.lastBuild?.outcome === "failed";
@@ -379,7 +423,9 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       ...(!isNative && (hostHealth === "up" || hostHealth === "down") && { health: hostHealth }),
       workspace,
       activeJobs: jobs,
-      installedMods: mods.filter((mod) => mod.installed),
+      installedMods: mods
+        .filter((mod) => mod.installed)
+        .map(({ description: _description, ...mod }) => mod),
       availableModsCount: mods.filter((mod) => !mod.installed).length,
       lastError,
     },
@@ -388,6 +434,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     native: nativeStatus,
     managed,
     localWeb,
+    saved: status?.saved === true,
   };
 }
 
@@ -673,20 +720,57 @@ async function rebuild(
 
 async function publish(current: Snapshot, threadId: string): Promise<AppControlResult> {
   const { appId, displayName } = current.state;
-  const workspace = current.native ? null : preparedSourceCheckout(appId, threadId);
+  if (current.native)
+    return result(
+      "unavailable",
+      `${displayName} profile edits cannot be published as a mod.`,
+      current,
+    );
+  if (!sourceEditor(appId))
+    return result(
+      "unavailable",
+      `${displayName} does not support publishing source mods.`,
+      current,
+    );
+  let workspace = preparedSourceCheckout(appId, threadId);
+  if (!workspace && current.saved) {
+    const prepared = await source(
+      appId === "t3"
+        ? { action: "prepare" }
+        : { action: "editorPrepare", id: appId, authorized: true },
+    ).catch(() => null);
+    if (prepared?.workspace && !prepared.setupIssue) {
+      workspace = prepared.workspace;
+      await rememberSourceDraft(
+        workspace,
+        `publish:${Date.now()}`,
+        appId,
+        undefined,
+        threadId,
+        true,
+      );
+    }
+  }
   if (!workspace)
     return result(
       "unavailable",
-      current.native
-        ? `${displayName} profile edits cannot be published as a mod.`
+      current.saved
+        ? `Could not open ${displayName}'s saved source workspace. Try again from ${displayName}'s chat.`
         : `No source change of ${displayName} in this chat. Switch to dev mode, make and apply the change, then publish.`,
       current,
     );
   const draft = await source({ action: "sourceDraft", id: appId, workspace });
+  if (!current.saved && draft.draftDigest)
+    return result(
+      "unavailable",
+      "There are unsaved source edits in this workspace and no saved change yet. Call agent_native_apply_source to build and save the change first, then call app_open_publish_mod again.",
+      current,
+      { workspace },
+    );
   if (!draft.hasProposal && !draft.proposalStamp)
     return result(
       "needs_listing",
-      "Write the listing in .agent-native-proposal/ as .agent-native-mod-guide.md describes, then call again. Never submit or upload it yourself.",
+      "Read .agent-native-mod-guide.md and .git/agent-native/history/INDEX.json, then write listing.json (specific 2-3 sentence description, concrete title, distinct non-generic emoji icon, selected history entries) plus two real legible before/result screenshots (tile-1.png and tile-2.png, synthetic data only, no fake images, <= 200 KB, metadata stripped) in .agent-native-proposal/, then call app_open_publish_mod again to preview. Never submit or upload it yourself.",
       current,
       { workspace },
     );
@@ -701,6 +785,13 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     problem: error instanceof Error ? error.message : "Check the listing.",
   }));
   if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if (checked.incompleteMod)
+    return result(
+      "needs_listing",
+      `Keep the saved listing and existing images. With the app visible beside chat, use agent_native_screenshot to capture only ${checked.incompleteMod.missingScreenshots.map((n) => `tile-${n}.png`).join(" and ")} in .agent-native-proposal/ using sample data. Then call app_open_publish_mod again.`,
+      current,
+      { workspace },
+    );
   if (!checked.modDraft || !checked.proposalDigest)
     return result(
       "needs_listing",
@@ -714,8 +805,8 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     result(
       "ok",
       visibleChatEditor() === appId
-        ? "Opened the mod listing for review. Only the person can submit it."
-        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
+        ? "Opened the mod listing for review. Only the person can export a ZIP or publish it."
+        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can export a ZIP or publish it.`,
       current,
       { workspace },
     )
@@ -731,7 +822,7 @@ function listingStatus(
     const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
     return result(
       "ok",
-      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing to publish on GitHub (Export ZIP works locally). No confirmation button is available. Do not sign in, submit or publish for them.`,
       current,
       { workspace },
     );
@@ -739,27 +830,34 @@ function listingStatus(
   if (checked.receiptError)
     return result(
       "ok",
-      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      "The listing is ready locally. Publication status is unavailable. Tell the person to refresh the listing (Export ZIP still works locally). No public submission is available.",
       current,
       { workspace },
     );
   if (checked.receipt?.repo && checked.receipt.revision)
     return result(
       "ok",
-      "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
+      "Verified https://github.com/" +
+        checked.receipt.repo +
+        "/tree/" +
+        checked.receipt.revision +
+        (checked.receipt.path ? "/" + checked.receipt.path : ""),
       current,
     );
   if (checked.receipt?.repo)
     return result(
       "ok",
-      "Submitted for review. Do not resubmit. Repository: https://github.com/" +
-        checked.receipt.repo,
+      checked.receipt.status === "approved"
+        ? "Published and listed in Apps & Mods. Repository: https://github.com/" +
+            checked.receipt.repo
+        : "Submitted for review. Do not resubmit. Repository: https://github.com/" +
+            checked.receipt.repo,
       current,
     );
   if (checked.receipt && checked.receipt.status !== "withdrawn")
     return result(
       "ok",
-      "Review status: " +
+      "Listing status: " +
         checked.receipt.status +
         ". Do not resubmit or publish. Only the person can authorize a public release.",
       current,
@@ -799,7 +897,7 @@ async function publishApp(threadKey: string, confirmation?: string) {
     listingStatus(checked, workspace) ??
     result(
       "ok",
-      "Opened the app listing. Ask the person to inspect the files and destination. Only they can submit it for review. Do not upload or publish.",
+      "Opened the app listing. Ask the person to inspect the files and destination. Only they can publish it. Do not upload or publish.",
       null,
       { workspace },
     )

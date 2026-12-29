@@ -440,7 +440,6 @@
   "cc68f10e6c5a1150": "系统释放内存时智能体会反复等待，因此可能停止响应。停止占用最多的智能体可以帮助其余智能体。",
   "86bfd4007360f1b2": "磁盘满后智能体会失败。请删除不再需要的工作树。",
   "a52d030f5c17eba5": [["free"], " left where Agent-Native keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."],
-  "a2ef71d438eccb33": "部分任务正在等待空闲的 CPU。",
   "17fa2f20e4ca5c3f": "部分任务正在等待磁盘读取或写入完成。",
   "8331636ba4228be0": [["agent"], "（共享）"],
   "c1063e828b48acfd": "无法强制停止智能体",
@@ -7883,5 +7882,11 @@
   "69998b9a1e59664f": "Computer use isn’t working on this Mac. Reinstall the desktop app.",
   "c66f150e0560a232": "This host can’t run computer use",
   "6c5444f4f9b5551c": "Mac permissions",
-  "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。"
+  "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。",
+  "a4036e7638103887": "核对摘要细节",
+  "c30d1158aa2b749d": "将姓名、日期和金额与转写文本中的相关内容进行比较。",
+  "742b7e50bb279c18": "查找遗漏的笔记",
+  "06e8aeb885c455e3": "查看备忘录中哪些行与摘要几乎没有共同内容。",
+  "d403348d10303b67": ["安装或运行应用和模组占用了约 ", ["cores"], " 个 CPU 核心，因此智能体和构建运行缓慢。"],
+  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly."
 }

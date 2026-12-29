@@ -3,6 +3,7 @@ import { minuteTick } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
+  cpuPressureMessage,
   type HostPressureHide,
   hideHostPressure,
   hostPressureExplanation,
@@ -339,6 +340,11 @@ function MachinesDetails(props: {
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <Text fontSize={13} lineHeight={18} color={theme.muted}>
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </Text>
+          ) : null}
+          {entry.kinds.includes("cpu") && entry.pressure.appCpuCores ? (
+            <Text fontSize={13} lineHeight={18} color={theme.muted}>
+              {m(cpuPressureMessage(entry.pressure))}
             </Text>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />

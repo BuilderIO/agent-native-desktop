@@ -1,10 +1,27 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
+import * as storeTool from "./StoreTool.ts";
 import * as hexControl from "./HexControl.ts";
 import * as meetilyControl from "./MeetilyControl.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  openWhisprOwnerScript,
+  openWhisprLaunchScript,
+  prepareOpenWhisprKeychains,
+} from "./OpenWhisprSupport.ts";
+import {
+  checkOpenWhisprLibrary,
+  claimOpenWhisprLibrary,
+  shareOpenWhisprCache,
+  openWhisprConflict,
+  openWhisprCopiesScript,
+  openWhisprOrdinaryData,
+  openWhisprSeparate,
+} from "./OpenWhisprLibrary.ts";
 import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -57,14 +74,27 @@ function makeRunner(
   overrides: Partial<NativeExternalRunner> = {},
 ): NativeExternalRunner {
   const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+  // Never let a test read or write the signed-in account's library.
+  const accountHome = NodePath.join(NodeOS.tmpdir(), "native-app-home-" + NodeCrypto.randomUUID());
+  cleanupDirs.push(accountHome);
   return {
+    accountHome,
     execFile: async (file, args) => {
+      if (file === "/usr/bin/osascript" && args[3] === openWhisprCopiesScript)
+        return { stdout: "[]", stderr: "" };
       if (file === "/usr/bin/codesign" && args[0] === "-dv") {
         return {
           stdout: "",
           stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`,
         };
       }
+      if (
+        id === "openwhispr" &&
+        file === "/usr/bin/osascript" &&
+        args[4] === manifest.bundleId &&
+        (args.length === 5 || (args.length === 6 && args[5]?.endsWith("/" + manifest.bundleName)))
+      )
+        return { stdout: "0", stderr: "" };
       if (file === "/usr/bin/ditto") {
         const dest = args[args.length - 1]!;
         await createFakeBundle(dest, id);
@@ -73,7 +103,7 @@ function makeRunner(
     },
     spawn: () => ({ pid: process.pid }),
     fetchImpl: async () => new Response("not mocked", { status: 500 }),
-    systemSearchPaths: { zed: [], ghostty: [], zen: [], brave: [] },
+    systemSearchPaths: { zed: [], ghostty: [], zen: [], brave: [], openwhispr: [] },
     ...overrides,
   };
 }
@@ -115,22 +145,48 @@ describe("createNativeExternalApps", () => {
     const root = await makeTempDir();
     const app = NodePath.join(root, "handy", "Handy.app");
     const system = NodePath.join(root, "system", "Handy.app");
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    let owner = "running";
     const base = makeRunner("handy");
+    const fetchImpl = vi.fn(base.fetchImpl);
     const spawn = vi.fn(base.spawn);
     const apps = createNativeExternalApps(root, true, {
       ...base,
       spawn,
+      fetchImpl,
       systemSearchPaths: { handy: [system] },
       execFile: async (file, args) =>
-        file === "/usr/bin/osascript" ? { stdout: "1", stderr: "" } : base.execFile(file, args),
+        file === "tool" ? { stdout: owner, stderr: "" } : base.execFile(file, args),
     });
     await createFakeBundle(system, "handy");
     expect((await apps.status("handy")).installed).toBe(false);
-    await createFakeBundle(app, "handy", "0.10.4");
+    owner = "personal";
+    await expect(apps.install("handy")).rejects.toThrow(/already installed outside/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await createFakeBundle(app, "handy", "0.10.4-beta");
     expect((await apps.status("handy")).installed).toBe(false);
+    owner = "idle";
+    await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await NodeFSP.readFile(NodePath.join(app, "Contents/Info.plist"), "utf8")).toContain(
+      "0.10.4",
+    );
+    owner = "personal";
     await createFakeBundle(app, "handy");
     expect((await apps.status("handy")).source).toBe("managed");
-    await expect(apps.launch("handy")).rejects.toThrow(/other copy of Handy/);
+    await expect(apps.install("handy")).rejects.toThrow(/already installed outside/);
+    await expect(apps.launch("handy")).rejects.toThrow(/already installed outside/);
+    for (owner of ["running", process.pid + ":1798000000.000001"]) {
+      await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.install("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.remove("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.setMod("handy", "spoken-formatting", true)).rejects.toThrow(
+        /Quit Handy first/,
+      );
+    }
+    owner = "";
+    await expect(apps.launch("handy")).rejects.toThrow(/verify the Handy process/);
+    owner = "idle";
     expect(spawn).not.toHaveBeenCalled();
     await apps.setMod("handy", "spoken-formatting", true);
     await apps.setMod("handy", "voice-snippets", true);
@@ -140,8 +196,248 @@ describe("createNativeExternalApps", () => {
     ]);
     await apps.setMod("handy", "spoken-formatting", false);
     expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
+    const data = NodePath.join(base.accountHome!, "Library/Application Support/com.pais.handy");
+    await NodeFSP.mkdir(data, { recursive: true });
+    // Handy was opened here once, which claims the account library.
+    await NodeFSP.writeFile(NodePath.join(root, "handy", "handy-library"), "0.10.3");
+    const phrases = [{ phrase: "my sample address", value: "42 Example Street" }];
+    const turnOn = { snippets: phrases, on: true };
+    expect(await apps.handyLiveSnippets(turnOn)).toEqual({ state: "on", snippets: phrases });
+    expect(await apps.handyLiveSnippets()).toEqual({ state: "on", snippets: phrases });
+    const off = { state: "off", snippets: phrases };
+    const idle = owner;
+    owner = "running";
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "on",
+      problem: "running",
+      snippets: phrases,
+    });
+    await expect(apps.setMod("handy", "voice-snippets", false)).rejects.toThrow(/Quit Handy first/);
+    owner = idle;
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual(off);
+    await apps.handyLiveSnippets(turnOn);
+    await apps.setMod("handy", "voice-snippets", false);
+    expect(await apps.handyLiveSnippets()).toEqual(off);
+    await expect(apps.handyLiveSnippets(turnOn)).rejects.toThrow(/Add Voice snippets/);
+    await NodeFSP.rm(data, { recursive: true });
+    await apps.setMod("handy", "voice-snippets", true);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
+    // A damaged list is kept aside, and turning off still works.
+    const base_ = NodePath.join(root, "handy");
+    const stored = NodePath.join(base_, "snippets.json");
+    await NodeFSP.writeFile(stored, "[{");
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "damaged",
+      snippets: [],
+    });
+    const aside = (await NodeFSP.readdir(base_)).find((n) => n.startsWith("snippets.damaged-"))!;
+    expect(await NodeFSP.readFile(NodePath.join(base_, aside), "utf8")).toBe("[{");
+    // An unreadable one is never written over.
+    await NodeFSP.mkdir(stored);
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "unread",
+      snippets: null,
+    });
+    await expect(apps.handyLiveSnippets({ snippets: phrases })).rejects.toThrow(/Could not read/);
+    await NodeFSP.rmdir(stored);
+    await apps.handyLiveSnippets({ snippets: phrases });
+    // The list survives the app, so a reinstall finds it again.
+    await apps.remove("handy");
+    expect((await apps.handyLiveSnippets()).snippets).toEqual(phrases);
+  });
+
+  it("refuses unclaimed Handy data and preserves its own library across reinstall", async () => {
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    const root = await makeTempDir();
+    const payload = "Handy installer";
+    const fetchImpl = vi.fn(async () => new Response(payload));
+    const runner = makeRunner("handy", { fetchImpl });
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.handy;
+    let removes = 0;
+    let owner = "idle";
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        execFile: async (file, args) => {
+          if (file === "/bin/ps")
+            return {
+              stdout: owner === "idle" ? "" : "S " + NodePath.join(app, "Contents/MacOS/handy"),
+              stderr: "",
+            };
+          if (file !== "tool") return runner.execFile(file, args);
+          if (args[0] === "--handy-remove" && ++removes === 2)
+            return { stdout: "running", stderr: "" };
+          if (args[0] === "--handy-open") owner = process.pid + ":1798000000.123456";
+          return { stdout: owner, stderr: "" };
+        },
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        handy: {
+          ...manifest,
+          maxDownloadBytes: payload.length,
+          sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+        },
+      },
+    );
+    const app = NodePath.join(root, "handy", manifest.bundleName);
+    const data = NodePath.join(
+      runner.accountHome!,
+      "Library",
+      "Application Support",
+      "com.pais.handy",
+    );
+    const history = NodePath.join(data, "history.db");
+    await NodeFSP.mkdir(data, { recursive: true });
+    await NodeFSP.writeFile(history, "original");
+    await expect(apps.install("handy")).rejects.toThrow(/separate Handy library/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await NodeFSP.readFile(history, "utf8")).toBe("original");
+    await NodeFSP.rename(data, data + ".prior");
+    await NodeFSP.mkdir(data);
+    await NodeFSP.writeFile(NodePath.join(data, ".DS_Store"), "metadata");
+    const receipt = NodePath.join(root, "handy", "handy-library");
+    await NodeFSP.mkdir(NodePath.dirname(receipt), { recursive: true });
+    await NodeFSP.writeFile(receipt, "");
+    await createFakeBundle(app, "handy", "0.10.2");
+    expect(await apps.launch("handy")).toMatchObject({ version: "0.10.3", running: true });
+    owner = "idle";
+    expect((await apps.status("handy")).version).toBe("0.10.3");
+    expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.3");
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    await NodeFSP.writeFile(history, "kept");
+    await expect(apps.remove("handy")).rejects.toThrow(/Quit Handy first/);
+    expect(NodeFS.existsSync(app)).toBe(true);
+    expect((await apps.remove("handy")).installed).toBe(false);
+    expect((await apps.install("handy")).installed).toBe(true);
+    expect(await NodeFSP.readFile(history, "utf8")).toBe("kept");
+    await NodeFSP.rename(data, data + ".kept");
+    await NodeFSP.rename(data + ".prior", data);
+    const privateFolder = NodePath.join(apps.profileDir("handy"), "home");
+    await NodeFSP.mkdir(privateFolder, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(privateFolder, "older"), "untouched");
+    expect((await apps.install("handy")).installed).toBe(true);
+    expect(await NodeFSP.readFile(history, "utf8")).toBe("original");
+    expect(await NodeFSP.readFile(NodePath.join(privateFolder, "older"), "utf8")).toBe("untouched");
+    expect(await apps.status("handy")).toMatchObject({ earlierLibrary: true });
+    await apps.remove("handy");
+    await NodeFSP.rename(data, data + ".backup");
+    expect((await apps.install("handy")).installed).toBe(true);
+    await createFakeBundle(app, "handy", "0.10.4");
+    const calls = fetchImpl.mock.calls.length;
+    expect((await apps.install("handy")).version).toBe("0.10.4");
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    await apps.remove("handy");
+    expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.4");
+    await expect(apps.install("handy")).rejects.toThrow(/newer Handy used/);
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+  });
+
+  it("never replaces a Handy update that arrived during Get", async () => {
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    const root = await makeTempDir();
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.handy;
+    const app = NodePath.join(root, "handy", manifest.bundleName);
+    const payload = "synthetic";
+    await createFakeBundle(app, "handy", "0.10.2");
+    const runner = makeRunner("handy", {
+      fetchImpl: async () => {
+        await createFakeBundle(app, "handy", "0.10.5");
+        return new Response(payload);
+      },
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        execFile: async (file, args) =>
+          file === "tool" ? { stdout: "idle", stderr: "" } : runner.execFile(file, args),
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        handy: {
+          ...manifest,
+          maxDownloadBytes: payload.length,
+          sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+        },
+      },
+    );
+    await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
+    expect((await apps.status("handy")).version).toBe("0.10.5");
+  });
+
+  it.each(["home", "models", "tmp"])(
+    "protects old Handy %s data on Get, Open and removal",
+    async (folder) => {
+      using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+      const root = await makeTempDir();
+      const runner = makeRunner("handy");
+      const fetchImpl = vi.fn(runner.fetchImpl);
+      const apps = createNativeExternalApps(root, true, {
+        ...runner,
+        fetchImpl,
+        execFile: async (file, args) =>
+          file === "tool" ? { stdout: "idle", stderr: "" } : runner.execFile(file, args),
+      });
+      const old = NodePath.join(apps.profileDir("handy"), folder);
+      await NodeFSP.mkdir(old, { recursive: true });
+      const data = NodePath.join(old, "saved");
+      await NodeFSP.writeFile(data, "private");
+      await expect(apps.install("handy")).rejects.toThrow(/move native-apps\/handy\/profile/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+      await createFakeBundle(NodePath.join(root, "handy", "Handy.app"), "handy");
+      expect((await apps.status("handy")).earlierLibrary).not.toBe(true);
+      await expect(apps.launch("handy")).rejects.toThrow(/move native-apps\/handy\/profile/);
+      await apps.remove("handy");
+      expect(await NodeFSP.readFile(data, "utf8")).toBe("private");
+    },
+  );
+
+  it("binds Handy to the exact Launch Services result and rejects PID reuse", async () => {
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    const root = await makeTempDir();
+    const app = NodePath.join(root, "handy", "Handy.app");
+    await createFakeBundle(app, "handy");
+    const runner = makeRunner("handy");
+    const requests: string[][] = [];
+    let current = "idle";
+    const key = process.pid + ":1798000000.123456";
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      execFile: async (file, args) => {
+        if (file === "/bin/ps")
+          return { stdout: "S " + NodePath.join(app, "Contents/MacOS/handy"), stderr: "" };
+        if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
+        if (file !== "tool") return runner.execFile(file, args);
+        if (args[0] === "--handy-open") {
+          requests.push([...args]);
+          current = key;
+        }
+        return { stdout: current, stderr: "" };
+      },
+    });
+    for (const folder of ["home", "models", "tmp"]) {
+      await NodeFSP.mkdir(NodePath.join(apps.profileDir("handy"), folder), { recursive: true });
+    }
+    expect((await apps.launch("handy")).running).toBe(true);
+    await apps.launch("handy");
+    expect(requests).toEqual([["--handy-open", app, "HANDY_DISABLE_UPDATER=1"]]);
+    current = process.pid + ":1798000000.123457";
+    expect((await apps.status("handy")).running).toBe(false);
+    await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+    expect(requests).toHaveLength(1);
+    current = "idle";
+    expect((await apps.launch("handy")).running).toBe(true);
+    expect(requests).toHaveLength(2);
+    current = "idle";
+    await apps.remove("handy");
+    expect((await apps.status("handy")).installed).toBe(false);
   });
 
   it("refuses another Hex after Get and reuses only the recorded Store process", async () => {
@@ -151,6 +447,13 @@ describe("createNativeExternalApps", () => {
     const runner = makeRunner("hex");
     const spawn = vi.fn(runner.spawn);
     const activations: string[][] = [];
+    const probes: string[] = [];
+    let birth = "1798000000.123456";
+    let owner = process.pid;
+    const run = vi.fn(async (args: string[]) =>
+      args[0] === "status" ? { pid: owner, app_version: "3.9.1" } : {},
+    );
+    using _hex = vi.spyOn(hexControl, "hexCommand").mockResolvedValue(run);
     let count = "1";
     const apps = createNativeExternalApps(
       root,
@@ -158,11 +461,17 @@ describe("createNativeExternalApps", () => {
       {
         ...runner,
         spawn,
+        storeToolPath: async () => "tool",
         execFile: async (file, args) => {
+          if (file === "tool" && (args[0] === "--hex-start" || args[0] === "--hex-status")) {
+            probes.push(args[0]);
+            return { stdout: birth, stderr: "" };
+          }
           if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
           if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
-          if (args.at(-1) === "anomaly.hex") return { stdout: count, stderr: "" };
-          activations.push(args.slice(-2));
+          if (args.length === 5 && args.at(-1) === "anomaly.hex")
+            return { stdout: count, stderr: "" };
+          activations.push(args.slice(4));
           return { stdout: "1", stderr: "" };
         },
       },
@@ -188,6 +497,19 @@ describe("createNativeExternalApps", () => {
       expect.objectContaining({ HOME: apps.profileDir("hex") }),
     );
     expect(activations).toEqual([[String(process.pid), executable]]);
+    expect(run).toHaveBeenCalledWith(["window", "show"]);
+    probes.length = 0;
+    expect((await apps.status("hex")).running).toBe(true);
+    expect(probes).toEqual(["--hex-status"]);
+    owner++;
+    run.mockClear();
+    await expect(apps.launch("hex")).rejects.toThrow(/quit it and try again/i);
+    expect(run).not.toHaveBeenCalledWith(["window", "show"]);
+    owner = process.pid;
+    birth = "1798000000.123457";
+    count = "1";
+    await expect(apps.launch("hex")).rejects.toThrow(/other copy/);
+    expect(run).not.toHaveBeenCalledWith(["window", "show"]);
   });
 
   it("confines Hex actions and selection to the exact running Store copy", async () => {
@@ -344,10 +666,12 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
   });
 
-  it.each(["meetily", "openwhispr"] as const)(
+  it.each(["meetily", "openwhispr", "handy", "anarlog"] as const)(
     "reopens only the recorded %s process and requires a visible window",
     async (id) => {
-      const root = await makeTempDir();
+      using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+      const root = NodePath.join(await makeTempDir(), "linked-home");
+      await NodeFSP.symlink(await makeTempDir(), root);
       const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
       const managed = NodePath.join(root, id, manifest.bundleName);
       const executable = NodePath.join(managed, "Contents/MacOS", manifest.executableName);
@@ -359,23 +683,53 @@ describe("createNativeExternalApps", () => {
         pid: process.pid,
         appPath: managed,
         source: "managed",
-        started: "123456789.1",
+        started: "123456789.123456",
       };
       await NodeFSP.writeFile(marker, JSON.stringify(record));
       const data = NodePath.join(root, id, "profile", "data");
-      const command = id === "openwhispr" ? executable + " --user-data-dir=" + data : executable;
+      let command = executable;
+      if (id === "openwhispr") command += " --user-data-dir=" + data;
+      if (id === "anarlog") command += " --profile " + NodePath.dirname(data);
       let started = record.started;
       let visible = true;
+      let minimized = false;
+      let trusted = true;
+      let elsewhere = false;
+      let display = true;
       let replaced = false;
       let onDelay = () => {};
       let onSend = () => {};
       const target = { descriptorType: 0x6b706964 };
       const address = vi.fn(() => target);
-      const send = vi.fn(() => onSend());
+      let refusal = 0;
+      const nil = { isNil: (): boolean => true };
+      let sendError: { isNil: () => boolean; code?: string } = nil;
+      const send = vi.fn(() => {
+        if (!refusal) onSend();
+        return {
+          isNil: (): boolean => false,
+          paramDescriptorForKeyword: (keyword: number) =>
+            keyword === 0x6572726e && refusal
+              ? { isNil: (): boolean => false, int32Value: refusal }
+              : nil,
+        };
+      });
       const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
+      const url = (path: string) => ({
+        path,
+        URLByResolvingSymlinksInPath: { path: NodeFS.realpathSync(path) },
+      });
       const guest = {
-        executableURL: { path: executable },
-        bundleURL: { path: managed },
+        isNil: () => false,
+        isHidden: false,
+        get unhide() {
+          this.isHidden = false;
+          visible = true;
+          return true;
+        },
+        isFinishedLaunching: true,
+        executableURL: url(await NodeFSP.realpath(executable)),
+        bundleURL: url(await NodeFSP.realpath(managed)),
         bundleIdentifier: manifest.bundleId,
         activateWithOptions: vi.fn(() => true),
         isEqual: (other: unknown): boolean => other === guest,
@@ -384,12 +738,15 @@ describe("createNativeExternalApps", () => {
         kCGWindowOwnerPID: process.pid,
         kCGWindowLayer: 0,
         kCGWindowAlpha: 1,
-        kCGWindowBounds: { Width: 960, Height: 640 },
+        kCGWindowIsOnscreen: true,
+        kCGWindowBounds: { X: 0, Y: 0, Width: 960, Height: 640 },
       };
       const identity = (value: unknown) => value;
       const runner = makeRunner(id);
       const spawn = vi.fn(runner.spawn);
       const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "tool")
+          return { stdout: id === "handy" ? process.pid + ":" + started : started, stderr: "" };
         if (file === "/bin/ps") {
           const stdout = args.includes("lstart=")
             ? started
@@ -399,6 +756,8 @@ describe("createNativeExternalApps", () => {
           return { stdout, stderr: "" };
         }
         if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+        if (id === "openwhispr" && args.length === 5 && args[4] === manifest.bundleId)
+          return { stdout: String(process.pid), stderr: "" };
         // Exercise the actual JXA branches with AppKit and the window list stubbed.
         expect(args.slice(4)).toEqual([
           String(process.pid),
@@ -408,29 +767,83 @@ describe("createNativeExternalApps", () => {
         ]);
         const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
           argv: args.slice(4),
-          delay: () => onDelay(),
+          Ref: () => [],
+
           ObjC: {
             import: identity,
             unwrap: identity,
             castRefToObject: identity,
             deepUnwrap: identity,
           },
-          $: {
+          $: Object.assign((value?: unknown) => value ?? sendError, {
+            kCGWindowListOptionOnScreenOnly: 1,
+            kCGWindowListOptionAll: 0,
+            NSScreen: {
+              screens: {
+                count: display ? "1" : "0",
+                objectAtIndex: () => ({
+                  frame: { origin: { x: 0, y: 0 }, size: { width: 1512, height: 982 } },
+                }),
+              },
+            },
+            NSDate: { dateWithTimeIntervalSinceNow: identity },
+            NSRunLoop: { currentRunLoop: { runUntilDate: () => onDelay() } },
+            NSAppleEventSendWaitForReply: 3,
+            NSAppleEventSendCanInteract: 0x20,
+            AXIsProcessTrusted: () => trusted,
+            AXUIElementSetMessagingTimeout: identity,
+            AXUIElementCreateApplication: identity,
+            AXUIElementCopyAttributeValue: (_: unknown, key: string, result: unknown[]) => {
+              result.push(
+                key === "AXWindows"
+                  ? { count: minimized || elsewhere ? "1" : "0", objectAtIndex: () => window }
+                  : key === "AXSubrole"
+                    ? "AXStandardWindow"
+                    : minimized,
+              );
+              return 0;
+            },
+            AXUIElementSetAttributeValue: () => {
+              minimized = false;
+              return 0;
+            },
+            AXUIElementPerformAction: () => {
+              visible = !minimized && !elsewhere;
+              return 0;
+            },
+            NSURL: { fileURLWithPath: url },
+            NSApplicationActivateAllWindows: 1,
+            NSApplicationActivateIgnoringOtherApps: 2,
             NSRunningApplication: {
               runningApplicationWithProcessIdentifier: (pid: number) =>
-                pid === process.pid && !replaced ? guest : null,
+                pid === process.pid && !replaced ? guest : nil,
             },
             NSAppleEventDescriptor: {
               descriptorWithProcessIdentifier: address,
               appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID: event,
             },
-            CGWindowListCopyWindowInfo: () => [
+            CGWindowListCopyWindowInfo: (options: number) => [
               { ...window, kCGWindowOwnerPID: process.pid + 1 },
               { ...window, kCGWindowLayer: 3 },
               { ...window, kCGWindowAlpha: 0 },
+              { ...window, kCGWindowBounds: { ...window.kCGWindowBounds, Width: 1 } },
               ...(visible ? [window] : []),
+              ...(options === 0
+                ? [
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 1728, Height: 33 },
+                    },
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 64, Height: 64 },
+                    },
+                  ]
+                : []),
             ],
-          },
+          }),
         });
         return { stdout, stderr: "" };
       });
@@ -445,9 +858,35 @@ describe("createNativeExternalApps", () => {
         .mockImplementation(async () => started);
       try {
         expect((await apps.launch(id)).running).toBe(true);
-        expect(guest.activateWithOptions).toHaveBeenCalledOnce();
+        expect(guest.activateWithOptions).toHaveBeenCalledExactlyOnceWith(3);
         expect(send).not.toHaveBeenCalled();
 
+        visible = false;
+        display = false;
+        await expect(apps.launch(id)).rejects.toThrow(/Connect a display/);
+        display = true;
+        guest.isHidden = true;
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.isHidden).toBe(false);
+        visible = false;
+        elsewhere = true;
+        await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+        onDelay = () => {
+          started = "123456790.234567";
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/closed or changed/);
+        started = record.started;
+        onDelay = () => {};
+        expect(send).not.toHaveBeenCalled();
+        elsewhere = false;
+        minimized = true;
+        guest.activateWithOptions.mockClear();
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.activateWithOptions).toHaveBeenCalledTimes(3);
+        expect(minimized).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+
+        // A Space switch can finish after activation without needing a new window.
         visible = false;
         onDelay = () => {
           visible = true;
@@ -465,7 +904,10 @@ describe("createNativeExternalApps", () => {
         expect((await apps.launch(id)).running).toBe(true);
         expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
         expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
-        expect(send).toHaveBeenCalledExactlyOnceWith(0x11, 1, null);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x23, 60, nil);
+        expect(guest.activateWithOptions.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+          send.mock.invocationCallOrder[0]!,
+        );
 
         visible = false;
         onDelay = () => {};
@@ -476,17 +918,59 @@ describe("createNativeExternalApps", () => {
         onDelay = () => {
           replaced = true;
         };
-        await expect(apps.launch(id)).rejects.toThrow(/changed/i);
+        // JXA throws during the identity check. Node includes the full command in
+        // this error, so expose only the app name even when the command fails.
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(
+            `Could not show the running ${manifest.name} window. Open ${manifest.name} from the menu bar, or quit it and try again.`,
+          ),
+        );
         expect(send).toHaveBeenCalledTimes(2);
 
         replaced = false;
+        onDelay = () => {
+          throw new Error("Command failed: /usr/bin/osascript " + executable);
+        };
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(
+            `Could not show the running ${manifest.name} window. Open ${manifest.name} from the menu bar, or quit it and try again.`,
+          ),
+        );
         onDelay = () => {};
+        guest.isFinishedLaunching = false;
+        await expect(apps.launch(id)).rejects.toThrow(/still starting/);
+        expect(send).toHaveBeenCalledTimes(2);
+        onDelay = () => {
+          guest.isFinishedLaunching = true;
+          visible = true;
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(send).toHaveBeenCalledTimes(2);
+        visible = false;
+        onDelay = () => {};
+        trusted = false;
+        for (const status of [-1743, -1744]) {
+          refusal = status;
+          await expect(apps.launch(id)).rejects.toThrow(
+            /macOS refused.*Automation.*quit it and try again/,
+          );
+        }
+        refusal = 0;
+        const emptyReply = { ...nil, paramDescriptorForKeyword: () => nil };
+        sendError = { isNil: () => false, code: "-1712" };
+        send.mockReturnValueOnce(emptyReply);
+        await expect(apps.launch(id)).rejects.toThrow(
+          /macOS may be asking for permission.*Show again/,
+        );
+        sendError = nil;
+        send.mockReturnValueOnce(emptyReply);
+        await expect(apps.launch(id)).rejects.toThrow(/Could not show/);
         onSend = () => {
           visible = true;
-          started = "123456790.2";
+          started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
-        expect(send).toHaveBeenCalledTimes(3);
+        expect(send).toHaveBeenCalledTimes(7);
         expect(spawn).not.toHaveBeenCalled();
         expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
         expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
@@ -531,6 +1015,593 @@ describe("createNativeExternalApps", () => {
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/Apple silicon/i);
   });
 
+  it("provisions OpenWhispr only after first Get and keeps the pin across Remove", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const base = NodePath.join(root, id);
+    const floor = NodePath.join(base, "profile-version");
+    const state = NodePath.join(base, "state.json");
+    const payload = "synthetic installer";
+    const fetchImpl = vi.fn(async () => new Response(payload));
+    const separate = NodePath.join(root, "publisher", manifest.bundleName);
+    const runner = makeRunner(id, { fetchImpl, systemSearchPaths: { openwhispr: [separate] } });
+    const apps = createNativeExternalApps(root, true, runner, {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: {
+        ...manifest,
+        minDarwinMajor: 0,
+        maxDownloadBytes: payload.length,
+        sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+      },
+    });
+    const beforePublish = vi.fn(() => {
+      for (const path of [apps.profileDir(id), state, floor])
+        expect(NodeFS.existsSync(path)).toBe(false);
+    });
+    expect(await apps.install(id, false, undefined, beforePublish)).toMatchObject({
+      verified: true,
+      version: manifest.version,
+    });
+    expect(beforePublish).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(floor, "utf8")).toBe(manifest.version);
+    const note = NodePath.join(openWhisprOrdinaryData(runner.accountHome!), "keep");
+    await NodeFSP.writeFile(note, "untouched");
+    expect((await apps.remove(id)).installed).toBe(false);
+    expect(await NodeFSP.readFile(floor, "utf8")).toBe(manifest.version);
+    await expect(NodeFSP.stat(state)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await apps.install(id)).version).toBe(manifest.version);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const olderNote = NodePath.join(apps.profileDir(id), "data", "older");
+    await NodeFSP.writeFile(olderNote, "older version");
+    expect(await apps.install(id)).toMatchObject({ installed: true, earlierLibrary: true });
+    expect(await NodeFSP.readFile(olderNote, "utf8")).toBe("older version");
+    expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+    await apps.remove(id);
+    await createFakeBundle(separate, id, "1.12.10");
+    await expect(apps.install(id)).rejects.toThrow(openWhisprSeparate);
+    await NodeFSP.rename(separate, separate + ".moved");
+    await expect(apps.install(id)).rejects.toThrow(/newer version/);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+  });
+
+  it("preserves rollback models and repairs a link after the account moves", async () => {
+    const profile = await makeTempDir(),
+      home = await makeTempDir(),
+      moved = await makeTempDir();
+    const cache = NodePath.join(profile, "home", ".cache");
+    const link = NodePath.join(cache, "openwhispr");
+    await NodeFSP.mkdir(link, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(link, "model"), "local");
+    await shareOpenWhisprCache(profile, home);
+    const backup = (await NodeFSP.readdir(cache)).find((name) => name.startsWith("kept-models-"))!;
+    expect(
+      await NodeFSP.readFile(NodePath.join(cache, backup, "openwhispr", "model"), "utf8"),
+    ).toBe("local");
+    await NodeFSP.writeFile(NodePath.join(link, "keep"), "untouched");
+    await shareOpenWhisprCache(profile, moved);
+    expect(await NodeFSP.readlink(link)).toBe(NodePath.join(moved, ".cache", "openwhispr"));
+    expect(
+      await NodeFSP.readFile(NodePath.join(home, ".cache", "openwhispr", "keep"), "utf8"),
+    ).toBe("untouched");
+  });
+
+  it("checks OpenWhispr caches, the CLI directory and registered apps before downloading", async () => {
+    const base = await makeTempDir();
+    const accountHome = await makeTempDir();
+    const other = await makeTempDir();
+    const place = {
+      base,
+      accountHome,
+      applications: [],
+      bundleId: "test",
+      execFile: async () => ({ stdout: "[]" }),
+    };
+    for (const name of [".cache/openwhispr", ".openwhispr"]) {
+      const folder = NodePath.join(accountHome, name);
+      await NodeFSP.mkdir(folder, { recursive: true });
+      expect(await checkOpenWhisprLibrary(place, true)).toBe(openWhisprOrdinaryData(accountHome));
+      await NodeFSP.writeFile(NodePath.join(folder, "kept"), "original");
+      expect(await checkOpenWhisprLibrary(place, true)).toBe(openWhisprOrdinaryData(accountHome));
+      expect(await NodeFSP.readFile(NodePath.join(folder, "kept"), "utf8")).toBe("original");
+      await NodeFSP.rename(folder, folder + "-saved");
+    }
+    const cache = NodePath.join(accountHome, ".cache");
+    await NodeFSP.rename(cache, cache + "-saved");
+    await NodeFSP.symlink(other, cache);
+    expect(await checkOpenWhisprLibrary(place, true)).toBe(openWhisprOrdinaryData(accountHome));
+    await NodeFSP.symlink(base, NodePath.join(other, "openwhispr"));
+    await expect(checkOpenWhisprLibrary(place, true)).rejects.toThrow(openWhisprConflict);
+    await NodeFSP.unlink(cache);
+    await expect(
+      checkOpenWhisprLibrary(
+        { ...place, execFile: async () => ({ stdout: JSON.stringify([other]) }) },
+        true,
+      ),
+    ).rejects.toThrow(openWhisprSeparate);
+    for (const stdout of [
+      "unknown",
+      "{}",
+      JSON.stringify([NodePath.join(accountHome, ".openwhispr-saved/kept/invalid")]),
+    ]) {
+      await expect(
+        checkOpenWhisprLibrary({ ...place, execFile: async () => ({ stdout }) }, true),
+      ).rejects.toThrow(/^Could not check for other copies of OpenWhispr\.$/);
+    }
+    expect(await NodeFSP.readdir(base)).toEqual([]);
+  });
+
+  it("resumes an interrupted OpenWhispr reservation only while the directory is empty", async () => {
+    const base = await makeTempDir(),
+      accountHome = await makeTempDir();
+    const place = {
+      base,
+      accountHome,
+      applications: [],
+      bundleId: "test",
+      execFile: async () => ({ stdout: "[]" }),
+    };
+    const library = openWhisprOrdinaryData(accountHome);
+    await NodeFSP.mkdir(NodePath.join(base, "ordinary-reservation"));
+    await NodeFSP.mkdir(library, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(base, "ordinary-library"), "");
+    const note = NodePath.join(library, "note");
+    await NodeFSP.writeFile(note, "unclaimed");
+    await expect(claimOpenWhisprLibrary(place, "1.12.8")).rejects.toThrow(openWhisprSeparate);
+    await NodeFSP.unlink(note);
+    await claimOpenWhisprLibrary(place, "1.12.8");
+    await NodeFSP.rmdir(NodePath.join(base, "ordinary-reservation"));
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
+    await NodeFSP.rename(library, library + ".kept");
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
+    await NodeFSP.mkdir(library);
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
+  });
+
+  it.each(["new", "private profile", "own library", "own copy"])(
+    "chooses the OpenWhispr library on first Get for a %s account",
+    async (account) => {
+      const root = await makeTempDir();
+      const id = "openwhispr";
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const payload = "synthetic installer";
+      const separate = NodePath.join(root, "own", manifest.bundleName);
+      const runner = makeRunner(id, {
+        fetchImpl: async () => new Response(payload),
+        systemSearchPaths: { openwhispr: [separate] },
+      });
+      const library = openWhisprOrdinaryData(runner.accountHome!);
+      const managed = NodePath.join(root, id, manifest.bundleName);
+      let command = "";
+      const open = vi.fn();
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        {
+          ...runner,
+          async execFile(file, args) {
+            if (file === "/bin/ps")
+              return {
+                stdout: args.includes("lstart=")
+                  ? "start"
+                  : args.includes("command=")
+                    ? command
+                    : "S    " + command,
+                stderr: "",
+              };
+            if (args[3] === openWhisprLaunchScript)
+              return { stdout: String(process.pid), stderr: "" };
+            if (file === "/usr/bin/open") {
+              open(args);
+              command = [
+                NodePath.join(managed, "Contents/MacOS/OpenWhispr"),
+                ...args.slice(args.indexOf("--args") + 1),
+              ].join(" ");
+            }
+            return runner.execFile(file, args);
+          },
+        },
+        {
+          ...NATIVE_EXTERNAL_APP_MANIFESTS,
+          openwhispr: {
+            ...manifest,
+            minDarwinMajor: 0,
+            maxDownloadBytes: payload.length,
+            sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+          },
+        },
+      );
+      const profile = apps.profileDir(id);
+      const note = NodePath.join(account === "own library" ? library : profile, "keep");
+      if (account === "private profile" || account === "own library") {
+        await NodeFSP.mkdir(NodePath.dirname(note), { recursive: true });
+        await NodeFSP.writeFile(note, "untouched");
+        // A kept private profile records the version that wrote it.
+        if (account === "private profile")
+          await NodeFSP.writeFile(NodePath.join(root, id, "profile-version"), manifest.version);
+      }
+      if (account === "own copy") await createFakeBundle(separate, id);
+      if (account === "own copy" || account === "own library") {
+        await expect(apps.install(id)).rejects.toThrow(openWhisprSeparate);
+        expect(open).not.toHaveBeenCalled();
+        expect(NodeFS.existsSync(profile)).toBe(false);
+        expect(NodeFS.existsSync(managed)).toBe(false);
+        if (account === "own library")
+          expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+        else expect(NodeFS.existsSync(separate)).toBe(true);
+        return;
+      }
+
+      await apps.install(id);
+      await apps.launch(id);
+      const expected = account === "new" ? library : NodePath.join(profile, "data");
+      expect(open.mock.calls[0]![0]).toContain("--user-data-dir=" + expected);
+      expect(open.mock.calls[0]![0]).toContain("HOME=" + NodePath.join(profile, "home"));
+      expect(await apps.runningPid(id)).toBe(process.pid);
+      const cache = NodePath.join(profile, "home", ".cache", "openwhispr");
+      if (account === "new")
+        expect(await NodeFSP.readlink(cache)).toBe(
+          NodePath.join(runner.accountHome!, ".cache", "openwhispr"),
+        );
+      else await expect(NodeFSP.lstat(cache)).rejects.toMatchObject({ code: "ENOENT" });
+
+      command = "";
+      if (account === "new") await NodeFSP.writeFile(NodePath.join(library, "keep"), "untouched");
+      if (account === "new") {
+        const marker = NodePath.join(root, id, "ordinary-library");
+        await NodeFSP.unlink(marker);
+        await expect(apps.launch(id)).rejects.toThrow(openWhisprConflict);
+        expect(open).toHaveBeenCalledOnce();
+        await NodeFSP.writeFile(marker, "damaged");
+        await expect(apps.launch(id)).rejects.toThrow(openWhisprConflict);
+      }
+      await apps.remove(id);
+      expect(
+        await NodeFSP.readFile(account === "new" ? NodePath.join(library, "keep") : note, "utf8"),
+      ).toBe("untouched");
+      // A separate copy that appears later would share only the ordinary library.
+      await createFakeBundle(separate, id);
+      if (account === "new") await expect(apps.install(id)).rejects.toThrow(openWhisprSeparate);
+      else expect((await apps.install(id)).installed).toBe(true);
+    },
+  );
+
+  it("can remove the receipt and remaining app.asar after an interrupted OpenWhispr uninstall", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const base = NodePath.join(root, id);
+    const apps = createNativeExternalApps(root, true, makeRunner(id), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...manifest, minDarwinMajor: 0 },
+    });
+    const resources = NodePath.join(base, manifest.bundleName, "Contents", "Resources");
+    const state = NodePath.join(base, "state.json");
+    await NodeFSP.mkdir(resources, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(resources, "app.asar"), "archive");
+    await NodeFSP.writeFile(
+      state,
+      JSON.stringify({ source: "managed", version: manifest.version, enabledMods: [] }),
+    );
+    const profile = apps.profileDir(id);
+    const home = NodePath.join(root, "account");
+    const target = NodePath.join(home, "Library", "Keychains");
+    await NodeFSP.mkdir(target, { recursive: true });
+    const sentinel = NodePath.join(target, "sentinel");
+    await NodeFSP.writeFile(sentinel, "preserve");
+    await prepareOpenWhisprKeychains(profile, home);
+    const link = NodePath.join(profile, "home", "Library", "Keychains");
+    expect(await NodeFSP.readlink(link)).toBe(target);
+    expect((await apps.remove(id)).installed).toBe(false);
+    expect(await NodeFSP.readdir(base)).not.toContain(manifest.bundleName);
+    expect((await NodeFSP.readdir(base)).some((name) => name.includes(".removing-"))).toBe(false);
+    await expect(NodeFSP.stat(state)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await NodeFSP.readlink(link)).toBe(target);
+    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("preserve");
+    expect(await NodeFSP.readFile(NodePath.join(base, "profile-version"), "utf8")).toBe(
+      manifest.version,
+    );
+  });
+
+  it("keeps existing OpenWhispr Keychains entries and refuses a redirected Library", async () => {
+    const root = await makeTempDir();
+    const profile = NodePath.join(root, "profile");
+    const account = NodePath.join(root, "account");
+    const library = NodePath.join(profile, "home", "Library");
+    const link = NodePath.join(library, "Keychains");
+    await NodeFSP.mkdir(link, { recursive: true });
+    await prepareOpenWhisprKeychains(profile, account);
+    expect((await NodeFSP.lstat(link)).isDirectory()).toBe(true);
+    await NodeFSP.rmdir(link);
+    const elsewhere = NodePath.join(root, "other");
+    await NodeFSP.symlink(elsewhere, link, "dir");
+    await prepareOpenWhisprKeychains(profile, account);
+    expect(await NodeFSP.readlink(link)).toBe(elsewhere);
+    await NodeFSP.unlink(link);
+    await NodeFSP.rmdir(library);
+    await NodeFSP.mkdir(elsewhere);
+    await NodeFSP.symlink(elsewhere, library, "dir");
+    await expect(prepareOpenWhisprKeychains(profile, account)).rejects.toThrow(/private Library/);
+    expect(await NodeFSP.readdir(elsewhere)).toEqual([]);
+  });
+
+  it("never guesses the version of an orphaned OpenWhispr profile on Get", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    const apps = createNativeExternalApps(root, true, makeRunner(id, { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...NATIVE_EXTERNAL_APP_MANIFESTS.openwhispr, minDarwinMajor: 0 },
+    });
+    await NodeFSP.mkdir(apps.profileDir(id), { recursive: true });
+    await expect(apps.install(id)).rejects.toThrow(/version could not be verified/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(apps.profileDir(id))).toEqual([]);
+  });
+
+  it.each(["0", "1", "2"])("checks both OpenWhispr scripts with a text count of %s", (count) => {
+    const path = "/Applications/OpenWhispr.app";
+    const run = (script: string, argv: string[]) =>
+      NodeVM.runInNewContext(script + "\nrun(argv)", {
+        argv,
+        delay: () => {},
+        ObjC: { import: () => {}, unwrap: (value: string) => value },
+        $: {
+          NSRunningApplication: {
+            runningApplicationsWithBundleIdentifier: () => ({
+              count,
+              objectAtIndex: () => ({
+                bundleURL: { path },
+                executableURL: { path: path + "/Contents/MacOS/OpenWhispr" },
+                processIdentifier: 42,
+              }),
+            }),
+          },
+        },
+      });
+    expect(run(openWhisprOwnerScript, ["test"])).toBe(
+      count === "0" ? "0" : count === "1" ? "42" : "multiple",
+    );
+    expect(run(openWhisprLaunchScript, ["test", path, "OpenWhispr"])).toBe(
+      count === "1" ? "42" : "",
+    );
+  });
+
+  // Read-only checks against AppKit. Never launch, activate or send events to another app.
+  // Run on macOS CI or opt in locally with OPENWHISPR_JXA_E2E=1.
+  describe.runIf(
+    HostProcess.Platform.defaultValue() === "darwin" &&
+      (process.env.GITHUB_ACTIONS === "true" || process.env.OPENWHISPR_JXA_E2E === "1"),
+  )("OpenWhispr JXA on macOS", () => {
+    const query = async (script: string, ...args: string[]) => {
+      const { stdout } = await execFileAsync(
+        "/usr/bin/osascript",
+        ["-l", "JavaScript", "-e", script, ...args],
+        { timeout: 12000 },
+      );
+      return stdout.trim();
+    };
+    const finder = "/System/Library/CoreServices/Finder.app";
+    const absent = "invalid.agent-native.no-running-application";
+
+    it("accepts an absent owner and never invents a launch PID", async () => {
+      expect(await query(openWhisprOwnerScript, absent)).toBe("0");
+      expect(await query(openWhisprLaunchScript, absent, finder, "Finder")).toBe("");
+    });
+
+    it("identifies the same running Finder by identifier, path and executable", async (context) => {
+      const pid = await query(openWhisprOwnerScript, "com.apple.finder");
+      if (pid === "0") context.skip("No running Finder in this macOS session");
+      expect(Number(pid)).toBeGreaterThan(1);
+      expect(await query(openWhisprLaunchScript, "com.apple.finder", finder, "Finder")).toBe(pid);
+    });
+  });
+
+  it("refuses an external OpenWhispr before creating a profile or launch record", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    await createFakeBundle(managed, id);
+    const runner = makeRunner(id);
+    const spawn = vi.fn(runner.spawn);
+    let matchingId = true;
+    const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+      if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+      expect(args[4]).toBe(manifest.bundleId);
+      const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
+        argv: args.slice(4),
+        ObjC: { import: () => {}, unwrap: (value: string) => value },
+        $: {
+          NSWorkspace: {
+            sharedWorkspace: {
+              runningApplications: {
+                count: "1",
+                objectAtIndex: () => ({ bundleURL: { path: managed } }),
+              },
+            },
+          },
+          NSRunningApplication: {
+            runningApplicationsWithBundleIdentifier: () => ({
+              count: matchingId ? "1" : "0",
+              objectAtIndex: () => ({ processIdentifier: process.pid }),
+            }),
+          },
+        },
+      });
+      return { stdout, stderr: "" };
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      { ...runner, execFile, spawn },
+      { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+    );
+    await expect(apps.launch(id)).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    await expect(apps.remove(id)).rejects.toThrow(
+      /Quit OpenWhispr first, then uninstall.*Launch at login.*notes/,
+    );
+    matchingId = false;
+    await expect(apps.remove(id)).rejects.toThrow(/then uninstall/);
+    expect(await apps.runningPid(id)).toBeUndefined();
+    expect(await NodeFSP.readdir(NodePath.join(root, id))).toEqual([manifest.bundleName]);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+  });
+
+  it("leaves an unverified bundle without an OpenWhispr receipt alone", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const apps = createNativeExternalApps(root, true, makeRunner(id), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...manifest, minDarwinMajor: 0 },
+    });
+    await createFakeBundle(managed, id, "1.13.0", "other.bundle");
+    await expect(apps.remove(id)).rejects.toThrow(/Could not identify/);
+    expect((await NodeFSP.stat(managed)).isDirectory()).toBe(true);
+  });
+
+  it("preserves a newer signed OpenWhispr and never reopens its profile with the pin", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    const runner = makeRunner(id);
+    const open = vi.fn();
+    const prepare = vi.fn(async () => "/test/tools");
+    const start = vi.fn(async () => {});
+    const stop = vi.fn();
+    let command = "";
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        fetchImpl,
+        createStoreTool: () => ({ prepare, start, stop }),
+        async execFile(file, args) {
+          if (file === "/usr/bin/osascript")
+            return { stdout: command ? String(process.pid) : "0", stderr: "" };
+          if (file === "/usr/bin/open") {
+            open(args);
+            command = [
+              NodePath.join(managed, "Contents/MacOS/OpenWhispr"),
+              ...args.slice(args.indexOf("--args") + 1),
+            ].join(" ");
+          }
+          if (file === "/bin/ps") {
+            const stdout = args.includes("lstart=") ? "start" : command;
+            return { stdout, stderr: "" };
+          }
+          return runner.execFile(file, args);
+        },
+      },
+      { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+    );
+    await createFakeBundle(managed, id);
+    for (const mod of manifest.mods) await apps.setMod(id, mod.id, true);
+    prepare.mockClear();
+    await createFakeBundle(managed, id, "1.12.10");
+    expect(await apps.status(id)).toMatchObject({ version: "1.12.10", enabledMods: [] });
+    expect(await NodeFSP.readFile(NodePath.join(root, id, "profile-version"), "utf8")).toBe(
+      "1.12.10",
+    );
+    expect(await apps.install(id)).toMatchObject({
+      installed: true,
+      verified: true,
+      version: "1.12.10",
+      enabledMods: [],
+    });
+    const note = NodePath.join(apps.profileDir(id), "data", "keep");
+    await NodeFSP.writeFile(note, "untouched");
+    for (const mod of manifest.mods)
+      await expect(apps.setMod(id, mod.id, true)).rejects.toThrow(/compatible Desktop/);
+    expect(await apps.launch(id)).toMatchObject({ running: true, enabledMods: [] });
+    expect(open).toHaveBeenCalledOnce();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+    command = "";
+    await apps.remove(id);
+    await expect(apps.install(id)).rejects.toThrow(/newer version/);
+    await createFakeBundle(managed, id);
+    await expect(apps.launch(id)).rejects.toThrow(/newer version/);
+    expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it.each(["team", "bundle", "signature", "notarization", "Gatekeeper", "version"])(
+    "blocks use on OpenWhispr %s failure but can uninstall without losing the profile",
+    async (failure) => {
+      const root = await makeTempDir();
+      const id = "openwhispr";
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const managed = NodePath.join(root, id, manifest.bundleName);
+      const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+      const runner = makeRunner(id);
+      let trusted = true;
+      const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
+        if (!trusted) {
+          if (failure === "team" && args.includes("-dv"))
+            return {
+              stdout: "",
+              stderr: "Identifier=" + manifest.bundleId + "\nTeamIdentifier=OTHER",
+            };
+          if (
+            (failure === "signature" && args.includes("--strict")) ||
+            (failure === "notarization" && args.includes("--check-notarization")) ||
+            (failure === "Gatekeeper" && file === "/usr/sbin/spctl")
+          )
+            throw new Error("refused");
+        }
+        return runner.execFile(file, args);
+      });
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        {
+          ...runner,
+          fetchImpl,
+          execFile,
+          createStoreTool: () => ({
+            prepare: async () => "/test/tools",
+            start: vi.fn(async () => {}),
+            stop: vi.fn(),
+          }),
+        },
+        { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+      );
+      await createFakeBundle(managed, id, "1.13.0");
+      expect((await apps.install(id)).verified).toBe(true);
+      const note = NodePath.join(apps.profileDir(id), "data", "keep");
+      await NodeFSP.writeFile(note, "untouched");
+      trusted = false;
+      if (failure === "bundle") await createFakeBundle(managed, id, "1.13.0", "other.bundle");
+      if (failure === "version") await createFakeBundle(managed, id, "1.13.0-beta");
+      const plist = NodePath.join(managed, "Contents", "Info.plist");
+      const original = await NodeFSP.readFile(plist, "utf8");
+      await expect(apps.install(id)).rejects.toThrow(/Both tools are off/);
+      await expect(apps.launch(id)).rejects.toThrow(/Both tools are off/);
+      for (const mod of manifest.mods)
+        await expect(apps.setMod(id, mod.id, true)).rejects.toThrow(/Both tools are off/);
+      expect(await apps.status(id)).toMatchObject({ verified: false, enabledMods: [] });
+      expect(await NodeFSP.readFile(plist, "utf8")).toBe(original);
+      expect((await apps.remove(id)).installed).toBe(false);
+      await expect(NodeFSP.stat(managed)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+      await expect(apps.install(id)).rejects.toThrow(/newer version/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+      expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/xattr")).toBe(false);
+    },
+  );
+
   it("binds OpenWhispr file tools only to the verified Launch Services instance", async () => {
     const root = await makeTempDir();
     const id = "openwhispr";
@@ -550,7 +1621,7 @@ describe("createNativeExternalApps", () => {
     });
     let command = "";
     let started = "initial start";
-    let copies = 1;
+    let copies = 0;
     let notarized = false;
     const open = vi.fn();
     expect(manifest.minDarwinMajor).toBe(21);
@@ -571,11 +1642,11 @@ describe("createNativeExternalApps", () => {
                 : "S    " + command;
             return { stdout: output, stderr: "" };
           }
-          if (file === "/usr/bin/osascript")
-            return {
-              stdout: String(args.at(-1) === managed ? process.pid : copies),
-              stderr: "",
-            };
+          if (file === "/usr/bin/osascript") {
+            if (args[3] === openWhisprLaunchScript)
+              expect(args.slice(4)).toEqual([manifest.bundleId, managed, "OpenWhispr"]);
+            return { stdout: String(command ? process.pid : copies), stderr: "" };
+          }
           if (file === "/usr/bin/open") {
             open(args);
             command = [
@@ -597,7 +1668,8 @@ describe("createNativeExternalApps", () => {
     await createFakeBundle(managed, id);
     await expect(apps.launch(id)).rejects.toThrow(/verify/);
     notarized = true;
-    await expect(apps.launch(id)).rejects.toThrow(/other copy/);
+    copies = 1;
+    await expect(apps.launch(id)).rejects.toThrow(/Quit OpenWhispr first/);
     expect(open).not.toHaveBeenCalled();
     copies = 0;
     const profile = apps.profileDir(id);
@@ -607,6 +1679,9 @@ describe("createNativeExternalApps", () => {
     const originalPreferences = JSON.stringify({ example: "keep me" });
     await NodeFSP.writeFile(preferences, originalPreferences);
     await apps.launch(id);
+    expect(await NodeFSP.readlink(NodePath.join(profile, "home", "Library", "Keychains"))).toBe(
+      NodePath.join(runner.accountHome!, "Library", "Keychains"),
+    );
     const launchArgs: readonly string[] = open.mock.calls[0]![0];
     const separator = launchArgs.indexOf("--args");
     const disabled = launchArgs.indexOf("DISABLE_UPDATE_CHECK=1");
@@ -646,8 +1721,17 @@ describe("createNativeExternalApps", () => {
     }
     await expect(apps.remove(id)).rejects.toThrow(/Quit/);
     const original = command;
-    command += "-other";
+    command = NodePath.join(managed, "Contents/MacOS/OpenWhispr");
     expect(await apps.runningPid(id)).toBeUndefined();
+    for (const attempt of [
+      () => apps.launch(id),
+      () => apps.install(id),
+      () => apps.setMod(id, "caption-check", true),
+      () => apps.remove(id),
+    ])
+      await expect(attempt()).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    expect(open).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(preferences, "utf8")).toBe(originalPreferences);
     command = original;
     started = "replacement start";
     expect(await apps.runningPid(id)).toBeUndefined();
@@ -2982,7 +4066,8 @@ describe("createNativeExternalApps", () => {
       ).toBe(false);
 
       // Live profile mutations are rejected while running, while prepareEdit still snapshots layout/ without racing live profile.
-      const firstMod = manifest.mods[0]!.id;
+      const firstMod =
+        (await apps.status(id)).mods.find((mod) => !mod.unavailable)?.id ?? manifest.mods[0]!.id;
       await expect(apps.setMod(id, firstMod, true)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.rollbackEdit(id)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.remove(id)).rejects.toThrow(/Quit the running isolated/i);
@@ -3224,6 +4309,9 @@ describe("createNativeExternalApps", () => {
       await apps.launch(id);
       expect(spawned).toHaveLength(1);
 
+      windows = "offscreen";
+      await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+      expect(spawned).toHaveLength(1);
       windows = "0";
       await apps.launch(id);
       // Ghostty would start a second copy instead of handing over.
@@ -3296,7 +4384,7 @@ describe("createNativeExternalApps", () => {
     }
   });
 
-  it("applies and cleanly reverts Zen browser-tools mods without disabling extension signing", async () => {
+  it("refuses unavailable Zen add-on mods, keeps layout prefs working, and lets existing profiles turn recorded add-on mods off", async () => {
     const root = await makeTempDir();
     const managedZen = NodePath.join(root, "zen", "Zen.app");
     await createFakeBundle(managedZen, "zen", "1.26b");
@@ -3305,20 +4393,11 @@ describe("createNativeExternalApps", () => {
     const profileDir = apps.profileDir("zen");
     const userJsPath = NodePath.join(profileDir, "zen-profile", "user.js");
     const userContentPath = NodePath.join(profileDir, "zen-profile", "chrome", "userContent.css");
-    const stagedManifest = NodePath.join(
-      profileDir,
-      "extensions",
-      "browser-tools",
-      "manifest.json",
-    );
-    const stagedEnabled = NodePath.join(
-      profileDir,
-      "extensions",
-      "browser-tools",
-      "enabled-mods.js",
-    );
+    const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
+    const stagedManifest = NodePath.join(stagedDir, "manifest.json");
+    const statePath = NodePath.join(root, "zen", "state.json");
 
-    for (const modId of [
+    const unavailableZenMods = [
       "agent-split-view",
       "ask-my-tabs",
       "website-redesign",
@@ -3326,50 +4405,65 @@ describe("createNativeExternalApps", () => {
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
-    ]) {
-      await apps.setMod("zen", modId, true);
+    ];
+
+    for (const modId of unavailableZenMods) {
+      await expect(apps.setMod("zen", modId, true)).rejects.toThrow(
+        "This mod isn't available in Zen yet.",
+      );
     }
 
+    const afterRefusal = await apps.status("zen");
+    expect(afterRefusal.enabledMods).toEqual([]);
+    for (const modId of unavailableZenMods) {
+      expect(afterRefusal.mods.find((mod) => mod.id === modId)).toMatchObject({
+        enabled: false,
+        unavailable: "This mod isn't available in Zen yet.",
+      });
+    }
+
+    // Preference-only Zen layout mods continue to work.
+    await apps.setMod("zen", "compact-sidebar", true);
     const userJs = await NodeFSP.readFile(userJsPath, "utf8");
-    expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
-    expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
-    expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
+    expect(userJs).toContain('user_pref("zen.view.compact.enable-at-startup", true);');
     expect(userJs).not.toContain("xpinstall.signatures.required");
 
-    expect(await NodeFSP.readFile(userContentPath, "utf8")).toContain(
-      "BEGIN AGENT NATIVE MANAGED SITE STYLES",
+    // Existing profile with previously recorded Zen add-on mods can still report clearly and turn them off.
+    await NodeFSP.mkdir(stagedDir, { recursive: true });
+    await NodeFSP.writeFile(stagedManifest, "{}");
+    await NodeFSP.mkdir(NodePath.dirname(userContentPath), { recursive: true });
+    await NodeFSP.writeFile(
+      userContentPath,
+      "/* BEGIN AGENT NATIVE MANAGED SITE STYLES */\n/* placeholder */\n/* END AGENT NATIVE MANAGED SITE STYLES */\n",
     );
-    const ffManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
-    expect(ffManifest.browser_specific_settings.gecko.id).toBe("zen-tools@agent-native.com");
-    const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
-    expect(enabledJs).toContain('"ask":true');
-    expect(enabledJs).toContain('"cleanup":true');
-    expect(enabledJs).toContain('"snooze":true');
-    expect(enabledJs).toContain('"linkScrolling":true');
-    expect(enabledJs).toContain('"history":true');
-    expect(enabledJs).toContain('"little":false');
-    expect(enabledJs).toContain('"redesign":true');
+    const existingState = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as {
+      enabledMods: string[];
+    };
+    await NodeFSP.writeFile(
+      statePath,
+      JSON.stringify({
+        ...existingState,
+        enabledMods: ["compact-sidebar", "snooze-tabs", "link-scrolling"],
+      }),
+    );
 
-    expect(ffManifest.permissions).toContain("alarms");
+    const legacyStatus = await apps.status("zen");
+    expect(legacyStatus.enabledMods).toEqual(["compact-sidebar"]);
+    expect(legacyStatus.mods.find((mod) => mod.id === "snooze-tabs")).toMatchObject({
+      enabled: true,
+      unavailable: "This mod isn't available in Zen yet.",
+    });
+    expect(legacyStatus.mods.find((mod) => mod.id === "link-scrolling")).toMatchObject({
+      enabled: true,
+      unavailable: "This mod isn't available in Zen yet.",
+    });
+
     await apps.setMod("zen", "snooze-tabs", false);
-    const remaining = await NodeFSP.readFile(stagedEnabled, "utf8");
-    expect(remaining).toContain('"snooze":false');
-    expect(remaining).toContain('"linkScrolling":true');
-    const withoutSnooze = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
-    expect(withoutSnooze.permissions).not.toContain("sessions");
-
-    // Revert every mod and confirm complete cleanup
-    for (const modId of [
-      "agent-split-view",
-      "ask-my-tabs",
-      "website-redesign",
-      "tab-cleanup",
-      "smart-history",
-      "snooze-tabs",
-      "link-scrolling",
-    ]) {
-      await apps.setMod("zen", modId, false);
-    }
+    await apps.setMod("zen", "link-scrolling", false);
+    const afterCleanup = await apps.status("zen");
+    expect(afterCleanup.enabledMods).toEqual(["compact-sidebar"]);
+    expect(afterCleanup.mods.find((mod) => mod.id === "snooze-tabs")?.enabled).toBe(false);
+    expect(afterCleanup.mods.find((mod) => mod.id === "link-scrolling")?.enabled).toBe(false);
     expect(
       await NodeFSP.stat(stagedManifest).then(
         () => true,
@@ -3382,6 +4476,8 @@ describe("createNativeExternalApps", () => {
         () => false,
       ),
     ).toBe(false);
+
+    await apps.setMod("zen", "compact-sidebar", false);
   });
 
   it("stages and loads Chromium browser-tools automatically for Brave Ask My Tabs, and cleans up on disable", async () => {

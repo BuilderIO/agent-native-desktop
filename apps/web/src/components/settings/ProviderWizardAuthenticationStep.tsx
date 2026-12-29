@@ -14,6 +14,7 @@ import { useGT, useMessages } from "gt-react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
+import { isProviderConnected } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection, SignInStatus } from "./ProviderAuthenticationSection";
@@ -56,7 +57,7 @@ export function ProviderWizardAuthenticationStep({
       signedIn ||
       provider.auth.status === "unauthenticated" ||
       !isProviderSnapshotHealthy(provider));
-  const done = signedIn || (!checking && !needsAccount);
+  const done = signedIn || (provider !== undefined && isProviderConnected(provider));
 
   return (
     <>

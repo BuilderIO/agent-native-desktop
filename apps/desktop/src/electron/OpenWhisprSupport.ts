@@ -3,6 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import source from "../../../../agent-native/upstream/mods/openwhispr/source.json" with { type: "json" };
 import { openWhisprToolListings } from "@t3tools/shared/storeModListings";
+import { stableGuestVersion } from "./NativeLibrary.ts";
+import { shareOpenWhisprCache } from "./OpenWhisprLibrary.ts";
 import type { NativeExternalManifest, NativeExternalRunner } from "./NativeExternalApp.ts";
 
 const release = source.upstream.macosArm64Dmg;
@@ -12,8 +14,10 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   id: "openwhispr",
   name: source.name,
   version: release.shortVersion,
-  minCompatibleVersion: release.shortVersion,
-  normalizeVersion: (version) => (version === release.shortVersion ? version : null),
+  // Updating the download pin must not invalidate earlier supported copies.
+  minCompatibleVersion: "1.12.8",
+  // Only stable releases. The native installer enforces the minimum and the profile floor.
+  normalizeVersion: stableGuestVersion,
   minDarwinMajor: 21,
   urls: [release.url],
   maxDownloadBytes: release.bytes,
@@ -61,6 +65,62 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   },
 };
 
+// JXA can bridge NSArray.count as text. Convert it before strict comparisons.
+export const openWhisprOwnerScript = `ObjC.import("AppKit");
+function run([id, removalPath]) {
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+  const count = Number(apps.count);
+  if (count === 0 && removalPath) {
+    // A damaged bundle may no longer have the expected identifier.
+    const running = $.NSWorkspace.sharedWorkspace.runningApplications;
+    const total = Number(running.count);
+    if (!Number.isSafeInteger(total) || total < 0) return "unknown";
+    for (let i = 0; i < total; i++) {
+      const url = running.objectAtIndex(i).bundleURL;
+      if (url && ObjC.unwrap(url.path) === removalPath) return "running";
+    }
+  }
+  if (count === 0) return "0";
+  if (count !== 1) return "multiple";
+  return String(apps.objectAtIndex(0).processIdentifier);
+}`;
+
+// A macOS login item or session restore can start even our exact bundle without
+// the private launch context. A matching path alone never establishes ownership.
+export async function checkOpenWhisprOwner(
+  runner: NativeExternalRunner,
+  recordedPid: number | undefined,
+  removalPath?: string,
+  ordinary = false,
+) {
+  const { stdout } = await runner.execFile("/usr/bin/osascript", [
+    "-l",
+    "JavaScript",
+    "-e",
+    openWhisprOwnerScript,
+    release.bundleId,
+    ...(removalPath ? [removalPath] : []),
+  ]);
+  if (stdout.trim() === String(recordedPid ?? 0)) return;
+  // With the ordinary library, a login launch opens the same notes.
+  if (ordinary)
+    throw new Error(
+      removalPath
+        ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr."
+        : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+    );
+  throw new Error(
+    removalPath
+      ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+      : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  );
+}
+
+function openWhisprLaunchContext(profile: string, library: string | undefined) {
+  const launch = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  return library ? { ...launch, args: ["--user-data-dir=" + library] } : launch;
+}
+
 // Launch Services associates microphone permission with the signed app.
 // Never open by bundle identifier, which can select a personal installation.
 export async function openWhisprStart(
@@ -68,9 +128,10 @@ export async function openWhisprStart(
   pid: number,
   appPath: string,
   profile: string,
+  library?: string,
 ) {
   const executable = NodePath.join(appPath, "Contents/MacOS", release.executableName);
-  const { args } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  const { args } = openWhisprLaunchContext(profile, library);
   const readStart = async () =>
     (await runner.execFile("/bin/ps", ["-p", String(pid), "-o", "lstart="])).stdout.trim();
   const started = await readStart();
@@ -80,16 +141,54 @@ export async function openWhisprStart(
     result.stdout.trim() !== [executable, ...args].join(" ") ||
     (await readStart()) !== started
   )
-    throw new Error("OpenWhispr did not open in its private profile.");
+    throw new Error("OpenWhispr did not open with the expected library.");
   return started;
+}
+
+export const openWhisprLaunchScript = `ObjC.import("AppKit");
+function run([id, path, executable]) {
+  for (let n = 0; n < 50; n++) {
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+    const count = Number(apps.count);
+    if (count !== 0 && count !== 1) break;
+    if (count === 1) {
+      const app = apps.objectAtIndex(0);
+      if (ObjC.unwrap(app.bundleURL.path) !== path) break;
+      if (ObjC.unwrap(app.executableURL.path) === path + "/Contents/MacOS/" + executable) return String(app.processIdentifier);
+    }
+    delay(0.1);
+  }
+  return "";
+}`;
+
+// The guest needs a private HOME for its CLI bridge, but macOS locates the
+// login keychain under HOME/Library. Never replace a guest-created entry.
+export async function prepareOpenWhisprKeychains(profile: string, accountHome: string) {
+  const library = NodePath.join(profile, "home", "Library");
+  await NodeFSP.mkdir(library, { recursive: true, mode: 0o700 });
+  if (!(await NodeFSP.lstat(library)).isDirectory())
+    throw new Error("OpenWhispr needs a private Library directory.");
+  const target = NodePath.join(accountHome, "Library", "Keychains");
+  const link = NodePath.join(library, "Keychains");
+  if (link === target) return;
+  try {
+    await NodeFSP.symlink(target, link, "dir");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
 }
 
 export async function launchOpenWhispr(
   runner: NativeExternalRunner,
   appPath: string,
   profile: string,
+  accountHome: string,
+  library?: string,
 ) {
-  const { args, env } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  const { args, env } = openWhisprLaunchContext(profile, library);
+  await prepareOpenWhisprKeychains(profile, accountHome);
+  if (library) await shareOpenWhisprCache(profile, accountHome);
+  await checkOpenWhisprOwner(runner, undefined, undefined, Boolean(library));
   await runner.execFile("/usr/bin/open", [
     "-n",
     "-a",
@@ -102,24 +201,12 @@ export async function launchOpenWhispr(
     "-l",
     "JavaScript",
     "-e",
-    `ObjC.import("AppKit");
-function run([id, path]) {
-  for (let n = 0; n < 50; n++) {
-    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
-    if (apps.count > 1) break;
-    if (apps.count === 1) {
-      const app = apps.objectAtIndex(0);
-      if (ObjC.unwrap(app.bundleURL.path) !== path) break;
-      if (ObjC.unwrap(app.executableURL.path) === path + "/Contents/MacOS/OpenWhispr") return String(app.processIdentifier);
-    }
-    delay(0.1);
-  }
-  return "";
-}`,
+    openWhisprLaunchScript,
     release.bundleId,
     appPath,
+    release.executableName,
   ]);
   const pid = Number(stdout.trim());
   if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Could not identify OpenWhispr.");
-  return { pid, started: await openWhisprStart(runner, pid, appPath, profile) };
+  return { pid, started: await openWhisprStart(runner, pid, appPath, profile, library) };
 }

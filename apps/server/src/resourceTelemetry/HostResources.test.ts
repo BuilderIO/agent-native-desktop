@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { hostPressureWarningKinds } from "@t3tools/contracts/resourceTelemetry";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -27,6 +28,7 @@ interface DiskFixture {
 
 interface HostProbeOptions {
   readonly busy?: number;
+  readonly load?: number;
   readonly disk?: DiskFixture;
   readonly worktreesDisk?: DiskFixture | null;
   readonly disksByPath?: Readonly<Record<string, DiskFixture>>;
@@ -90,7 +92,7 @@ function makeHostProbes(options: HostProbeOptions = {}) {
     },
     totalmem: () => 4 * 1024 ** 3,
     freemem: () => 2 * 1024 ** 3,
-    loadavg: () => [0, 0, 0],
+    loadavg: () => [options.load ?? 0, 0, 0],
     availableParallelism: () => 8,
     cpus: () => {
       const elapsed = 100 * reads++;
@@ -1218,13 +1220,16 @@ const answersOnce = (level: number) => {
   });
 };
 
-const layerDarwin = (monitor: Partial<NativeTelemetryClient.NativeTelemetryClient["Service"]>) =>
+const layerDarwin = (
+  monitor: Partial<NativeTelemetryClient.NativeTelemetryClient["Service"]>,
+  probes = makeHostProbes(),
+) =>
   HostResources.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NativeTelemetryClient.layerTest(monitor),
         Layer.succeed(HostProcess.Platform, "darwin"),
-        makeHostProbes().layer,
+        probes.layer,
         FileSystem.layerNoop({}),
         layerConfig,
         // Under pressure a new process may never start, so sampling must not spawn one.
@@ -1278,5 +1283,98 @@ describe("HostResources pressure on macOS", () => {
         "none",
       ]);
     }).pipe(Effect.provide(layerDarwin({ memoryPressureLevel: answersOnce(4) }))),
+  );
+
+  it.effect("names the installs and agents that keep an overloaded CPU busy", () => {
+    const thread = ThreadId.make("thread");
+    const row = (pid: number, ppid: number, name: string, cpuPercent: number) => ({
+      pid,
+      ppid,
+      name,
+      command: name,
+      cpuPercent,
+      startTimeMs: 1000,
+      runTimeMs: 0,
+      status: "Run",
+      cpuTimeMs: 0,
+      residentBytes: 1024,
+      virtualBytes: 0,
+      ioReadBytes: 0,
+      ioWriteBytes: 0,
+      ioSemantics: "storage" as const,
+    });
+    return Effect.gen(function* () {
+      const hostResources = yield* HostResources.HostResources;
+      const samples = yield* Stream.take(hostResources.pressure, 2).pipe(
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("5 seconds");
+      const [first, second] = yield* Fiber.join(samples);
+      expect(first).toMatchObject({ cpu: "none", heaviestAgents: [] });
+      expect(first).not.toHaveProperty("appCpuCores");
+      expect(second).toMatchObject({
+        cpu: "severe",
+        appCpuCores: 6,
+        heaviestAgents: [{ threadId: thread, agent: "claude", cpuCores: 1.5 }],
+      });
+    }).pipe(
+      Effect.provide(
+        layerDarwin(
+          {
+            sampleNow: Effect.succeed({
+              generation: 1,
+              snapshot: {
+                version: 3,
+                type: "snapshot",
+                sequence: 1,
+                sampledAtUnixMs: 0,
+                collectionDurationMicros: 0,
+                scannedProcessCount: 0,
+                retainedProcessCount: 0,
+                inaccessibleProcessCount: 0,
+                externalProcesses: [{ pid: 10 }],
+                processes: [
+                  row(10, 1, "Agent-Native", 40),
+                  row(11, 10, "Agent-Native Helper", 90),
+                  row(15, 10, "Agent-Native", 300),
+                  row(12, 10, "trunk", 0),
+                  row(13, 12, "rustc", 400),
+                  row(14, 12, "rustc", 200),
+                  row(process.pid, 10, "node", 100),
+                  row(20, process.pid, "claude", 50),
+                  row(21, 20, "node", 100),
+                ],
+              },
+            }),
+          },
+          makeHostProbes({ busy: 1, load: 26 }),
+        ),
+      ),
+      Effect.provideService(AgentScope.AgentScope, {
+        ...AgentScope.AgentScope.defaultValue(),
+        processes: {
+          roots: new Map([[20, { agent: "claude", threadId: "thread", registeredAt: 2000 }]]),
+          register: () => () => {},
+        },
+      }),
+    );
+  });
+
+  it.effect("still warns about an overloaded CPU when the monitor stops answering", () =>
+    Effect.gen(function* () {
+      const hostResources = yield* HostResources.HostResources;
+      const samples = yield* Stream.take(hostResources.pressure, 2).pipe(
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("8 seconds");
+      const [, second] = yield* Fiber.join(samples);
+      expect(second).toMatchObject({ cpu: "severe", heaviestAgents: [] });
+    }).pipe(
+      Effect.provide(
+        layerDarwin({ sampleNow: Effect.never }, makeHostProbes({ busy: 1, load: 26 })),
+      ),
+    ),
   );
 });

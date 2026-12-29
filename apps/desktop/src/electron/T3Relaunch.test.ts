@@ -15,12 +15,21 @@ import { nativeBuild } from "./T3Native.ts";
 const mac = vi.hoisted(() => ({
   exec: vi.fn<(file: string, args: string[]) => Promise<{ stdout: string }>>(),
   stage: vi.fn<(spec: { stage: string }) => Promise<string>>(),
+  cleanupFails: false,
 }));
 vi.mock("node:child_process", async () => {
   const { promisify } = await import("node:util");
   return { execFile: Object.assign(() => {}, { [promisify.custom]: mac.exec }) };
 });
 vi.mock("./T3Native.ts", () => ({ nativeBuild: "2", stageNativeT3: mac.stage }));
+vi.mock("./NativeBundle.ts", async (original) => {
+  const real = await original<typeof import("./NativeBundle.ts")>();
+  return {
+    ...real,
+    removeBundleTree: (path: string) =>
+      mac.cleanupFails ? Promise.reject(new Error("busy")) : real.removeBundleTree(path),
+  };
+});
 
 it("stages a verified native edition before asking only the running managed app to relaunch", () =>
   exercise());
@@ -205,7 +214,8 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
   expect(actions).toEqual(["quit", "open combined"]);
   running = false;
   await bundle(appPath, "sidebar");
-  await update();
+  mac.cleanupFails = true;
+  await update().finally(() => (mac.cleanupFails = false));
   expect(await installed()).toBe("combined");
   expect(actions).toEqual(["quit", "open combined"]);
   expect(await NodeFSP.readFile(draft, "utf8")).toBe("two unsent drafts");

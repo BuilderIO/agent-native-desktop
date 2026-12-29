@@ -6,7 +6,9 @@ import {
   LABS_ORIGIN,
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
+  currentWorkspaceAppMode,
   openWorkspaceApp,
+  type WorkspaceAppMode,
   resolveWorkspaceApps,
   withDispatchPane,
 } from "@agent-native/shell";
@@ -229,7 +231,7 @@ async function save(
 async function refreshPersonalLibrary() {
   const result = await list();
   if (result.status !== "library") {
-    if (result.status === "offline" && state.library) {
+    if ((result.status === "offline" || result.status === "failed") && state.library) {
       for (const item of state.library.items)
         if (following(item, state.library.owner)) issue(item.app, reason(result));
     }
@@ -261,14 +263,14 @@ async function refreshPersonalLibrary() {
   }
 }
 
-export async function openSyncAccount() {
+export async function openSyncAccount(mode: WorkspaceAppMode = "fullPage") {
   const dispatch = resolveWorkspaceApps(
     withDispatchPane(desktopWorkspaces()),
     DESKTOP_ORIGIN_ALLOWLIST,
   ).entries.find(
     (entry) => entry.catalogId === "dispatch" && new URL(entry.url).origin === LABS_ORIGIN,
   );
-  if (dispatch) await openWorkspaceApp(dispatch, "fullPage", { persist: false });
+  if (dispatch) await openWorkspaceApp(dispatch, mode, { persist: false });
 }
 const declined = { status: "declined", message: messages.cancelled } as const;
 type Action = "status" | "install" | "restore" | "uninstall";
@@ -283,7 +285,7 @@ async function change(app: ArtcraftApp, action: Action, fromUI: boolean): Promis
   const prior = state.library;
   const listing = await list();
   if (listing.status !== "library") {
-    if (fromUI && listing.status === "signed-out") await openSyncAccount();
+    if (fromUI && listing.status === "signed-out") await openSyncAccount(currentWorkspaceAppMode());
     return { status: "unavailable", message: reason(listing) };
   }
   const { library } = listing;

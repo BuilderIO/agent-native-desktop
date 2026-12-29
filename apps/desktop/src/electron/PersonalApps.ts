@@ -12,9 +12,28 @@ import {
 } from "@t3tools/shared/personalApps";
 import { scanModText } from "@t3tools/shared/modPrivacy";
 import { teamRequestHeaders, type TeamTransport } from "./TeamModClient.ts";
-
+import type { CommunityModOrigin } from "./CommunitySafety.ts";
 import type { PersonalEdition as PersonalSource } from "./Checkpoints.ts";
-type Edition = PersonalSource & { mods: readonly string[] };
+
+type WireEdition = {
+  readonly base: string;
+  readonly patch: string;
+  readonly mods: readonly string[];
+};
+interface PersonalOriginsStore {
+  forgetPersonal(owner: string, app: string, revision: string): Promise<void>;
+  rememberPersonal(
+    owner: string,
+    app: string,
+    revision: string,
+    origins: readonly CommunityModOrigin[],
+  ): Promise<void>;
+  personalOrigins(
+    owner: string,
+    app: string,
+    revision: string,
+  ): Promise<readonly CommunityModOrigin[] | undefined>;
+}
 const saved = Schema.Struct({ owner: appDigest, item: personalHead });
 const download = Schema.Struct({
   ...saved.fields,
@@ -25,7 +44,7 @@ const download = Schema.Struct({
   }),
 });
 const removed = Schema.Struct({ owner: appDigest, removed: Schema.Literal(true) });
-const digest = (id: string, edition: Edition) =>
+const digest = (id: string, edition: WireEdition) =>
   NodeCrypto.hash("sha256", JSON.stringify([id, edition.base, edition.patch, edition.mods]));
 
 export async function personalApps(
@@ -33,6 +52,7 @@ export async function personalApps(
   transport: TeamTransport | undefined,
   read: (app: string) => Promise<PersonalSource>,
   restore: (app: string, source: PersonalSource, before: string) => Promise<boolean>,
+  origins?: PersonalOriginsStore,
 ): Promise<PersonalReply> {
   const { operation, owner, app, expected, mods = [] } = request;
   if (!transport) return { status: "offline" };
@@ -47,13 +67,15 @@ export async function personalApps(
   }
   const failure = (code: number): PersonalReply => ({
     status:
-      code === 401 || code === 403
+      code === 401
         ? "signed-out"
         : code === 409 || code === 404
           ? "changed"
           : code === 422 || code === 413
             ? "private"
-            : "offline",
+            : code === 0
+              ? "offline"
+              : "failed",
   });
   if (operation === "list") {
     const result = await send("/list");
@@ -65,11 +87,14 @@ export async function personalApps(
   if (operation === "remove") {
     if (!expected) return { status: "changed" };
     const result = await send("/remove", { owner, app, expected });
-    return result.status === 200 && Schema.is(removed)(result.json) && result.json.owner === owner
-      ? { status: "removed" }
-      : failure(result.status);
+    if (result.status !== 200 || !Schema.is(removed)(result.json) || result.json.owner !== owner)
+      return failure(result.status);
+    await origins?.forgetPersonal(owner, app, expected);
+    return { status: "removed" };
   }
-  const local = { ...(await read(app)), mods };
+  const readLocal = await read(app);
+  // Strip local-only metadata (such as community mod origins) before hashing or uploading.
+  const local: WireEdition = { base: readLocal.base, patch: readLocal.patch, mods };
   const current = digest(app, local);
   if (operation === "inspect")
     return { status: "local", digest: current, customized: !!local.patch || mods.length > 0 };
@@ -103,6 +128,7 @@ export async function personalApps(
       json.item.digest !== current
     )
       return failure(status);
+    await origins?.rememberPersonal(owner, app, json.item.revision, readLocal.origins ?? []);
     return { status: "saved", item: json.item };
   }
   if (!expected) return { status: "changed" };
@@ -126,9 +152,24 @@ export async function personalApps(
     (edition.mods.includes("match-theme") && edition.mods.includes("independent-theme"))
   )
     return { status: "incompatible" };
-  if (edition.patch !== local.patch && !(await restore(app, edition, local.patch)))
-    return { status: "cancelled" };
-  if (digest(app, { ...(await read(app)), mods: edition.mods }) !== item.digest)
+  const knownOrigins =
+    edition.patch !== "" || local.patch !== ""
+      ? await origins?.personalOrigins(owner, app, item.revision)
+      : undefined;
+  if (
+    edition.patch !== local.patch ||
+    (edition.patch && (knownOrigins?.length || readLocal.origins?.length))
+  ) {
+    // Trust only locally recorded origins for this revision; ignore anything the server added.
+    const source: PersonalSource = {
+      base: edition.base,
+      patch: edition.patch,
+      ...(knownOrigins !== undefined ? { origins: knownOrigins } : {}),
+    };
+    if (!(await restore(app, source, local.patch))) return { status: "cancelled" };
+  }
+  const after = await read(app);
+  if (digest(app, { base: after.base, patch: after.patch, mods: edition.mods }) !== item.digest)
     return { status: "changed" };
   return { status: "restored", item, mods: edition.mods };
 }

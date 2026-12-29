@@ -72,6 +72,11 @@ export const HostPressure = Schema.Struct({
       }),
     ),
   ),
+  /**
+   * CPU cores used by installs, builds and apps that Desktop runs, coarsely rounded. Absent while the
+   * CPU is calm or when nothing was measured.
+   */
+  appCpuCores: Schema.optionalKey(Schema.Number),
   /** Older servers omit it. */
   severeSince: Schema.optionalKey(HostPressureSevereSince),
 });
@@ -99,11 +104,15 @@ export function severeHostPressureKinds(pressure: HostPressure): ReadonlyArray<H
   return HOST_PRESSURE_KINDS.filter((kind) => pressure[kind] === "severe");
 }
 
-/** macOS only measures agent memory. Linux ranks by the higher pressure, memory on a tie. */
+/**
+ * Ranks by the higher pressure, memory on a tie. On macOS memory ranks first while its warning
+ * shows, and never when T3 is not the cause.
+ */
 export function hostPressureRanking(
   pressure: Pick<HostPressure, "cpu" | "memory" | "macOSMemory">,
 ): "memory" | "cpu" {
   if (pressure.macOSMemory) return "memory";
+  if (pressure.macOSMemory === null && pressure.cpu !== "none") return "cpu";
   return HOST_PRESSURE_RANK[pressure.cpu] > HOST_PRESSURE_RANK[pressure.memory] ? "cpu" : "memory";
 }
 

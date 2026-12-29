@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { createCommunitySafety, type CommunityModOrigin } from "./CommunitySafety.ts";
 
 const { join, dirname } = NodePath;
 const slug = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -23,6 +24,43 @@ async function regular(file: string, limit = 16_384) {
   )
     throw new Error("Invalid an-mod file.");
   return NodeFSP.readFile(file, "utf8");
+}
+
+/** A removed full-source folder may leave an an-mod receipt that prevents a fresh install.
+ * Only forget a receipt for the exact missing checkout in this mod's own folder. */
+export async function forgetMissingCliApp(home: string, parent: string, repo: string) {
+  const id =
+    NodePath.basename(repo)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "app-" + hash(repo).slice(0, 12);
+  const root = join(parent, id);
+  const file = join(home, ".agent-native/mods/apps", hash(parent + "\n" + id) + ".json");
+  const receipt = await regular(file).catch(() => undefined);
+  if (receipt === undefined) return;
+  try {
+    await NodeFSP.lstat(root);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  if ((await regular(file).catch(() => undefined)) !== receipt) return;
+  let saved: { root?: unknown; id?: unknown } | null;
+  try {
+    saved = JSON.parse(receipt);
+  } catch {
+    saved = null;
+  }
+  if (saved?.root === root && saved.id === id) {
+    await NodeFSP.rm(file, { force: true });
+  } else if (!saved?.root && !saved?.id) {
+    // The CLI reads every matching .json before installing. Preserve damaged bytes out of its way.
+    await NodeFSP.rename(file, file + "." + NodeCrypto.randomUUID() + ".invalid").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+  }
 }
 
 async function readApp(home: string, key: string) {
@@ -84,17 +122,20 @@ async function publishedStack(root: string) {
   if (!head.startsWith("ref: refs/heads/") && !commit.test(head)) return;
   const branch = head.replace(/^ref: refs\/heads\//, "");
   const ref = "refs/heads/agent-native/mods/" + hash(branch).slice(0, 16);
-  const target = await regular(join(git, ref)).then(
-    (value) => value.trim(),
-    async () =>
-      (await regular(join(git, "packed-refs"), 2_097_152))
-        .split("\n")
-        .find((line) => line.endsWith(" " + ref))
-        ?.split(" ")[0],
-  );
-  if (!target || !commit.test(target)) return;
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  };
+  const target =
+    (await regular(join(git, ref)).catch(missing)).trim() ||
+    (await regular(join(git, "packed-refs"), 2_097_152).catch(missing))
+      .split("\n")
+      .find((line) => line.endsWith(" " + ref))
+      ?.split(" ")[0];
+  if (!target) return;
+  if (!commit.test(target)) throw new Error("Invalid mod ref.");
   const jobs = join(git, "agent-native/operations");
-  if ((await NodeFSP.realpath(jobs)) !== jobs) return;
+  if ((await NodeFSP.realpath(jobs)) !== jobs) throw new Error("Invalid mod directory.");
   for (const file of await NodeFSP.readdir(jobs)) {
     if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
     const job = await regular(join(jobs, file), 2_097_152)
@@ -109,7 +150,18 @@ async function publishedStack(root: string) {
     )
       continue;
     const mods: { id: string; name: string }[] = [];
+    const origins: Pick<CommunityModOrigin, "sha" | "revision">[] = [];
     for (const mod of job.stack.mods) {
+      // an-mod records the publisher in source. commit belongs to the local applied tree.
+      const revision =
+        typeof mod?.source === "string"
+          ? /@([a-f0-9]{40})$/i.exec(mod.source)?.[1]?.toLowerCase()
+          : undefined;
+      const sha =
+        typeof mod?.digest === "string" && /^[a-f0-9]{64}$/i.test(mod.digest)
+          ? mod.digest.toLowerCase()
+          : "";
+      if (revision || sha) origins.push({ sha, ...(revision && { revision }) });
       if (typeof mod?.id !== "string" || !slug.test(mod.id) || !commit.test(mod.commit)) continue;
       const name =
         typeof mod.intent === "string" &&
@@ -119,16 +171,13 @@ async function publishedStack(root: string) {
           : "";
       mods.push({ id: mod.id, name: name || mod.id });
     }
-    return { ref, target, mods };
+    return { ref, target, mods, origins };
   }
+  throw new Error("Missing published mod receipt.");
 }
 
-async function run(
-  home: string,
-  app: Awaited<ReturnType<typeof readApp>>,
-  remove?: readonly string[],
-) {
-  const { id, root } = app;
+/** The only variables an an-mod child gets. It never inherits the app's tokens. */
+export function cliEnvironment(home: string) {
   const path = [
     ...new Set([
       ...(process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute),
@@ -138,12 +187,21 @@ async function run(
       "/bin",
     ]),
   ];
+  return { HOME: home, PATH: path.join(NodePath.delimiter), GIT_TERMINAL_PROMPT: "0" };
+}
+
+async function run(
+  home: string,
+  app: Awaited<ReturnType<typeof readApp>>,
+  remove?: readonly string[],
+) {
+  const { id, root } = app;
   const args = remove ? ["remove", ...remove, "--repo", id] : ["open", id];
   args.push("--dir", dirname(root), "--json");
   await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
   const options = {
     cwd: temp.path,
-    env: { HOME: home, PATH: path.join(NodePath.delimiter), GIT_TERMINAL_PROMPT: "0" },
+    env: cliEnvironment(home),
     timeout: 120_000,
     maxBuffer: 64 * 1024,
   };
@@ -190,7 +248,10 @@ async function run(
   }
 }
 
-export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()) {
+export function createCliApps(
+  profile = process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir(),
+  safety = createCommunitySafety(profile),
+) {
   return {
     async list() {
       const home = await NodeFSP.realpath(profile);
@@ -248,7 +309,16 @@ export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT ||
         return;
       }
       if (!(await confirm(app.name, app.root))) return false;
-      if ((await readApp(home, key).catch(() => undefined))?.raw !== app.raw)
+      const readStack = () =>
+        publishedStack(app.root).catch(() => {
+          throw new Error("Could not verify the installed mods. Check this app with an-mod.");
+        });
+      const stack = await readStack();
+      if (stack?.origins.length) await safety.assertInstalledAllowed(stack.origins);
+      if (
+        (await readApp(home, key).catch(() => undefined))?.raw !== app.raw ||
+        (await readStack())?.target !== stack?.target
+      )
         throw new Error("The an-mod installation changed. Try again.");
       await run(home, app);
       return true;

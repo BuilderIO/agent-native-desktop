@@ -150,6 +150,7 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
         ? "usage_limit"
         : "provider_error",
     resetAt: quotaExceeded && hasQuotaReset(cause.data) ? cause.data.resetsAt : null,
+    signInRefused: cause.code === -32000,
   });
 }
 

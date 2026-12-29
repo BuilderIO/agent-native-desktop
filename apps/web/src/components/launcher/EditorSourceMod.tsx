@@ -1,7 +1,7 @@
 import { connectForCustomization } from "./installSession";
 import { ModArtwork } from "./ModArtwork";
 import { BackgroundChat } from "./BackgroundChat";
-import { runBackgroundAction } from "./backgroundAction";
+import { openWaitingInstall, runBackgroundAction } from "./backgroundAction";
 import { applyEditorUpdate } from "./installedAction";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { LendAdvancedActions } from "./customModAdvanced";
@@ -9,6 +9,7 @@ import { trackDesktopEvent } from "../../lib/analytics";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { recoveryReceipt } from "./sourceRecovery";
 import { useSourceRecovery } from "./useSourceRecovery";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CheckIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -27,7 +28,7 @@ import {
   mailCraftQuitMessage,
   unsupportedSourceChange,
 } from "./launcherError";
-import { editors, noteModChanges, setEditor, showModsDrawer } from "./library";
+import { editors, noteModChanges, setEditor, showCustomMods } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
 import { useModRequest } from "./useModRequest";
@@ -98,6 +99,43 @@ function updateSession(appId: string, patch: Partial<SessionState>) {
   return next;
 }
 
+// A community trial built from Custom mods can outlive the drawer and its chat.
+// Only retire the very same build. The host also compares the complete diff.
+function watchTrial(appId: string, trialId: string, patch: string, message: string) {
+  let checking = false;
+  const stop = () => {
+    window.clearInterval(timer);
+    window.removeEventListener("focus", check);
+  };
+  const check = () => {
+    if (checking) return;
+    if (readSession(appId).previewPatch !== patch) return stop();
+    checking = true;
+    void source({ action: "modTrialBlocked", id: appId, trialId })
+      .then(async (result) => {
+        if (result.trialEnded) return stop();
+        if (!result.blocked || readSession(appId).previewPatch !== patch) return;
+        const status = await source({
+          action: "editorDiscard",
+          id: appId,
+          reviewedPatch: patch,
+          trialId,
+        });
+        stop();
+        if (readSession(appId).previewPatch !== patch) return;
+        updateSession(appId, { status, previewPatch: "", error: message });
+        window.dispatchEvent(new Event("launcher-mods-changed"));
+        window.dispatchEvent(new CustomEvent("launcher-trial-ended", { detail: appId }));
+      })
+      .catch(() => {})
+      .finally(() => {
+        checking = false;
+      });
+  };
+  const timer = window.setInterval(check, 30000);
+  window.addEventListener("focus", check);
+}
+
 function subscribeSession(appId: string, listener: () => void) {
   let subs = listeners.get(appId);
   if (!subs) {
@@ -127,6 +165,7 @@ function SourceSession({
   onEditionChange,
 }: Props) {
   const gt = useGT();
+  const router = useRouter();
   const chat = useSourceChat(true);
   const recovery = useSourceRecovery(appId, "build");
   const state = useSyncExternalStore(
@@ -159,27 +198,33 @@ function SourceSession({
     if (!visible) return;
     let active = true;
     let timer: number | undefined;
+    const requests = { latest: 0 };
     async function refresh() {
+      window.clearTimeout(timer);
+      const request = ++requests.latest;
       // A local operation owns its completion, even across an unmount. A late
       // status reply must not put a finished or rejected build back in progress.
       const session = readSession(appId);
       if (session.busy) return;
       try {
         const status = await source({ action: "editorStatus", id: appId });
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== requests.latest || readSession(appId) !== session) return;
         updateSession(appId, { status });
         setCheckedForUpdate(!needsReopen);
         // A build started in another renderer has no local completion callback.
         if (status.building) timer = window.setTimeout(refresh, 2000);
       } catch {
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== requests.latest || readSession(appId) !== session) return;
         updateSession(appId, {
           error: gt`Could not read source status. Try again.`,
         });
       }
     }
+    const changed = () => void refresh();
+    window.addEventListener("launcher-mods-changed", changed);
     void refresh();
     return () => {
+      window.removeEventListener("launcher-mods-changed", changed);
       active = false;
       window.clearTimeout(timer);
     };
@@ -328,6 +373,8 @@ function SourceSession({
     if (setupInterrupted(result) || signal?.aborted) return false;
     if (!result.previewing || !result.editionId) throw new Error("Unverified build");
     updateSession(appId, { status: result, previewPatch: patch, reviewPatch: null });
+    if (result.trialId)
+      watchTrial(appId, result.trialId, patch, gt`This mod was blocked and can’t be installed.`);
     editionCallbacks.get(appId)?.();
     return true;
   }
@@ -415,6 +462,8 @@ function SourceSession({
             execute: (signal) => applyEditorUpdate(appId, signal),
           });
           if (result.status === "declined") return;
+          if (result.status === "busy" && router && (await openWaitingInstall(router, appId)))
+            return;
           if (result.status !== "ok") {
             if (result.status === "unavailable")
               updateSession(appId, { error: gt`Connect AI to continue.` });
@@ -441,7 +490,15 @@ function SourceSession({
           return;
         }
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
-        if (action === "editorDiscard") {
+        const inactivePreviewId = snapshot.status?.inactivePreviewId;
+        if (action === "editorDiscard" && inactivePreviewId) {
+          if (
+            !(await requestConfirmDialog(gt`Discard changes and restore the saved app?`, {
+              variant: "destructive",
+            }))
+          )
+            return;
+        } else if (action === "editorDiscard") {
           if (
             !(await requestConfirmDialog(gt`Discard all unsaved source changes to ${{ name }}?`, {
               variant: "destructive",
@@ -476,7 +533,13 @@ function SourceSession({
           }
         }
         const reply = await source(
-          action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
+          action === "editorDiscard"
+            ? {
+                action,
+                id: appId,
+                ...(inactivePreviewId ? { inactivePreviewId } : { reviewedPatch }),
+              }
+            : { action, id: appId },
         );
         if (setupInterrupted(reply)) return;
         trackDesktopEvent("desktop.mod.custom_action", {
@@ -495,7 +558,12 @@ function SourceSession({
           importReview: null,
           teamSource: null,
           previewPatch: "",
-          note: action === "editorSave" ? gt`Saved version` : "",
+          note:
+            action === "editorSave"
+              ? gt`Saved version`
+              : reply.dirty
+                ? gt`Your edits changed. Review them again before discarding.`
+                : "",
         });
         if (packaged && action === "editorRollback")
           noteModChanges([{ appId, id: "source-edition", update: true }]);
@@ -528,7 +596,7 @@ function SourceSession({
       review={
         status?.prepared || status?.previewing
           ? () => {
-              showModsDrawer();
+              showCustomMods();
               inspect();
             }
           : undefined
@@ -576,7 +644,9 @@ function SourceSession({
             <div className="flex items-center gap-3 pb-1">
               <ModArtwork small id={appId + ":custom-source"} />
               <div className="min-w-0 flex-1">
-                <h3 className="font-semibold tracking-tight">{gt`Custom source mod`}</h3>
+                <h3 className="font-semibold tracking-tight">
+                  {status?.communityDraftTitle || gt`Custom source mod`}
+                </h3>
                 {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
                   status.activeVersion && version && status.activeVersion !== version ? (
                     <p role="status" className="text-xs text-muted-foreground">
@@ -693,16 +763,25 @@ function SourceSession({
                   </Button>
                 </div>
               </>
-            ) : status?.previewing ? (
+            ) : status?.previewing || status?.inactivePreviewId ? (
               <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <p className="font-medium">{gt`Preview`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
-                    <CheckIcon />
-                    {gt`Keep`}
-                  </Button>
+                  {status.inactivePreviewId && status.prepared && (
+                    <Button
+                      size="compact"
+                      className="flex-1"
+                      onClick={inspect}
+                    >{gt`Review changes`}</Button>
+                  )}
+                  {status.previewing && (
+                    <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
+                      <CheckIcon />
+                      {gt`Keep`}
+                    </Button>
+                  )}
                   <Button
                     size="compact"
                     className="flex-1"

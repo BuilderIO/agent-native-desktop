@@ -2120,6 +2120,18 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
 
       expect(
+        (yield* proxying.call("tool_search", { query: "browsers" })).result?.structuredContent,
+      ).toEqual({
+        tools: [
+          {
+            name: "preview_open",
+            description: "Opens a browser preview.",
+            inputSchema: expect.objectContaining({ type: "object" }),
+          },
+        ],
+      });
+
+      expect(
         (yield* proxying.call("tool_search", { query: "remind me tomorrow" })).result
           ?.structuredContent,
       ).toEqual({

@@ -49,6 +49,7 @@ import {
   LABS_WORKSPACE_ID,
 } from "@agent-native/shell/appProfile";
 import { WebContentsView } from "electron";
+import { observeLabsSession } from "../../electron/LabsSession.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -403,35 +404,6 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
   }),
 });
 
-/** An unreadable or malformed answer is "unavailable", never "signed-out". */
-export function classifyAgentNativeSession(status: number, body: string): DesktopPreviewAccount {
-  if (status === 401 || status === 403) return { status: "signed-out" };
-  if (status !== 200 || body.length > 65536) return { status: "unavailable" };
-  let value: unknown;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    return { status: "unavailable" };
-  }
-  if (value === null) return { status: "signed-out" };
-  if (typeof value !== "object" || Array.isArray(value)) return { status: "unavailable" };
-  const email = "email" in value ? value.email : undefined;
-  if (typeof email === "string" && email.trim() !== "") {
-    const name =
-      "name" in value && typeof value.name === "string" ? value.name.trim().slice(0, 100) : "";
-    const image =
-      "image" in value &&
-      typeof value.image === "string" &&
-      value.image.length < 2048 &&
-      /^https:\/\/lh[0-9]+\.googleusercontent\.com\//.test(value.image)
-        ? value.image
-        : "";
-    return { status: "signed-in", email, ...(name ? { name } : {}), ...(image ? { image } : {}) };
-  }
-  if (email === undefined && "error" in value) return { status: "signed-out" };
-  return { status: "unavailable" };
-}
-
 function accountMethod<
   const C extends
     | typeof IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL
@@ -480,22 +452,9 @@ function accountMethod<
               webContents.setWindowOpenHandler(() => ({ action: "deny" }));
               webContents.on("will-redirect", (event) => event.preventDefault());
               webContents.on("will-navigate", (event) => event.preventDefault());
-              let status = 0;
-              webContents.on("did-navigate", (_event, target, code) => {
-                status = target === endpoint ? code : 0;
-              });
+              const readSession = observeLabsSession(webContents, endpoint);
               await webContents.loadURL(endpoint);
-              if (webContents.getURL() !== endpoint) return { status: "unavailable" };
-              if (status !== 200) return classifyAgentNativeSession(status, "");
-              const body: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
-                {
-                  code: 'document.contentType === "application/json" ? document.body.innerText.slice(0, 65537) : ""',
-                },
-              ]);
-              const account = classifyAgentNativeSession(
-                status,
-                typeof body === "string" ? body : "",
-              );
+              const account = await readSession();
               if (
                 channel !== IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL ||
                 account.status !== "signed-in"

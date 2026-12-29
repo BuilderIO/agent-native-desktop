@@ -1,6 +1,8 @@
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { type OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import { CircleStopIcon } from "lucide-react";
+import { Button } from "./ui/button";
 import { newSideChatOptions } from "../newSideChatOptions";
 import { isInstallThread } from "./launcher/installSession";
 import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
@@ -187,6 +189,7 @@ import {
 import {
   getUserQueuedThreadRuns,
   hasPendingMergeBack,
+  heldBuildRunId,
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
@@ -210,7 +213,10 @@ import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/mod
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestBuildRun,
+  orchestrationV2WorktreePending,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -601,6 +607,17 @@ import {
 
 const EMPTY_FEEDBACK_SUBMISSIONS: ReadonlyArray<CodexFeedbackSubmission> = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
+function selectBuildState(structure: ThreadStructure | null) {
+  if (structure === null) return null;
+  const run = latestBuildRun(structure);
+  const held = structure.runs.some(
+    (candidate) => candidate.status === "queued" && candidate.queueHeld,
+  )
+    ? heldBuildRunId(structure, run?.status)
+    : undefined;
+  return { run, held };
+}
+
 const hasVisibleRows = (rows: ThreadStructure["visibleTurnItems"]) => rows.length > 0;
 const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
@@ -728,9 +745,10 @@ export default function ChatView(props: ChatViewProps) {
   const launcherChat = use(LauncherSideChatContext) && !embedded;
   // A library editor whose app pane is hidden leaves this chat as the only pane.
   const library = useLibrary();
-  const buildDraft = launcherChat
-    ? library.tabs.find((tab) => tab.app.id === library.active)?.buildDraft
+  const editorTab = launcherChat
+    ? library.tabs.find((tab) => tab.app.id === library.active)
     : undefined;
+  const buildDraft = editorTab?.buildDraft;
   const editorPaneHidden = launcherChat && library.appPaneHidden;
   const compactComposer = workspaceCompact || (launcherChat && !editorPaneHidden);
   const view = useOwnerWindow();
@@ -4007,16 +4025,25 @@ export default function ChatView(props: ChatViewProps) {
     }),
   );
   // Sending to a provider that is not installed or signed in only starts a run that fails.
-  const providerNeedsSetup =
-    canManageProviders &&
-    phase !== "running" &&
-    multipleModelSelections === null &&
-    (activeProviderStatus === null
-      ? serverConfig !== null &&
-        lockedProvider === null &&
-        connected.length === 0 &&
-        (!checking || checkTimedOut === true)
-      : welcomeSetupFor(activeProviderStatus) !== null);
+  const buildNeedsConnection =
+    serverConfig !== null &&
+    (!checking || checkTimedOut === true) &&
+    editorTab?.buildThread === routeThreadKey &&
+    (!selectedProviderEntry ||
+      !selectedProviderEntry.enabled ||
+      !selectedProviderEntry.installed ||
+      activeProviderStatus?.auth.status === "unauthenticated");
+  const providerRequiresSetup =
+    buildNeedsConnection ||
+    (phase !== "running" &&
+      multipleModelSelections === null &&
+      (activeProviderStatus === null
+        ? serverConfig !== null &&
+          lockedProvider === null &&
+          connected.length === 0 &&
+          (!checking || checkTimedOut === true)
+        : welcomeSetupFor(activeProviderStatus) !== null));
+  const providerNeedsSetup = canManageProviders && providerRequiresSetup;
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
     appId: connectAiAppId,
@@ -4025,13 +4052,42 @@ export default function ChatView(props: ChatViewProps) {
     isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
     onConnected: applyConnectedAi,
   });
+  const transportRetry =
+    resumableRunId !== null &&
+    serverRuntime?.lastErrorClass === "transport_error" &&
+    serverRuntime.status === "failed";
+  const resumeAvailable =
+    canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
+  const buildState = useThreadStructureValue(
+    editorTab?.buildThread === routeThreadKey && !isWorking ? routeThreadDetailRef : null,
+    selectBuildState,
+  );
+  const buildRun = buildState?.run;
+  const heldBuildRun = buildState?.held;
+  const stoppedBuild =
+    editorTab &&
+    buildState &&
+    (heldBuildRun ||
+      buildRun?.status === "interrupted" ||
+      buildRun?.status === "cancelled" ||
+      buildRun?.status === "failed")
+      ? editorTab.app
+      : null;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     activeThread,
-    resumableRunId,
-    canResume: canResume && missingWorkspace === null,
+    resumableRunId: stoppedBuild && buildRun?.id !== resumableRunId ? null : resumableRunId,
+    transportRetry,
+    canResume: resumeAvailable,
+    build: stoppedBuild
+      ? {
+          expectedRun: buildRun?.id ?? null,
+          held: heldBuildRun,
+          connect: providerNeedsSetup ? connectAiBeforeSend : undefined,
+        }
+      : undefined,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4925,6 +4981,22 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorCode={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
+              onRetry={
+                threadErrorIsServerRuntimeError &&
+                serverRuntime?.lastErrorClass === "transport_error" &&
+                resumableRunId !== null &&
+                canResume &&
+                !providerRequiresSetup &&
+                canOperateThread &&
+                !isSendBusy &&
+                !isResuming &&
+                !isRevertingCheckpoint &&
+                !threadDetailLoading &&
+                !activeEnvironmentUnavailable &&
+                missingWorkspace === null
+                  ? onComposerResumeStable
+                  : undefined
+              }
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
@@ -5199,7 +5271,57 @@ export default function ChatView(props: ChatViewProps) {
                             />
                           </Suspense>
                         )}
+                      {stoppedBuild && (
+                        <ComposerBannerStack
+                          detached
+                          items={[
+                            {
+                              id: "stopped-build",
+                              variant: buildRun?.status === "failed" ? "error" : "warning",
+                              icon: <CircleStopIcon />,
+                              title:
+                                buildRun?.status === "failed"
+                                  ? gt`Build failed`
+                                  : gt({ context: "agent status" })`Stopped`,
+                              description: stoppedBuild.name,
+                              actions: (
+                                <>
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={!canOperateThread || isSendBusy || isResuming}
+                                    onClick={() =>
+                                      dispatchMenuAction(`launcher.deleteBuild.${stoppedBuild.id}`)
+                                    }
+                                  >
+                                    {gt`Delete`}
+                                  </Button>
+                                  <Button
+                                    size="xs"
+                                    disabled={
+                                      !canOperateThread ||
+                                      isResuming ||
+                                      isRevertingCheckpoint ||
+                                      isSendBusy ||
+                                      threadDetailLoading ||
+                                      activeEnvironmentUnavailable ||
+                                      !!missingWorkspace ||
+                                      !!activePendingApproval ||
+                                      !!activePendingUserInput ||
+                                      (providerRequiresSetup && !canManageProviders)
+                                    }
+                                    onClick={() => void onResume()}
+                                  >
+                                    {providerNeedsSetup ? gt`Connect AI` : gt`Resume`}
+                                  </Button>
+                                </>
+                              ),
+                            },
+                          ]}
+                        />
+                      )}
                       {launcherChat &&
+                      !editorTab?.buildThread &&
                       !buildDraft &&
                       composerMounted &&
                       !isWorking &&
@@ -5315,7 +5437,7 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={canResume && missingWorkspace === null}
+                                canResume={resumeAvailable && !stoppedBuild}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread

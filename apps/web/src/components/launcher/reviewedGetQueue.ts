@@ -5,9 +5,11 @@ import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { isProviderConnected } from "~/providerInstances";
+import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
-import { requestConnectAi } from "~/lib/connectAi";
+import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
   activeEditor,
@@ -34,6 +36,7 @@ import {
   applyReviewedGet,
   diagnoseReviewedGet,
   connected,
+  modAccount,
   waitForModAccount,
   installTarget,
 } from "./reviewedGet";
@@ -604,37 +607,59 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
   entry.connectAI = () => {
     if (entries.get(id) !== entry || signal.aborted) return;
     const current = ++generation;
+    const stale = () => current !== generation || entries.get(id) !== entry || signal.aborted;
+    const use = (provider: ProviderInstanceId | undefined) => {
+      if (!provider || stale()) return;
+      const resume = () => {
+        const next = { ...host, config: host.currentConfig() };
+        if (connected(next, null, provider))
+          void enqueueGet({
+            ...input,
+            host: next,
+            provider,
+            diagnosisAttempt,
+          });
+      };
+      if (connected({ ...host, config: host.currentConfig() }, null, provider)) resume();
+      else
+        void waitForModAccount(host, provider, signal).then((ready) => {
+          if (stale()) return;
+          if (ready) resume();
+          else if (host.localId) reportUnusableAccount(host.localId, provider, input.router);
+        });
+    };
     requestConnectAi({
       ...(host.localId && { environmentId: host.localId }),
       context: m(msg`Connect AI to finish installing ${{ name: item.name }}`),
+      onMoreProviders(router) {
+        const { localId } = host;
+        closeConnectAi();
+        if (!localId) return void router.navigate({ to: "/settings/providers" });
+        const preferred = () => modAccount({ ...host, config: host.currentConfig() });
+        const original = preferred();
+        visitProviderSettings({
+          router,
+          environmentId: localId,
+          signal,
+          changed() {
+            const now = preferred();
+            return now === original ? undefined : now;
+          },
+          answer: (provider) => use(provider),
+        });
+      },
       onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
         const config = host.currentConfig();
         if (!config) return;
         const driver = plan === "chatgpt" ? "codex" : plan === "claude" ? "claudeAgent" : undefined;
         const candidates = config.providers.filter(
-          (p) => p.driver === driver && p.enabled && p.auth.status === "authenticated",
+          (p) => p.driver === driver && p.enabled && isProviderConnected(p),
         );
-        const provider =
+        use(
           selection?.instanceId ??
-          instanceIdWithoutModel ??
-          (candidates.length === 1 ? candidates[0]?.instanceId : undefined);
-        if (!provider || entries.get(id) !== entry || signal.aborted) return;
-        const resume = () => {
-          if (current !== generation || entries.get(id) !== entry || signal.aborted) return;
-          const next = { ...host, config: host.currentConfig() };
-          if (connected(next, null, provider))
-            void enqueueGet({
-              ...input,
-              host: next,
-              provider,
-              diagnosisAttempt,
-            });
-        };
-        if (connected({ ...host, config }, null, provider)) resume();
-        else
-          void waitForModAccount(host, provider, signal).then((ready) => {
-            if (ready) resume();
-          });
+            instanceIdWithoutModel ??
+            (candidates.length === 1 ? candidates[0]?.instanceId : undefined),
+        );
       },
     });
   };

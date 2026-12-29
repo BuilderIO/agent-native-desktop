@@ -62,6 +62,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@fortawesome/fontawesome-free": "6.5.2",
     "@tailwindcss/vite": "4.3.4",
     "@types/node": "catalog:",
     "@types/plist": "catalog:",
@@ -69,10 +70,13 @@
     "@types/react-dom": "catalog:",
     "@types/yauzl": "^3.4.0",
     "acorn": "8.16.0",
+    "bootstrap-icons": "1.11.1",
     "cross-env": "^10.1.0",
     "electron-builder": "26.16.1",
     "gt": "12.0.0",
     "jsdom": "^30.0.1",
+    "lz-string": "1.5.0",
+    "monaco-editor": "0.52.2",
     "tailwindcss": "^4.0.0",
     "vite-plus": "catalog:"
   },

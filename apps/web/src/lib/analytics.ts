@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  DownloadReason,
   InstallAttempts,
   InstallRecovery,
   ClientTelemetryProperties,
@@ -160,6 +161,7 @@ const workspaceAppIds = new Set(
 );
 
 const isInstallRecovery = Schema.is(InstallRecovery);
+const isDownloadReason = Schema.is(DownloadReason);
 const isInstallAttempts = Schema.is(InstallAttempts);
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
@@ -167,6 +169,9 @@ const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers
 const isModFailure = Schema.is(ReviewedFailure.fields.kind);
 const isModFailureStage = Schema.is(ReviewedFailureStage);
 const isModFailureCause = Schema.is(ReviewedFailureCause);
+
+const COMMUNITY_LISTING_ID =
+  /^community:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isReviewedApp(id: string) {
   return id === "t3" || isSourceEditableEditor(id);
@@ -205,6 +210,11 @@ function sanitizeProperties(
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
+    if (key === "downloadReason") {
+      if (event === "desktop.app.install_failed" && isDownloadReason(value))
+        cleaned.downloadReason = value;
+      continue;
+    }
     if (key === "installAttempts" || key === "installRecovery") {
       if (
         properties.source === "store" &&
@@ -239,7 +249,21 @@ function sanitizeProperties(
         !isPublishIntentEntry(trimmed)
       )
         continue;
-      if (key === "appId" && !isReportableApp(event, trimmed, reviewed)) continue;
+      if (key === "appId") {
+        if (trimmed.startsWith("community:")) {
+          if (event === "desktop.app.installed" && COMMUNITY_LISTING_ID.test(trimmed)) {
+            cleaned.appId = trimmed.toLowerCase();
+          }
+          continue;
+        }
+        if (!isReportableApp(event, trimmed, reviewed)) continue;
+      }
+      if (key === "modId" && trimmed.startsWith("community:")) {
+        if (event === "desktop.mod.install_finished" && COMMUNITY_LISTING_ID.test(trimmed)) {
+          cleaned.modId = trimmed.toLowerCase();
+        }
+        continue;
+      }
       if (
         key === "errorCategory" &&
         event === "desktop.mod.install_finished" &&

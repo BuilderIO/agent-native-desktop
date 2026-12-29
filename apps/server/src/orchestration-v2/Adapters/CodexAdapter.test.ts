@@ -1,3 +1,6 @@
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
+import { isTerminalLoadFailure } from "../ProviderTurnStartService.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as Path from "effect/Path";
@@ -30,10 +33,10 @@ import type {
   OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { CodexSettings, ServerSettingsError } from "@t3tools/contracts/settings";
+import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -158,6 +161,27 @@ describe("CodexAdapter PostHog sign-in", () => {
         lateBackgroundCompaction: false,
       }).config["mcp_servers.posthog"],
     );
+  });
+});
+
+describe("CodexAdapter eager compaction", () => {
+  it("sets the compact limit only for a thread in eager mode", () => {
+    const config = (eagerCompaction: boolean) =>
+      CodexAdapter.codexThreadRuntimeParams({
+        threadId: null,
+        mcpSession: undefined,
+        mcpToolRefresh: false,
+        backgroundCompaction: false,
+        lateBackgroundCompaction: false,
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: null,
+          ...(eagerCompaction ? { eagerCompaction } : {}),
+        },
+      }).config;
+    assert.equal(config(true).model_auto_compact_token_limit, 75_000);
+    assert.notProperty(config(false), "model_auto_compact_token_limit");
   });
 });
 
@@ -1093,6 +1117,265 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         "the session manager must receive process death so it can retire the shared process",
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("refuses an old Codex before sending any pin configuration", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: { userAgent: "T3 Code/0.179.0" },
+      });
+      yield* Effect.flip(
+        harness.ensureThread({ threadId: ThreadId.make("assistant-discussion-canvas-read-old") }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "thread/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("rejects a FigCraft pin when Codex ignores the isolation flag", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "isolation-unavailable",
+        ensureThread: false,
+      });
+      yield* Effect.flip(
+        harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-unavailable"),
+        }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "turn/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("revokes a FigCraft login on thread close without a terminal event", () =>
+    Effect.gen(function* () {
+      const pin = ThreadId.make("assistant-discussion-canvas-read-close");
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "thread/start"
+              ? Effect.succeed({
+                  isolatedDynamicTools: true,
+                  thread: { id: "pin-close", createdAt: 1, updatedAt: 1 },
+                })
+              : fallback(),
+        },
+      });
+      yield* harness.ensureThread({ threadId: pin });
+      let revoked = false;
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: pin,
+        providerSessionId: "pin-credential",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer pin",
+        browserToolsAvailable: false,
+        revokeCanvas: Effect.sync(() => {
+          revoked = true;
+        }),
+      });
+      yield* controller.emitNotification("thread/closed", { threadId: "pin-close" });
+      assert.isTrue(revoked);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["2025-06-18", "2025-11-25"])(
+    "isolates a FigCraft pin with MCP %s",
+    (protocolVersion) =>
+      Effect.gen(function* () {
+        let revoked = false;
+        const pin = ThreadId.make("assistant-discussion-canvas-read-pin");
+        const replies: unknown[] = [];
+        const calls: unknown[] = [];
+        const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          const request = new Request(input, init);
+          if (request.method === "DELETE") return new Response(null, { status: 204 });
+          const { id, method, params } = (await request.json()) as {
+            id?: string;
+            method: string;
+            params: unknown;
+          };
+          if (method === "tools/call")
+            calls.push({
+              params,
+              auth: request.headers.get("authorization"),
+              version: request.headers.get("mcp-protocol-version"),
+            });
+          return id === undefined
+            ? new Response(null, { status: 202 })
+            : Response.json({
+                jsonrpc: "2.0",
+                id,
+                result:
+                  method === "initialize"
+                    ? {
+                        protocolVersion,
+                        capabilities: {},
+                        serverInfo: { name: "test", version: "1" },
+                      }
+                    : { content: [{ type: "text", text: "three swatches" }] },
+              });
+        });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            fetch.mockRestore();
+          }),
+        );
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("test"),
+          threadId: pin,
+          providerSessionId: "distinct-credential",
+          revokeCanvas: Effect.sync(() => {
+            revoked = true;
+          }),
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer pin",
+          browserToolsAvailable: false,
+        });
+        const { harness, controller } = yield* openCodexHarness({
+          scenario: "canvas-read",
+          ensureThread: false,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                const base = { threadId, turnId, itemId: "denied", startedAtMs: 1 };
+                const legacy = { conversationId: threadId, callId: "denied" };
+                assert.deepEqual(
+                  yield* controller.sendServerRequest(
+                    "item/commandExecution/requestApproval",
+                    base,
+                  ),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/fileChange/requestApproval", base),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/permissions/requestApproval", {
+                    ...base,
+                    cwd: "/workspace",
+                    permissions: { network: { enabled: true } },
+                  }),
+                  { permissions: {}, scope: "turn" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                    threadId,
+                    turnId,
+                    serverName: "logs",
+                    mode: "form",
+                    message: "Confirm",
+                    requestedSchema: { type: "object", properties: {} },
+                  }),
+                  { action: "cancel" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("execCommandApproval", {
+                    ...legacy,
+                    cwd: "/workspace",
+                    command: ["pwd"],
+                    parsedCmd: [],
+                  }),
+                  { decision: "abort" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("applyPatchApproval", {
+                    ...legacy,
+                    fileChanges: {},
+                  }),
+                  { decision: "abort" },
+                );
+                for (const native of ["other", threadId, threadId]) {
+                  replies.push(
+                    yield* controller.sendServerRequest("item/tool/call", {
+                      threadId: native,
+                      turnId,
+                      callId: "read1",
+                      tool: "agent_native_read_elements",
+                      arguments: {},
+                      namespace: null,
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "thread/start"
+                ? Effect.succeed({
+                    isolatedDynamicTools: true,
+                    thread: { id: "pin-native", createdAt: 1, updatedAt: 1 },
+                  })
+                : fallback(),
+          },
+        });
+        const thread = yield* harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-pin"),
+        });
+        const start = controller.requests().find((r) => r.method === "thread/start")?.params;
+        assert.deepInclude(start, {
+          ephemeral: true,
+          isolatedDynamicTools: true,
+          environments: [],
+        });
+        assert.deepPropertyVal(start, "config", { "features.hooks": false });
+        assert.notProperty(start, "cwd");
+        yield* thread.turn("Count the swatches");
+        assert.isTrue(revoked);
+        const source = makeSourceTurn({
+          id: "provider-turn-pin",
+          ordinal: 1,
+          nativeId: "turn-pin",
+          providerThreadId: thread.currentProviderThread().id,
+          now: yield* DateTime.now,
+        });
+        yield* Effect.flip(
+          thread.fork({
+            sourceProviderTurns: [source],
+            providerTurnId: source.id,
+            targetThreadId: ThreadId.make("forked-pin"),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+          }),
+        );
+        const expired = yield* Effect.flip(thread.startTurn("Read again"));
+        assert.equal(
+          makeProviderFailure({ cause: expired }).message,
+          "Post a new comment to read the design again.",
+        );
+        const resumeError = yield* Effect.flip(thread.resume());
+        assert.isTrue(isTerminalLoadFailure(resumeError));
+        assert.equal(
+          makeProviderFailure({ cause: resumeError }).message,
+          "Post a new comment to read the design again.",
+        );
+        assert.isFalse(controller.requests().some((r) => r.method === "thread/fork"));
+        assert.lengthOf(
+          controller.requests().filter((r) => r.method === "turn/start"),
+          1,
+        );
+        assert.deepEqual(calls, [
+          {
+            auth: "Bearer pin",
+            version: protocolVersion,
+            params: {
+              name: "agent_native_read_elements",
+              arguments: {},
+              _meta: { threadId: "pin-native", callId: "read1" },
+            },
+          },
+        ]);
+        assert.deepEqual(replies, [
+          { success: false, contentItems: [] },
+          { success: true, contentItems: [{ type: "inputText", text: "three swatches" }] },
+          { success: false, contentItems: [] },
+        ]);
+        const turn = controller.requests().find((r) => r.method === "turn/start")?.params;
+        for (const key of ["cwd", "additionalContext", "sandboxPolicy", "collaborationMode"])
+          assert.notProperty(turn, key);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
@@ -2882,83 +3165,192 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("stops asking for commands the user allowed for the session", () =>
-    Effect.gen(function* () {
-      const decisions: Array<[string, unknown]> = [];
-      let turnIndex = 0;
-      const patchReceived = yield* Deferred.make<void>();
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: "codex-session-approvals",
-        client: {
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              const current = turnIndex++;
-              const ask = (kind: "commandExecution" | "fileChange", itemId: string) =>
-                controller
-                  .sendServerRequest(`item/${kind}/requestApproval`, {
-                    threadId,
-                    turnId,
-                    itemId,
-                    startedAtMs: 1_782_622_441_000,
-                    ...(kind === "commandExecution" ? { command: `cat ${itemId}` } : {}),
-                  })
-                  .pipe(Effect.tap((res) => Effect.sync(() => decisions.push([itemId, res]))));
-              if (current === 0) {
-                yield* ask("commandExecution", "first-command");
-                // Leave first-patch pending across turn 0 completion into turn 1 (full-access).
-                yield* controller.schedule(ask("fileChange", "first-patch"));
-                yield* Deferred.await(patchReceived);
-                yield* ask("commandExecution", "second-command");
-              } else if (current === 2) {
-                yield* ask("commandExecution", "third-command");
-                yield* ask("fileChange", "second-patch");
-              }
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-            }),
-        },
-      });
-      const seen = new Set<string>();
-      const answerNext = (
-        expectedCount: number,
-        kind: "command" | "file-change",
-        decision: ProviderApprovalDecision,
-      ) =>
-        Effect.gen(function* () {
-          const request = yield* harness.awaitRequest(
-            (candidate) =>
-              candidate.status === "pending" && candidate.kind === kind && !seen.has(candidate.id),
-          );
-          seen.add(request.id);
-          assert.equal(harness.requests().length, expectedCount);
-          yield* harness.session.respondToRuntimeRequest({ requestId: request.id, decision });
+  it.effect.each(["modern", "legacy"])(
+    "asks again for a sandbox retry and the same command outside the project (%s)",
+    (protocol) =>
+      Effect.gen(function* () {
+        const decisions: unknown[] = [];
+        const { thread, harness } = yield* openCodexHarness({
+          scenario: "supervised-scope-" + protocol,
+          runtimePolicy: { runtimeMode: "approval-required", cwd: "/workspace" },
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                for (const [itemId, cwd, approvalId] of [
+                  ["first", "/workspace", "subcommand-a"],
+                  ["first", "/workspace", "subcommand-b"],
+                  ["write", "/workspace", null],
+                  ["write", "/workspace", null],
+                  ["outside", "/other", null],
+                ] as const) {
+                  const command = "printf two >> src/main.tsx";
+                  decisions.push(
+                    protocol === "modern"
+                      ? yield* controller.sendServerRequest(
+                          "item/commandExecution/requestApproval",
+                          { threadId, turnId, itemId, approvalId, cwd, command, startedAtMs: 1 },
+                        )
+                      : yield* controller.sendServerRequest("execCommandApproval", {
+                          conversationId: threadId,
+                          callId: itemId,
+                          approvalId,
+                          cwd,
+                          command: [command],
+                          parsedCmd: [],
+                        }),
+                  );
+                }
+                if (protocol === "legacy") {
+                  decisions.push(
+                    yield* controller.sendServerRequest("applyPatchApproval", {
+                      conversationId: threadId,
+                      callId: "patch",
+                      fileChanges: {},
+                      grantRoot: "/other",
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
         });
+        const turn = yield* thread.startTurn("Write to the scratch project.");
+        const seen = new Set<string>();
+        const answers = ["acceptForSession", "decline", "accept", "decline", "decline"] as const;
+        for (const decision of protocol === "legacy"
+          ? [...answers, "acceptForSession" as const]
+          : answers) {
+          const request = yield* turn
+            .awaitRequest((r) => !seen.has(r.id))
+            .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
+          assert.isNotNull(request, "command ran without the required approval");
+          const item = harness
+            .turnItems()
+            .find((entry) => entry.type === "approval_request" && entry.requestId === request.id);
+          assert.deepEqual(
+            item?.type === "approval_request" && item.options?.map((option) => option.decision),
+            ["cancel", "decline", "accept"],
+          );
+          if (seen.size < 2) {
+            assert.equal(
+              request.nativeRequestRef?.nativeId,
+              seen.size === 0 ? "subcommand-a" : "subcommand-b",
+            );
+            assert.isUndefined(item?.type === "approval_request" ? item.reason : undefined);
+          }
+          seen.add(request.id);
+          yield* turn.respond({ requestId: request.id, decision });
+        }
+        yield* turn.awaitTerminal();
+        const yes = { decision: protocol === "modern" ? "accept" : "approved" };
+        const no = {
+          decision:
+            protocol === "modern"
+              ? "decline"
+              : { denied: { rejection: "User declined the request." } },
+        };
+        assert.deepEqual(decisions, [
+          yes,
+          no,
+          yes,
+          no,
+          no,
+          ...(protocol === "legacy" ? [yes] : []),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
-      const t1 = yield* thread.startTurn("Review round 1.", {
-        runtimePolicy: { runtimeMode: "approval-required" },
-      });
-      yield* answerNext(1, "command", "acceptForSession");
-      // second-command auto-approves for session; first-patch stays pending.
-      yield* harness.awaitRequest((r) => r.kind === "file-change");
-      yield* Deferred.succeed(patchReceived, undefined);
-      yield* t1.awaitTerminal();
-
-      const t2 = yield* thread.startTurn("Review round 2.", {
-        runtimePolicy: { runtimeMode: "full-access" },
-      });
-      yield* answerNext(2, "file-change", "acceptForSession");
-      yield* t2.awaitTerminal();
-
-      // Leaving full-access back to approval-required resets session grants.
-      const t3 = yield* thread.startTurn("Review round 3.", {
-        runtimePolicy: { runtimeMode: "approval-required" },
-      });
-      yield* answerNext(3, "command", "accept");
-      yield* answerNext(4, "file-change", "accept");
-      yield* t3.awaitTerminal();
-
-      assert.lengthOf(harness.requests(), 4);
-      assert.deepInclude(decisions, ["second-command", { decision: "acceptForSession" }]);
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  it.effect(
+    "keeps session permissions scoped across patch and command requests on later turns",
+    () =>
+      Effect.gen(function* () {
+        const decisions: unknown[] = [];
+        const permissions = { fileSystem: { write: ["/workspace/src"] } };
+        let round = 0;
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: "codex-session-approvals",
+          runtimePolicy: { runtimeMode: "approval-required" },
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                const base = { threadId, turnId, startedAtMs: 1 };
+                if (round++ === 0) {
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                      ...base,
+                      itemId: "patch",
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/permissions/requestApproval", {
+                      ...base,
+                      itemId: "paths",
+                      cwd: "/workspace",
+                      permissions,
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                      ...base,
+                      itemId: "shell",
+                      cwd: "/workspace",
+                      command: "printf two >> src/main.tsx",
+                    }),
+                  );
+                } else {
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                      ...base,
+                      itemId: "outside-patch",
+                      grantRoot: "/qa-outside",
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                      ...base,
+                      itemId: "outside-shell",
+                      cwd: "/qa-outside",
+                      command: "printf two >> src/main.tsx",
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        for (const cwd of ["/workspace", "/qa-outside"]) {
+          const turn = yield* thread.startTurn("Update the file.", {
+            runtimePolicy: { runtimeMode: "approval-required", cwd },
+          });
+          const seen = new Set<string>();
+          for (const kind of cwd === "/workspace"
+            ? ["file-change", "file-change", "command"]
+            : ["file-change", "command"]) {
+            const request = yield* turn
+              .awaitRequest((r) => !seen.has(r.id))
+              .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
+            assert.isNotNull(request);
+            assert.equal(request.kind, kind);
+            seen.add(request.id);
+            yield* turn.respond({
+              requestId: request.id,
+              decision: cwd === "/workspace" ? "acceptForSession" : "decline",
+            });
+          }
+          yield* turn.awaitTerminal();
+        }
+        assert.deepEqual(decisions, [
+          { decision: "accept" },
+          { permissions, scope: "session" },
+          { decision: "accept" },
+          { decision: "decline" },
+          { decision: "decline" },
+        ]);
+        const starts = controller.requests().filter((r) => r.method === "turn/start");
+        assert.lengthOf(starts, 2);
+        for (const start of starts)
+          assert.nestedPropertyVal(start.params, "sandboxPolicy.type", "readOnly");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 
@@ -4665,6 +5057,41 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("ends a 3/3 connection failure and accepts the next prompt", () =>
+    Effect.gen(function* () {
+      let first = true;
+      const { thread } = yield* openCodexHarness({
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (!first)
+                return yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              first = false;
+              const error = {
+                message: "Connection error.",
+                codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+              };
+              for (const attempt of [1, 2, 3])
+                yield* controller.emitError({
+                  threadId,
+                  turnId,
+                  willRetry: true,
+                  ...error,
+                  message: `Reconnecting... ${attempt}/3`,
+                  additionalDetails: error.message,
+                });
+              yield* controller.emitError({ threadId, turnId, willRetry: false, ...error });
+              yield* controller.completeTurn({ threadId, turnId, status: "failed", error });
+            }),
+        },
+      });
+      const { terminal } = yield* thread.turn("Update T3 Code");
+      assert.equal(terminal.status, "failed");
+      if (terminal.status === "failed") assert.equal(terminal.retry?.attempt, 3);
+      assert.equal((yield* thread.turn("Try again")).terminal.status, "completed");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("resolves retryable app-server errors on resumed provider activity", () =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openCodexHarness({
@@ -4782,6 +5209,75 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       assert.equal(
         declined?.type === "command_execution" ? declined.output : undefined,
         "Auto-review denied this command: Deletes a directory of unknown contents.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  const refusedDetails = "unexpected status 401 Unauthorized: Sign in again.";
+  it.effect.each([
+    {
+      name: "other repeats the retry",
+      error: { message: refusedDetails, codexErrorInfo: "other" },
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted without a status",
+      error: {
+        message: "exceeded retry limit",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
+      },
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "unrelated other",
+      error: { message: "Something else broke.", codexErrorInfo: "other" },
+      expectedCode: "other",
+    },
+    {
+      name: "exhausted on its own 403",
+      error: {
+        message: "exceeded retry limit",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 403 } },
+      },
+      expectedCode: "responseTooManyFailedAttempts",
+    },
+    {
+      name: "lost connection",
+      error: {
+        message: "Connection failed.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+      },
+      expectedCode: "httpConnectionFailed",
+    },
+  ])("keeps a retry's 401 only within its own turn ($name)", ({ name, error, expectedCode }) =>
+    Effect.gen(function* () {
+      let turns = 0;
+      const { thread } = yield* openCodexHarness({
+        scenario: `retry-401-${name.replaceAll(" ", "-")}`,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (turns++ === 0) {
+                yield* controller.emitError({
+                  threadId,
+                  turnId,
+                  willRetry: true,
+                  message: "Reconnecting... 1/5",
+                  additionalDetails: refusedDetails,
+                  codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
+                });
+              }
+              yield* controller.emitError({ threadId, turnId, willRetry: false, ...error });
+              yield* controller.completeTurn({ threadId, turnId, status: "failed", error });
+            }),
+        },
+      });
+      assert.equal((yield* thread.turn("Continue.")).terminal.failure?.code, expectedCode);
+      assert.equal(
+        (yield* thread.turn("Again.")).terminal.failure?.code,
+        typeof error.codexErrorInfo === "string"
+          ? error.codexErrorInfo
+          : Object.keys(error.codexErrorInfo)[0],
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
@@ -4971,6 +5467,88 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
       expectedCode: "invalid_encrypted_content",
       expectedMessage: "encrypted conversation history",
+    },
+    {
+      name: "unauthorized",
+      error: { message: "Request refused.", codexErrorInfo: "unauthorized" },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "stream-connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "disconnected-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401-to-null",
+      notification: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-403",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 403 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-429",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-no-status",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+      },
+      expectedClass: "transport_error" as const,
+      expectedCode: "httpConnectionFailed",
     },
   ])("classifies terminal Codex failure ($name)", (testCase) =>
     Effect.gen(function* () {

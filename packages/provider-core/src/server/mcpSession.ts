@@ -60,6 +60,7 @@ export interface McpCommandHost {
 }
 
 export interface McpProviderSessionConfig {
+  readonly revokeCanvas?: Effect.Effect<void>;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly subagent?: boolean;

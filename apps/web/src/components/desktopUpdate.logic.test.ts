@@ -101,8 +101,8 @@ describe("desktop update button state", () => {
         return () => listeners.delete(listener);
       },
       installUpdate: async () => {
-        // A retry's pre-install check can restore the previous failure before the restart starts.
         emit(failed);
+        emit(downloaded);
         return { accepted: true, completed: false, state: downloaded };
       },
     });
@@ -117,6 +117,29 @@ describe("desktop update button state", () => {
     const result = await install;
     expect(getDesktopUpdateActionError(result)).toBe("OSStatus error -60006.");
     expect(listeners.size).toBe(0);
+  });
+
+  it("remembers recovery before the install reply and settles a silent deferral", async () => {
+    const state = { ...baseState, status: "downloaded", downloadedVersion: "1.1.0" } as const;
+    for (const recovered of [
+      { ...state, errorContext: "install", message: "Failed" },
+      { ...state, installRecovered: true },
+    ] as const) {
+      let emit!: (value: DesktopUpdateState) => void;
+      const install = installDesktopUpdate({
+        onUpdateState: (listener) => {
+          emit = listener;
+          return () => {};
+        },
+        installUpdate: async () => {
+          emit(recovered);
+          return { accepted: true, completed: false, state };
+        },
+      });
+      const result = await install;
+      expect(result.state).toEqual(recovered);
+      expect(result.accepted).toBe(recovered.errorContext === "install");
+    }
   });
 
   it("prefers a newly available release over a stale downloaded version", () => {

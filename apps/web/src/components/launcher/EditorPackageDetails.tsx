@@ -2,9 +2,9 @@ import { editorDownloads, type ArtcraftApp } from "@agent-native/shell/artcraftC
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { useGT, useMessages } from "gt-react";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { editorRecommendations } from "./EditorRecommendations";
+import { enabledEditorModNames } from "./EditorRecommendations";
 import { canMatchTheme, setEditorTheme, useLibrary } from "./library";
-import { editorTheme, runtimeModEnabled } from "./runtimeMods";
+import { editorTheme } from "./runtimeMods";
 import type { ReviewedMods } from "./useReviewedMods";
 
 export function EditorPackageDetails({
@@ -31,11 +31,7 @@ export function EditorPackageDetails({
         : app.id === "filmcraft"
           ? gt`Desktop disables video codec threads in the web build for H.264 compatibility.`
           : undefined;
-  const selected = installed
-    ? editorRecommendations(app.id, "", resolve)
-        .filter(({ mod }) => runtimeModEnabled(mod, installed.mods))
-        .map(({ name }) => name)
-    : [];
+  const selected = installed ? enabledEditorModNames(app.id, installed.mods, resolve) : [];
   const installedMods = [
     ...selected,
     ...reviewed.items

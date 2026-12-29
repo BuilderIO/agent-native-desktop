@@ -1,3 +1,4 @@
+import { isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
 import { WorkspaceAppTurnGrantResult, isTurnGrantTool } from "@t3tools/contracts/agentNativeApps";
 import { type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PI_TOOL_CALL_ID_META_KEY } from "@t3tools/provider-pi/server";
@@ -321,7 +322,22 @@ const make = Effect.gen(function* () {
         );
         if (matches.length === 0) return;
         const item = matches[0]!;
-        const prefix = identity.driver === "codex" ? "t3-code." : "mcp__t3-code__";
+        if (
+          isCanvasRead(caller.threadId) &&
+          (identity.driver !== "codex" ||
+            canvasTool !== "agent_native_read_elements" ||
+            item.type !== "dynamic_tool" ||
+            item.toolName !== canvasTool ||
+            expectedInput !== "{}" ||
+            stableStringify(item.input) !== "{}")
+        )
+          return false;
+        const prefix =
+          identity.driver === "codex"
+            ? isCanvasRead(caller.threadId)
+              ? ""
+              : "t3-code."
+            : "mcp__t3-code__";
         const wrapped =
           canvasTool && item.type === "dynamic_tool" && item.toolName === prefix + "tool_call";
         const envelope = wrapped ? decodeWrappedCall(item.input) : undefined;

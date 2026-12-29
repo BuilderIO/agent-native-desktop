@@ -11,7 +11,10 @@ const dashboard = `(async () => {
   if (window !== top || !crossOriginIsolated || typeof SharedArrayBuffer !== "function" ||
       typeof AudioWorkletNode !== "function") throw Error("Studio is not isolated");
   const policy = document.featurePolicy;
-  if (!policy || policy.allowsFeature("microphone")) throw Error("Microphone is not blocked");
+  if (!policy || !policy.allowsFeature("microphone") || policy.allowsFeature("midi") ||
+      policy.allowsFeature("camera") || policy.allowsFeature("display-capture")) {
+    throw Error("Unexpected Studio device policy");
+  }
   const root = document.documentElement;
   const waitFor = (key) => new Promise((resolve, reject) => {
     if (root.dataset[key]) return resolve(root.dataset[key]);

@@ -517,7 +517,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     Effect.gen(function* () {
       const requests: Array<{
         readonly url: string;
-        readonly headers: unknown;
+        readonly headers: HttpClientRequest.HttpClientRequest["headers"];
         readonly body: string;
       }> = [];
       const client = HttpClient.make((request) => {
@@ -544,10 +544,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.equal(requests.length, 21);
       const first = requests[0];
       assert.equal(first?.url, "https://analytics.agent-native.com/track");
-      assert.deepEqual(
-        (first?.headers as Record<string, string> | undefined)?.["content-type"],
-        "application/json",
-      );
+      assert.deepEqual(first?.headers["content-type"], "application/json");
       const body = JSON.parse(first?.body ?? "{}") as Record<string, unknown>;
       assert.deepEqual(Object.keys(body).toSorted(), [
         "anonymousId",
@@ -712,6 +709,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       const sent = yield* captureWith(env, record("2 hours"));
       const shadow = sent.filter((r) => r.body.includes(PRECISION_SHADOW_EVENT));
       assert.equal(shadow.length, 3);
+      for (const request of shadow) {
+        assert.notProperty(request.headers, "traceparent");
+        assert.notProperty(request.headers, "b3");
+        assert.notProperty(request.headers, "x-b3-traceid");
+      }
       const bodyFor = (host: string) => JSON.parse(shadow.find((r) => r.url.includes(host))!.body);
       const agentNative = bodyFor("analytics.example");
       const posthog = bodyFor("posthog.example");

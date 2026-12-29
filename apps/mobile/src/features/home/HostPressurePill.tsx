@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
+  cpuPressureMessage,
   type HostPressureHide,
   hideHostPressure,
   hostPressureExplanation,
@@ -265,6 +266,11 @@ function MachinesDetails(props: {
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <AppText textRole="footnote" className="text-foreground-muted">
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </AppText>
+          ) : null}
+          {entry.kinds.includes("cpu") && entry.pressure.appCpuCores ? (
+            <AppText textRole="footnote" className="text-foreground-muted">
+              {m(cpuPressureMessage(entry.pressure))}
             </AppText>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />

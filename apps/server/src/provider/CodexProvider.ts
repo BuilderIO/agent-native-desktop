@@ -1274,7 +1274,7 @@ function accountProbeStatus(
     };
   }
 
-  return { status: "ready", auth };
+  return { status: "ready", auth: { ...auth, notRequired: true } };
 }
 
 export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(function* (

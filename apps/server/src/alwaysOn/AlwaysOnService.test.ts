@@ -337,6 +337,20 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
             slashCommands: [],
             skills: [],
           }),
+          ServerProvider.make({
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+            displayName: "Codex",
+            enabled: true,
+            installed: true,
+            version: "0.180.0",
+            status: "ready",
+            auth: { status: "unknown" },
+            checkedAt: "2026-11-30T15:00:00.000Z",
+            models: [{ slug: "local", name: "Codex", isCustom: false, capabilities: null }],
+            slashCommands: [],
+            skills: [],
+          }),
         ]),
       }),
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
@@ -347,7 +361,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       const assistants = yield* AlwaysOnService;
       const store = yield* AlwaysOnStore;
       const editor = {
-        app: "figcraft",
+        app: "pdfcraft",
         sender: "Desktop",
         senderIsOwner: true,
         source: { conversationId: "session:1:2", label: "FigCraft" },
@@ -357,6 +371,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         text: "Suggest a color.",
       } as const;
       for (const invalid of [
+        { ...editor, app: "figcraft" },
         { ...editor, app: "mail" },
         { ...editor, app: "code-server", senderIsOwner: false },
         { ...editor, senderIsOwner: false },
@@ -384,7 +399,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       // Only a PostHog chart mention's chat carries the app in its id, which scopes the chart tool.
       const chart = yield* assistants.receiveMention({ ...editor, app: "posthog" });
       assert.match(chart, /^assistant-discussion-posthog-[0-9a-f]{64}$/);
-      assert.notMatch(discussion, /^assistant-discussion-posthog-/);
+      assert.notMatch(discussion, /^assistant-discussion-canvas-/);
       assert.strictEqual(
         yield* assistants.receiveMention({ ...editor, app: "posthog", deliveryId: "again" }),
         chart,
@@ -409,6 +424,22 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         });
       }
       assert.lengthOf(yield* Ref.get(sends), 6);
+      const pin = {
+        ...editor,
+        app: "figcraft",
+        handle: "editor-codex",
+        editorProvider: ProviderInstanceId.make("codex"),
+      };
+      const isolated = yield* assistants.receiveMention(pin);
+      assert.match(isolated, /^assistant-discussion-canvas-read-[0-9a-f]{64}$/);
+      assert.notStrictEqual(
+        yield* assistants.receiveMention({ ...pin, deliveryId: "reply" }),
+        isolated,
+      );
+      assert.notMatch(
+        yield* assistants.receiveMention({ ...pin, app: "photocraft" }),
+        /^assistant-discussion-canvas-/,
+      );
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({
@@ -450,6 +481,15 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       );
       assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
       assert.lengthOf(yield* Ref.get(sends), 3);
+      const tagged = yield* assistants.receiveMention({
+        ...input,
+        app: "figcraft",
+        deliveryId: "bound",
+      });
+      assert.deepEqual(
+        (yield* Ref.get(launches)).find((entry) => entry.threadId === tagged)?.modelSelection,
+        shell.modelSelection,
+      );
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

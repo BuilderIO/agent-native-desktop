@@ -58,6 +58,7 @@ const apps = new Map([
     "worldmonitor",
     "musescore",
     "audacity",
+    "kdenlive",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -116,6 +117,7 @@ const mods = new Map([
     "figcraft-stress-test-text",
     "figcraft-simulate-colorblindness",
     "figcraft-check-tap-zones",
+    "figcraft-explode-layers",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",
@@ -225,6 +227,8 @@ const mods = new Map([
     "musescore:check-page-turns",
     "audacity:detect-plosives",
     "audacity:tame-sibilance",
+    "kdenlive:cut-pauses",
+    "kdenlive:vertical-copy",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
@@ -272,13 +276,21 @@ export function storeDestination(request: StoreRequest) {
   };
 }
 
+export function officialAppSlug(id: string | undefined) {
+  return id ? apps.get(id) : undefined;
+}
+
+export function officialModSlug(id: string | undefined) {
+  return id ? mods.get(id) : undefined;
+}
+
 export function appLink(id: string | undefined) {
-  const slug = id && apps.get(id);
+  const slug = officialAppSlug(id);
   return slug ? site + "store/" + slug + "/" : undefined;
 }
 
 export function modLink(id: string | undefined) {
-  const slug = id && mods.get(id);
+  const slug = officialModSlug(id);
   return slug ? site + "?tab=mods&mod=" + slug : undefined;
 }
 

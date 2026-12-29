@@ -114,6 +114,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
   knownProviderFailureMessage,
+  providerFailureTitle,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
@@ -337,9 +338,10 @@ const refusedBeforePrompt = (error: unknown): boolean =>
 // The provider may have acted on a request it never answered, so a retry could duplicate it.
 const OUTCOME_UNKNOWN_TAGS = ["CodexAppServerUnresponsiveError"] as const;
 
-const outcomeUnknown = (error: unknown): boolean =>
+export const isTerminalLoadFailure = (error: unknown): boolean =>
+  (isProviderAdapterProtocolError(error) && error.reason === "canvas_pin_expired") ||
   OUTCOME_UNKNOWN_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
-  (Predicate.hasProperty(error, "cause") && outcomeUnknown(error.cause));
+  (Predicate.hasProperty(error, "cause") && isTerminalLoadFailure(error.cause));
 
 // An ACP agent that restarted under a loaded thread reloads its session when the turn starts, before
 // any prompt. A failed reload is a failed resume that surfaced after the run began.
@@ -1262,6 +1264,12 @@ export const layer: Layer.Layer<
           readonly message?: string;
           readonly code?: string;
         }) {
+          const failure = makeProviderFailure({
+            cause: failed.error,
+            message: failed.message ?? startFailureMessage(failed.error),
+            class: "provider_error",
+            code: failed.code,
+          });
           yield* writeBeforeStart({
             run,
             rootNode,
@@ -1274,13 +1282,8 @@ export const layer: Layer.Layer<
             itemProviderThreadId: providerThread.id,
             item: {
               type: "error",
-              title: failed.title,
-              failure: makeProviderFailure({
-                cause: failed.error,
-                message: failed.message ?? startFailureMessage(failed.error),
-                class: "provider_error",
-                code: failed.code,
-              }),
+              title: providerFailureTitle(failure, failed.title),
+              failure,
             },
           });
         },
@@ -1931,7 +1934,7 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
+        if (input.willRetry === true && !isTerminalLoadFailure(loaded.failure)) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
@@ -2954,7 +2957,7 @@ export const layer: Layer.Layer<
           resumed._tag === "Failure" &&
           (resumed.failure._tag === "ProviderAdapterThreadInUseError" ||
             requireExistingSession ||
-            outcomeUnknown(resumed.failure))
+            isTerminalLoadFailure(resumed.failure))
         ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
         }
@@ -3667,7 +3670,7 @@ export const layer: Layer.Layer<
             resumeFellBack ||
             requireExistingSession ||
             !nativeSessionLoadFailed(error) ||
-            outcomeUnknown(error) ||
+            isTerminalLoadFailure(error) ||
             !(yield* isCurrentAttemptInStatus("running")) ||
             (yield* hasPendingWork(runningProviderThread))
           )

@@ -194,7 +194,7 @@ const sessionFor = (driver: GrantDriver) =>
     lastError: null,
   });
 const decodeProviderThread = Schema.decodeEffect(OrchestrationV2ProviderThread);
-const fixtureFor = (driver: GrantDriver) =>
+const fixtureFor = (driver: GrantDriver, threadId = invocation.thread!.threadId) =>
   Effect.gen(function* () {
     let runs = [run("turn-1")];
     let messages = [message()];
@@ -208,7 +208,7 @@ const fixtureFor = (driver: GrantDriver) =>
         providerInstanceId: "provider",
         nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
         providerSessionId: "session",
-        appThreadId: "thread",
+        appThreadId: threadId,
         ownerNodeId: null,
         nativeConversationHeadRef: null,
         status: "active",
@@ -243,7 +243,7 @@ const fixtureFor = (driver: GrantDriver) =>
               read: () =>
                 Effect.sync(() => ({
                   environmentId: invocation.environmentId,
-                  threadId: invocation.thread!.threadId,
+                  threadId,
                   providerInstanceId: invocation.thread!.providerInstanceId,
                   providerSessionId: credentialId,
                   endpoint: "http://localhost/mcp",
@@ -261,7 +261,7 @@ const fixtureFor = (driver: GrantDriver) =>
                           ["running", "waiting", "starting"].includes(run.status),
                         );
                         return {
-                          ...liveThreadShell(invocation.thread!.threadId, {
+                          ...liveThreadShell(threadId, {
                             activeRunId: active.length === 1 ? active[0]!.id : null,
                           }),
                           ...shellOverrides,
@@ -480,6 +480,64 @@ const callThroughHandler = (
     );
     return { result, headers };
   });
+
+it.effect.each([
+  "read",
+  "wrong tool",
+  "prefix",
+  "wrapped",
+  "extra arguments",
+  "wrong turn",
+  "edit",
+])("requires an exact isolated pin read (%s)", (state) =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("assistant-discussion-canvas-read-pin");
+    const f = yield* fixtureFor("codex", threadId);
+    const scope = { ...unbound, thread: { ...unbound.thread!, threadId } };
+    const posted = decodeMessage({
+      ...message(),
+      threadId,
+      id: "assistant-discussion-mention:" + threadId + ":post",
+      createdBy: "system",
+      creationSource: "server",
+    });
+    f.setRuns([{ ...run("turn-1"), threadId, userMessageId: posted.id }]);
+    f.setMessages([posted]);
+    const read = "agent_native_read_elements";
+    const tool = state === "edit" ? "agent_native_edit_selection" : read;
+    const recorded = itemFor("codex")("call-1", state === "wrong turn" ? "turn-2" : "turn-1", {});
+    if (recorded.type !== "dynamic_tool") throw new Error("Expected a tool call");
+    f.setItems([
+      {
+        ...recorded,
+        threadId,
+        toolName:
+          state === "prefix"
+            ? "t3-code." + read
+            : state === "wrong tool"
+              ? "other"
+              : state === "wrapped"
+                ? "tool_call"
+                : tool,
+        input:
+          state === "wrapped"
+            ? { name: read, arguments: {} }
+            : state === "extra arguments"
+              ? { path: "other" }
+              : {},
+      },
+    ]);
+    const grants = yield* TurnGrants.TurnGrants.pipe(Effect.provide(f.context));
+    const verify = () =>
+      grants.canvasRun(
+        scope,
+        { ...callFor("codex")("call-1", {}), decodeArguments: () => Option.some({}) },
+        tool,
+      );
+    expect(yield* verify()).toBe(state === "read" ? "turn-1" : undefined);
+    expect(yield* verify()).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
 
 describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)", (driver) => {
   const call = callFor(driver);

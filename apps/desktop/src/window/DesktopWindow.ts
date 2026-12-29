@@ -1,3 +1,4 @@
+import { installPaneConsentHandoff } from "../preview/SystemBrowserOAuth.ts";
 import {
   appAuthOrigin,
   appPopupGate,
@@ -99,7 +100,11 @@ import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
-import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogRequestGate.ts";
+import {
+  posthogRequestGate,
+  presentonRequestGate,
+  productivityRequestGate,
+} from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
@@ -1116,7 +1121,7 @@ export const make = Effect.gen(function* () {
         );
       }
       const reportAppNavigationError = (
-        kind: "blocked" | "preparation" | "timeout" = "blocked",
+        kind: "blocked" | "preparation" | "timeout" | "provider-error" = "blocked",
         host?: string,
       ) => {
         if (window.isDestroyed() || contents.isDestroyed()) return;
@@ -1128,6 +1133,14 @@ export const make = Effect.gen(function* () {
           .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
       };
       if (isAuthAppSession(contents.session)) {
+        const paneOrigin = appAuthOrigin(contents.session);
+        if (paneOrigin)
+          installPaneConsentHandoff(contents, paneOrigin, () =>
+            Electron.dialog.showErrorBox(
+              m(msg("Could not open your browser")),
+              m(msg("Check your default browser, then try signing in with Google again.")),
+            ),
+          );
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
@@ -1163,14 +1176,16 @@ export const make = Effect.gen(function* () {
           };
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
+          let replaceExternalPopup: (() => void) | undefined;
           contents.setWindowOpenHandler(({ url }) => {
             // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
             // navigates it; the gate keeps that window on the connect flow.
+            const validParent = parentIsValid();
+            const parentUrl = validParent ? contents.getURL() : "";
+            const initial = validParent && isInitialPopupUrl(url, expectedOrigin, parentUrl);
             const gate =
-              parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)
-                ? appPopupGate(url, expectedOrigin, contents.getURL())
-                : undefined;
-            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin) && !gate) {
+              validParent && !initial ? appPopupGate(url, expectedOrigin, parentUrl) : undefined;
+            if (validParent && !initial && !gate) {
               // Any other link a page opens in a new window opens in the in-app browser, like a browser tab.
               if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
                 openInAppBrowser(url);
@@ -1181,7 +1196,12 @@ export const make = Effect.gen(function* () {
               }
               return { action: "deny" };
             }
-            if (!parentIsValid() || popup) {
+            if (validParent) replaceExternalPopup?.();
+            if (validParent && popup && initial) {
+              if (popup.isVisible()) popup.focus();
+              return { action: "deny" };
+            }
+            if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
             }
@@ -1208,6 +1228,9 @@ export const make = Effect.gen(function* () {
                     nodeIntegration: false,
                   },
                 });
+                let finishConnecting: (() => void) | undefined;
+                let externalAuthorizeUrl: string | undefined;
+                let stopStartupTimer: (() => void) | undefined;
                 popup = child;
                 child.webContents.setWindowOpenHandler(() => {
                   reportAppNavigationError();
@@ -1222,6 +1245,28 @@ export const make = Effect.gen(function* () {
                     parentId: contents.id,
                     parentIsValid: valid,
                     gate,
+                    externalConsent: (opened, authorizeUrl) => {
+                      if (!opened) {
+                        close();
+                        return;
+                      }
+                      runFork(Fiber.interrupt(timer));
+                      timer = runFork(
+                        Effect.sleep(10 * 60_000).pipe(
+                          Effect.andThen(
+                            Effect.sync(() => {
+                              if (valid()) reportAppNavigationError("timeout");
+                              close();
+                            }),
+                          ),
+                        ),
+                      );
+                      finishConnecting?.();
+                      externalAuthorizeUrl = authorizeUrl;
+                      stopStartupTimer?.();
+                      replaceExternalPopup = close;
+                      child.hide();
+                    },
                     onBlockedNavigation: (host) => {
                       reportAppNavigationError("blocked", host);
                       close();
@@ -1253,14 +1298,140 @@ export const make = Effect.gen(function* () {
                 child.webContents.on(
                   "did-fail-load",
                   (_event, code, _description, _url, isMainFrame) => {
+                    if (
+                      isMainFrame &&
+                      code === -20 &&
+                      externalAuthorizeUrl &&
+                      URL.parse(_url)?.href === URL.parse(externalAuthorizeUrl)?.href
+                    )
+                      return;
                     if (isMainFrame && code !== -3) {
                       reportAppNavigationError();
                       close();
                     }
                   },
                 );
-                const timer = runFork(
-                  Effect.sleep(120_000).pipe(
+                const startUrl = URL.parse(url);
+                const providerStart = "/_agent-native/connections/oauth/";
+                const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
+                if (
+                  startUrl &&
+                  (marker >= 0 || startUrl.pathname.endsWith("/_agent-native/oauth/popup"))
+                ) {
+                  const connecting = (active: boolean) => {
+                    if (window.isDestroyed() || contents.isDestroyed()) return;
+                    const detail = JSON.stringify({ guestId: contents.id, active });
+                    void window.webContents
+                      .executeJavaScript(
+                        `window.dispatchEvent(new CustomEvent("agent-native-app-connecting", { detail: ${detail} }))`,
+                      )
+                      .catch(() => undefined);
+                  };
+                  finishConnecting = () => connecting(false);
+                  if (marker >= 0) connecting(true);
+                  child.once("ready-to-show", () => connecting(false));
+                  child.once("closed", () => connecting(false));
+
+                  const startTimer = () =>
+                    runFork(
+                      Effect.sleep(20_000).pipe(
+                        Effect.andThen(
+                          Effect.sync(() => {
+                            if (valid()) reportAppNavigationError("timeout");
+                            close();
+                          }),
+                        ),
+                      ),
+                    );
+                  let startupTimer: ReturnType<typeof startTimer> | undefined =
+                    marker >= 0 ? startTimer() : undefined;
+                  const cancelStartupTimer = () => {
+                    if (startupTimer) runFork(Fiber.interrupt(startupTimer));
+                    startupTimer = undefined;
+                  };
+                  stopStartupTimer = cancelStartupTimer;
+                  child.once("closed", cancelStartupTimer);
+
+                  const callbackPath =
+                    initial && marker >= 0
+                      ? startUrl.pathname.replace(/\/start$/, "/callback")
+                      : undefined;
+                  const mount = startUrl.pathname.split("/_agent-native/")[0];
+                  let reachedCallback = false;
+                  const googleCallback = () =>
+                    URL.parse(
+                      URL.parse(externalAuthorizeUrl ?? "")?.searchParams.get("redirect_uri") ?? "",
+                    );
+                  const noteCallback = (target: string) => {
+                    const next = URL.parse(target);
+                    const google = googleCallback();
+                    if (
+                      next &&
+                      ((next.origin === expectedOrigin && next.pathname === callbackPath) ||
+                        (google &&
+                          next.origin === google.origin &&
+                          next.pathname === google.pathname))
+                    )
+                      reachedCallback = true;
+                  };
+                  child.webContents.on(
+                    "did-start-navigation",
+                    (_event, target, _inPlace, mainFrame) => {
+                      if (mainFrame) noteCallback(target);
+                    },
+                  );
+                  child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
+                  child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
+                    if (!mainFrame) return;
+                    noteCallback(target);
+                    if (startupTimer) {
+                      cancelStartupTimer();
+                      startupTimer = startTimer();
+                    }
+                  });
+                  child.webContents.on("did-navigate", (_event, target, status) => {
+                    const next = URL.parse(target);
+                    if (next?.protocol === "https:" || next?.protocol === "http:")
+                      cancelStartupTimer();
+                    if (
+                      !valid() ||
+                      !reachedCallback ||
+                      !next ||
+                      (next.origin !== expectedOrigin && next.origin !== googleCallback()?.origin)
+                    )
+                      return;
+                    if (
+                      externalAuthorizeUrl &&
+                      (status >= 400 || next.searchParams.has("oauth_error"))
+                    ) {
+                      reportAppNavigationError("provider-error");
+                      close();
+                      return;
+                    }
+                    if (next.origin !== expectedOrigin) return;
+                    if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
+                    if (next.pathname.includes("/_agent-native/")) return;
+                    if (next.searchParams.has("oauth_error"))
+                      reportAppNavigationError("provider-error");
+                    close();
+                  });
+                }
+                child.webContents.on("did-finish-load", () => {
+                  if (replaceExternalPopup !== close || !valid()) return;
+                  const page = URL.parse(child.webContents.getURL());
+                  if (
+                    page?.origin === expectedOrigin &&
+                    page.pathname.endsWith("/_agent-native/oauth/popup") &&
+                    page.searchParams.get("complete") === "workspace-connection"
+                  )
+                    close();
+                });
+                let timer = runFork(
+                  Effect.sleep(
+                    initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
+                      ? 600_000
+                      : 120_000,
+                  ).pipe(
                     Effect.andThen(
                       Effect.sync(() => {
                         reportAppNavigationError("timeout");
@@ -1281,10 +1452,15 @@ export const make = Effect.gen(function* () {
                   contents.off("destroyed", close);
                   window.off("closed", close);
                   Electron.app.off("before-quit", close);
-                  popup = undefined;
+                  if (replaceExternalPopup === close) replaceExternalPopup = undefined;
+                  if (popup === child) popup = undefined;
                 });
                 child.once("ready-to-show", () => {
-                  if (!ElectronWindow.isBackgroundProof() && !child.isDestroyed())
+                  if (
+                    replaceExternalPopup !== close &&
+                    !ElectronWindow.isBackgroundProof() &&
+                    !child.isDestroyed()
+                  )
                     child.showInactive();
                 });
                 return child.webContents;
@@ -1804,6 +1980,7 @@ export const make = Effect.gen(function* () {
         posthogGate: posthogRequestGate,
         openDesignGate: openDesignRequestGate,
         presentonGate: presentonRequestGate,
+        productivityGate: productivityRequestGate,
       },
     );
     loadApplication();

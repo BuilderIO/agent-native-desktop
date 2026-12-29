@@ -56,6 +56,86 @@ const renderStore = () =>
     </GTProvider>,
   );
 
+it("shows where earlier Handy files remain after a rollback", async () => {
+  const app = editors.find((entry) => entry.id === "handy")!;
+  source.mockReset().mockImplementation(async ({ id }) =>
+    id === app.id
+      ? {
+          nativeExternal: {
+            id,
+            installed: true,
+            supported: true,
+            verified: true,
+            source: "managed",
+            version: "0.10.3",
+            running: false,
+            earlierLibrary: true,
+            mods: [],
+            enabledMods: [],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await acquire(app, { action: "get", direct: true, current: () => true, reportIssue: vi.fn() });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <EditorModStore tab={liveTab(app.id)!} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect.element(screen.getByText(/Older Handy files stay/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open Handy", exact: true }))
+      .toBeEnabled();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset().mockResolvedValue({ apps: [] });
+  }
+});
+
+it("shows where earlier OpenWhispr files remain after a rollback", async () => {
+  const app = editors.find((entry) => entry.id === "openwhispr")!;
+  source.mockReset().mockImplementation(async ({ id }) =>
+    id === app.id
+      ? {
+          nativeExternal: {
+            id,
+            installed: true,
+            supported: true,
+            verified: true,
+            source: "managed",
+            version: "1.12.8",
+            running: false,
+            earlierLibrary: true,
+            mods: [],
+            enabledMods: [],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await acquire(app, { action: "get", direct: true, current: () => true, reportIssue: vi.fn() });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <EditorModStore tab={liveTab(app.id)!} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect.element(screen.getByText(/Older OpenWhispr files stay/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open OpenWhispr", exact: true }))
+      .toBeEnabled();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset().mockResolvedValue({ apps: [] });
+  }
+});
+
 it("shows Copy recording above the mods immediately after a direct Meetily Get and after Open", async () => {
   const app = editors.find((entry) => entry.id === "meetily")!;
   let running = false;
@@ -158,6 +238,7 @@ it.each(["hex", "meetily"])(
       await expect
         .element(screen.getByRole("button", { name: "Show " + app.name, exact: true }))
         .toBeEnabled();
+      expect(screen.getByText(/is open in a separate window/).query()).toBeNull();
       expect(screen.getByRole("button", { name: "Cancel", exact: true }).query()).toBeNull();
       const copy = screen.getByRole("button", { name: "Copy recording to Meetily" });
       if (id === "meetily") await expect.element(copy).toBeVisible();
@@ -326,8 +407,10 @@ it.each([
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "openwhispr", name: "OpenWhispr", kind: "native", version: "1.12.8" },
   { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
+  { id: "handy", name: "Handy", kind: "native", version: "0.10.3" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
   { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
   { id: "stackedit", name: "StackEdit", kind: "localWeb", version: "f4f33d3882d2" },
@@ -390,7 +473,7 @@ it.each([
           action: "nativeExternalInstall",
           id,
           ...(id === "meetily" ? { consented: true } : {}),
-          ...(id === "meetily" ? { requestId: expect.any(String) } : {}),
+          ...(id === "meetily" || id === "openwhispr" ? { requestId: expect.any(String) } : {}),
         }),
       );
       if (id === "meetily") {
@@ -523,17 +606,4 @@ it.each([
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
-});
-
-it("keeps OpenWhispr out of Store search", async () => {
-  await using screen = await renderStore();
-  const search = screen.getByRole("searchbox", { name: "Search" });
-  await search.fill("Meetily");
-  const get = screen.getByRole("button", { name: "Get Meetily Community", exact: true }).first();
-  await expect.element(get).toBeVisible();
-  await search.fill("OpenWhispr");
-  await expect.element(get).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "Get OpenWhispr" }))
-    .not.toBeInTheDocument();
 });

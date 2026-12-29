@@ -11,6 +11,7 @@ import type {
 import {
   GoogleAccountVerificationUrl,
   ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2ProviderRetry,
@@ -108,6 +109,7 @@ const CODEX_PERMISSION_PROFILE_REJECTION =
 const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
+  canvas_pin_expired: "Post a new comment to read the design again.",
 };
 
 /**
@@ -126,9 +128,10 @@ export const PROVIDER_PROCESS_EXIT_CODES: ReadonlySet<string> = new Set([
  * `category` is the generic message of the innermost provider wrapper seen.
  */
 function curatedCauseMessages(cause: unknown): {
+  readonly code?: string;
+  readonly signInRefused?: boolean;
   readonly known: string | undefined;
   readonly category: string | undefined;
-  readonly code?: string;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
@@ -261,6 +264,7 @@ function curatedCauseMessages(cause: unknown): {
           }
           if (request.code !== -32000) break;
           return {
+            signInRefused: true,
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
@@ -274,6 +278,13 @@ function curatedCauseMessages(cause: unknown): {
           };
         case "ProviderAdapterProtocolError": {
           const typedReason = (cause as Record<string, unknown>).reason;
+          if (typedReason === "canvas_pin_expired") {
+            return {
+              code: typedReason,
+              known: PROVIDER_FAILURE_REASONS[typedReason],
+              category: undefined,
+            };
+          }
           if (
             category !== undefined &&
             typeof typedReason === "string" &&
@@ -385,6 +396,11 @@ export function makeProviderFailure(input: {
   /** Names the CLI that wrote `message`, so its words don't read as T3's. */
   readonly quotedFrom?: string | undefined;
   readonly code?: string | null | undefined;
+  /**
+   * The AI service refused the account itself: HTTP 401 or the provider's own name for it.
+   * A 403, a limit or a network failure is not one. Replaces `code`, so clients check one code.
+   */
+  readonly signInRefused?: boolean | undefined;
   readonly class?: OrchestrationV2ProviderFailureClass;
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
@@ -402,7 +418,12 @@ export function makeProviderFailure(input: {
     ? REQUEST_TOO_LARGE_MESSAGE
     : (quoted ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  const rawCode = input.code ?? stringField(input.cause, "code") ?? curated.code ?? null;
+  // A caller that names a code has read the error itself; Kiro uses -32000 for other errors.
+  const signInRefused =
+    input.signInRefused ?? (input.code == null && curated.signInRefused === true);
+  const rawCode = signInRefused
+    ? ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
+    : (input.code ?? stringField(input.cause, "code") ?? curated.code ?? null);
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
@@ -410,7 +431,8 @@ export function makeProviderFailure(input: {
   return {
     class: input.class ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
-    code,
+    // Only a local pin refusal can use this code. Providers can send arbitrary strings.
+    code: curated.code ?? (code === "canvas_pin_expired" ? null : code),
     retryable: requestTooLarge ? false : (input.retryable ?? null),
     ...(input.class === "usage_limit" &&
     input.resetAt != null &&
@@ -419,6 +441,14 @@ export function makeProviderFailure(input: {
       : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),
   };
+}
+
+export function providerFailureTitle(
+  failure: OrchestrationV2ProviderFailure,
+  fallback = "Provider error",
+) {
+  if (failure.code === "canvas_pin_expired") return "Read access ended";
+  return failure.class === "usage_limit" ? "Usage limit reached" : fallback;
 }
 
 export function makeProviderFailureTurnItem(input: {
@@ -452,7 +482,7 @@ export function makeProviderFailureTurnItem(input: {
     parentItemId: null,
     ordinal: input.itemOrdinal,
     status: "failed",
-    title: input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error",
+    title: providerFailureTitle(input.failure),
     startedAt: input.retryStartedAt ?? input.occurredAt,
     completedAt: input.occurredAt,
     updatedAt: input.occurredAt,
@@ -493,7 +523,7 @@ export function makeProviderRetryTurnItem(input: {
   if (input.status === "completed") {
     title = "Provider recovered";
   } else if (input.status === "failed") {
-    title = input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error";
+    title = providerFailureTitle(input.failure);
   } else if (input.status === "interrupted" || input.status === "cancelled") {
     title = "Provider retry stopped";
   }

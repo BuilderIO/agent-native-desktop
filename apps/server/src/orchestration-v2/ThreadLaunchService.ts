@@ -28,6 +28,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadLaunchInput,
   ThreadGroup,
+  ThreadCompactionMode,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -135,6 +136,7 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly compactionMode?: ThreadCompactionMode;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -1755,6 +1757,9 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { reviewPullRequest: input.reviewPullRequest }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
+              ...(input.compactionMode === undefined
+                ? {}
+                : { compactionMode: input.compactionMode }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}

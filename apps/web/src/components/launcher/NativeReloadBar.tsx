@@ -123,15 +123,24 @@ export function NativePaneAction({
                       : gt`Open ${{ name: app.name }}`}
               </Button>
             )}
-            {!preparing && running && (
-              <span className="hidden text-xs text-muted-foreground @2xl/native:inline">{gt`${{ name: app.name }} is open in a separate window`}</span>
-            )}
             {status?.running && !preparing && managed && !manualNativeReload(app.id, status) && (
               <AutoReload checked={status.autoReload} onChange={setAutoReload} />
             )}
           </div>
         </div>
       </div>
+      {app.id === "handy" && managed && state?.earlierLibrary && (
+        <p
+          role="status"
+          className="text-xs text-muted-foreground"
+        >{gt`Older Handy files stay in Agent-Native’s Handy profile. Open uses your Mac’s Handy library.`}</p>
+      )}
+      {app.id === "openwhispr" && managed && state?.earlierLibrary && (
+        <p
+          role="status"
+          className="text-xs text-muted-foreground"
+        >{gt`Older OpenWhispr files stay in Agent-Native’s OpenWhispr profile. Open uses your Mac’s OpenWhispr library.`}</p>
+      )}
       {app.id === "meetily" && managed && <MeetingControls recordingOnly />}
       {preparing ? (
         failureMessage ? (
@@ -216,11 +225,7 @@ export function NativeReloadBar({
         <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
         {busy ? gt`Reloading…` : gt`Reload ${{ name }}`}
         {pending && !busy ? (
-          <span
-            aria-hidden
-
-            className="size-1.5 rounded-full bg-primary"
-          />
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
         ) : null}
       </Button>
       {pending ? (

@@ -4,6 +4,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { useRouter } from "@tanstack/react-router";
 import { pendingAppSetup, waitForAppSetup } from "./library";
 import { useModInstallProgress } from "./useModInstallProgress";
+import { useModInstall } from "./ModGetProgress";
 import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -172,13 +173,17 @@ export function NativeModCard({
   const reason = mod.unavailable;
 
   const viewProgress = useModInstallProgress(appId, mod.id);
+  // A Get picked up again after a restart has no job here.
+  const install = useModInstall(appId, mod.id);
+  const resumed = job ? undefined : install;
   const externalCard = !compact && isExternalNativeApp({ id: appId });
+  const showExternalStatus = !!mod.unavailable && mod.installed;
   const common = {
     name: mod.name,
     summary: mod.summary,
     screenshotName: mod.screenshotName,
     requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
-    feedback: !externalCard && mod.status && (
+    feedback: (!externalCard || showExternalStatus) && mod.status && (
       <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
         {mod.status}
       </p>
@@ -194,21 +199,29 @@ export function NativeModCard({
           {reason}
         </p>
       ) : null}
-      {externalCard && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
+      {externalCard && !showExternalStatus && mod.status && (
+        <p className="text-sm text-muted-foreground">{mod.status}</p>
+      )}
       {mod.detail}
     </>
   );
   return (
     <ModCard
       {...common}
+      modId={mod.id}
       appName={appName}
       compact={compact}
       sidebar={sidebar}
       installedStatus={!job && installedStatus}
       installed={mod.installed}
-      pending={!!job}
-      setupNote={job?.phase === "waiting" && job.installing ? gt`Queued` : undefined}
-      viewProgress={(job ? job.installing : mod.installed) ? viewProgress : undefined}
+      pending={!!job || !!resumed}
+      setupNote={
+        install?.state !== "connecting" &&
+        (resumed?.state === "queued" || (job?.phase === "waiting" && job.installing))
+          ? gt`Queued`
+          : undefined
+      }
+      viewProgress={(job ? job.installing : resumed || mod.installed) ? viewProgress : undefined}
       onCancel={
         job && (job.phase === "waiting" || (job.phase === "running" && mod.abortable))
           ? () => {
@@ -217,7 +230,9 @@ export function NativeModCard({
               job.abort.abort();
               update(appId, { ...current, jobs: [...current.jobs] });
             }
-          : undefined
+          : resumed?.state === "queued"
+            ? resumed.cancel
+            : undefined
       }
       disabled={busy || (!mod.installed && !!mod.unavailable)}
       onGet={() => void change(true)}

@@ -5,7 +5,6 @@ import { useStoreGet } from "./storeGet";
 import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
-import { storePalettes, type StorePalette } from "./storePalette";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DiscoverSkeleton, ModRowsSkeleton } from "./StoreSkeleton";
@@ -32,7 +31,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "../ui/button";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
 import { getStageLabel, useGetStages } from "./getProgress";
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
@@ -174,12 +173,10 @@ export function featuredT3Mods(
 // Show only recognized patches that can be reviewed on this installation.
 // Opening the Store must never trigger a network sync or install a mod.
 export function StoreListings({
-  adjacent,
   children,
   shuffle,
 }: {
   children: ReactNode;
-  adjacent: readonly StorePalette[];
   shuffle: <T>(items: readonly T[]) => readonly T[];
 }) {
   const { catalog, reviewed, failed } = useSourceCatalog(hasT3);
@@ -206,10 +203,6 @@ export function StoreListings({
     const timer = window.setTimeout(() => setAppsFirst(true), 500);
     return () => window.clearTimeout(timer);
   }, [loading]);
-  const colors = storePalettes(
-    picks.slice(0, 2).map(({ kind }) => kind),
-    adjacent,
-  );
   const cards = picks.map(({ mod, kind }, index) => (
     <div key={mod.name + mod.patch} className="@container">
       <T3ModCard
@@ -224,7 +217,6 @@ export function StoreListings({
         kind={kind}
         mod={mod}
         featured={index < 2}
-        palette={colors[index]}
         installed={false}
         onSelect={() => void reviewed.install([reviewedT3Id(mod)])}
       />
@@ -330,7 +322,7 @@ function ListingModCard({
   );
 }
 
-type Spotlights = ReadonlyMap<string, (palette: StorePalette) => ReactNode>;
+type Spotlights = ReadonlyMap<string, () => ReactNode>;
 
 function SourceList({
   spotlights,
@@ -544,14 +536,11 @@ function SourceList({
     const stride = rows.length / (count + 1);
     for (let i = count - 1; i >= 0; i--) {
       const pair = chosen.slice(i * 2, i * 2 + 2);
-      const colors = storePalettes(pair);
       rows.splice(
         2 * Math.floor(((i + 1) * stride) / 2),
         0,
         <div key={pair.join("/")} className="col-span-full py-2">
-          <HighlightGrid>
-            {pair.map((key, index) => spotlights.get(key)!(colors[index]!))}
-          </HighlightGrid>
+          <HighlightGrid>{pair.map((key) => spotlights.get(key)!())}</HighlightGrid>
         </div>,
       );
     }
@@ -756,9 +745,17 @@ function WorkspaceModAction({
     !blocked && !activity && status === "available" ? () => mods.queueInstall(mod.id) : undefined,
   );
   return activity?.phase === "queued" ? (
-    <ReviewedProgress label={gt`Queued`} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
+    <ModGetProgress
+      appId={mod.appCatalogId}
+      modId={mod.id}
+      label={gt`Queued`}
+      name={name}
+      onCancel={() => mods.cancelQueued(mod.id)}
+    />
   ) : activity?.phase === "saving" ? (
-    <ReviewedProgress
+    <ModGetProgress
+      appId={mod.appCatalogId}
+      modId={mod.id}
       label={activity.status === "installed" ? gt`Installing…` : gt`Updating…`}
       name={name}
     />

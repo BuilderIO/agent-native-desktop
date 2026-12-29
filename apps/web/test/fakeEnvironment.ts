@@ -239,6 +239,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly worktreePath?: string | null;
   readonly createdAt?: DateTime.Utc;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
@@ -310,7 +311,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     runtimeMode: thread.runtimeMode ?? "full-access",
     interactionMode: "default",
     branch: "main",
-    worktreePath: null,
+    worktreePath: thread.worktreePath ?? null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
@@ -328,7 +329,14 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status:
+      latest?.status === "interrupted" ||
+      latest?.status === "failed" ||
+      latest?.status === "cancelled"
+        ? latest.status
+        : latest
+          ? "completed"
+          : "idle",
     pendingRuntimeRequest:
       thread.runtimeRequests?.find((request) => request.status === "pending") ?? null,
     latestVisibleMessage: null,

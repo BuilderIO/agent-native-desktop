@@ -84,6 +84,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * it; adapters use it to refuse native mode choices a user makes beside Agent-Native's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
+  /** The thread's compaction mode is `eager`: compact this session early. */
+  eagerCompaction: Schema.optional(Schema.Boolean),
   /** Agent-Native's own tools that run unasked in this thread, for adapters that ask by default. */
   unattendedTools: Schema.optional(Schema.Array(Schema.String)),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
@@ -597,6 +599,7 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
 const ProviderAdapterFailureReason = Schema.Literals([
   "previous_turn_active",
   "attachment_unreadable",
+  "canvas_pin_expired",
 ]);
 export type ProviderAdapterFailureReason = typeof ProviderAdapterFailureReason.Type;
 

@@ -1,8 +1,12 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { StoreInstallCount, communityInstallItem } from "./StoreInstallCount";
+import { ReportListing } from "./ReportListing";
 import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
 import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
+import { modIcon } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
-import { useStoreDirectory } from "./StoreDirectory";
+import type { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts/desktopAppActivation";
@@ -30,9 +34,10 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { TrustNote, repoOwner } from "./CommunityTrust";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { canGet, editors, startLocalApp } from "./library";
-import { source, type AppListing, type CommunityListing } from "./sourceClient";
+import { canGet, cancellableGet, editors, startImportedApp } from "./library";
+import { source, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
 import { sessionForThread, startAppInstall } from "./installSession";
@@ -45,30 +50,67 @@ import {
 } from "~/onboarding/simpleOnboarding.logic";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
-function Listing({ app }: { app: AppListing }) {
+function Listing({
+  app,
+  detail,
+  compact,
+}: {
+  app: CommunityListing;
+  detail?: boolean;
+  compact?: boolean;
+}) {
+  const owner = app.repo ? repoOwner(app.repo) : undefined;
+  const iconSrc = app.icon || modIcon("community-app:" + (app.repo || app.name));
+  const tiles = Array.isArray(app.tiles) ? app.tiles.filter(Boolean) : [];
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
-        <img alt="" src={app.icon} className="size-12 rounded-xl object-cover" />
+        <img alt="" src={iconSrc} className="size-12 shrink-0 rounded-xl object-cover" />
         <div className="min-w-0">
           <div className="font-semibold wrap-anywhere">{app.name}</div>
           {app.repo && (
-            <a
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground wrap-anywhere"
-              href={"https://github.com/" + app.repo + "/tree/" + app.revision}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {app.repo}
-              <ArrowUpRightIcon className="size-3" />
-            </a>
+            <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+              {owner && (
+                <a
+                  className="hover:text-foreground hover:underline wrap-anywhere"
+                  href={"https://github.com/" + owner}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @{owner}
+                </a>
+              )}
+              {owner && <span aria-hidden="true">·</span>}
+              <a
+                className="inline-flex items-center gap-1 hover:text-foreground hover:underline wrap-anywhere"
+                href={
+                  "https://github.com/" + app.repo + (app.revision ? "/tree/" + app.revision : "")
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                {app.repo}
+                <ArrowUpRightIcon className="size-3 shrink-0" />
+              </a>
+              {detail && <StoreInstallCount kind="app" item={communityInstallItem(app.id)} />}
+            </div>
           )}
         </div>
       </div>
-      <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
-      <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-        {app.description}
-      </p>
+      {!compact && tiles.length > 0 && (
+        <ScreenshotGallery name={app.name} images={tiles} variant="app" />
+      )}
+      {app.description && (
+        <p
+          className={
+            compact
+              ? "line-clamp-2 text-sm text-muted-foreground wrap-anywhere"
+              : "max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line"
+          }
+        >
+          {app.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -76,7 +118,7 @@ function Listing({ app }: { app: AppListing }) {
 type ShowInstaller = (app: (typeof editors)[number]) => void;
 type CatalogRepo = { repo: string; name: string };
 type Task = { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo };
-type ChatImportResult = { status: "opened" | "failed"; detail?: string };
+type ChatImportResult = { status: "opened" | "declined" | "failed"; detail?: string };
 function githubRepo(url: string) {
   const repo = url
     .trim()
@@ -163,6 +205,10 @@ function AgentSetup({
     setBusy(false);
     onSettled?.({ status: "failed", detail: message });
   }
+  function cancelImport() {
+    onSettled?.({ status: "declined" });
+    close();
+  }
   async function run() {
     if (managed) return chooseInstaller();
     if (signal?.aborted || busy || !valid) return;
@@ -210,12 +256,25 @@ function AgentSetup({
         fail(gt`This computer's server is not connected yet`);
         return;
       }
-      const result = await source({
-        action: task.action,
-        repo,
-        ...(app ? { revision: app.revision } : {}),
-      });
+      const result = await cancellableGet(
+        {
+          action: task.action,
+          repo,
+          ...(app ? { revision: app.revision } : {}),
+        },
+        signal,
+      );
       if (signal?.aborted) return;
+      if (result.cancelled || result.communityAppCliRun?.outcome === "cancelled") {
+        cancelImport();
+        return;
+      }
+      if (result.communityAppCliRun) {
+        const native = result.communityAppCliRun;
+        onSettled?.({ status: "opened", detail: JSON.stringify(native) });
+        close();
+        return;
+      }
       const { workspace, prompt, name: importedName } = result;
       const id = result.id;
       if (!workspace || !prompt || !id) {
@@ -238,7 +297,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      startLocalApp(id, undefined, importedName);
+      await startImportedApp(id, importedName, scopedThreadKey(ref), signal);
       close();
     } catch (e) {
       if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));
@@ -260,7 +319,7 @@ function AgentSetup({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && !busy) cancelImport();
       }}
     >
       <DialogPopup showCloseButton={!busy}>
@@ -272,9 +331,30 @@ function AgentSetup({
         </DialogHeader>
         <DialogPanel>
           {app ? (
-            <Listing app={app} />
+            <Listing app={app} detail />
           ) : catalog ? (
-            <p className="text-sm text-muted-foreground wrap-anywhere">{catalog.repo}</p>
+            <div className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+              {repoOwner(catalog.repo) && (
+                <a
+                  className="hover:text-foreground hover:underline wrap-anywhere"
+                  href={"https://github.com/" + repoOwner(catalog.repo)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @{repoOwner(catalog.repo)}
+                </a>
+              )}
+              {repoOwner(catalog.repo) && <span aria-hidden="true">·</span>}
+              <a
+                className="inline-flex items-center gap-1 hover:text-foreground hover:underline wrap-anywhere"
+                href={"https://github.com/" + catalog.repo}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>{catalog.repo}</span>
+                <ArrowUpRightIcon className="size-3.5 shrink-0" />
+              </a>
+            </div>
           ) : (
             <div className="space-y-2">
               <Input
@@ -303,6 +383,7 @@ function AgentSetup({
               )}
             </div>
           )}
+          {!managed && valid && <TrustNote repo={repo} />}
           {managed ? (
             <p className="text-sm">
               {gt`Use the dedicated ${{ name: managed.name }} installer to get its supported runtime and updates.`}
@@ -341,7 +422,7 @@ function AgentSetup({
           )}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={close}>
+          <Button variant="ghost" disabled={busy} onClick={cancelImport}>
             {gt`Cancel`}
           </Button>
           {managed ? (
@@ -395,10 +476,7 @@ export function ChatGitHubImport({
       initialUrl={repo}
       signal={signal}
       onSettled={onSettled}
-      close={() => {
-        onSettled({ status: "failed" });
-        close();
-      }}
+      close={close}
     />
   );
 }
@@ -478,19 +556,25 @@ export function GitHubImport({
 }
 
 export function CommunityApps({
+  directory,
+  featuredOnly = false,
   query,
   sort,
   empty,
   actions,
 }: {
+  directory: ReturnType<typeof useStoreDirectory>;
+  featuredOnly?: boolean;
   query: string;
   sort: "popular" | "name";
   empty?: ReactNode;
   actions?: ReactNode;
 }) {
   const gt = useGT();
-  const { data, failure } = useStoreDirectory("communityList");
-  const apps = data && (data.listings ?? []);
+  const { data, failure } = directory;
+  const apps =
+    data && (data.listings ?? []).filter((app) => !featuredOnly || app.featured === true);
+  if (featuredOnly && !failure && !apps?.length) return null;
   const rows =
     apps &&
     rankStore(
@@ -503,25 +587,30 @@ export function CommunityApps({
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt`Community apps`}>
-      <StoreSectionTitle action={!query && actions}>{gt`Community apps`}</StoreSectionTitle>
+      <StoreSectionTitle
+        action={!query && (!featuredOnly || !!rows?.length) && actions}
+      >{gt`Community apps`}</StoreSectionTitle>
       {failure ??
         (!apps ? (
           <CommunitySkeleton />
         ) : !rows?.length ? (
           <p className="text-sm text-muted-foreground">
-            {gt`Import a GitHub repo or create an app, then submit it for review from My Apps.`}
+            {gt`Import a GitHub repo or create an app, then publish it to Apps & Mods from My Apps.`}
           </p>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (
-              <article key={app.id} className="space-y-3 rounded-xl border p-4">
-                <Listing app={app} />
-                <div className="flex items-center justify-between">
+              <article key={app.id} className="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+                <Listing app={app} compact={!featuredOnly} />
+                <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <StarIcon className="size-3" />
                     {app.stars.toLocaleString()}
                   </span>
-                  <GitHubGet repo={app.repo} name={app.name} app={app} />
+                  <ReportListing id={app.id} revision={app.revision} />
+                  <div className="ms-auto">
+                    <GitHubGet repo={app.repo} name={app.name} app={app} />
+                  </div>
                 </div>
               </article>
             ))}
@@ -597,6 +686,7 @@ export function AppPublishing({
           )
             return { status: "unavailable", message: githubMessages.changed };
           const staged = await source({ action: "githubUpdate", id });
+          if (staged.cancelled) return { status: "declined", message: gt`Cancelled` };
           const { github: after } = await source({ action: "githubStatus", id });
           const expected = github?.pending ?? github?.update;
           if (

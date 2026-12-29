@@ -103,6 +103,7 @@ vi.mock("~/composerDraftStore", () => ({
   },
 }));
 vi.mock("~/providerInstances", () => ({
+  isProviderConnected: () => true,
   isProviderInstanceHealthy: () => true,
   providerInstanceEntriesFor: () => [
     {

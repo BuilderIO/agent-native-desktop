@@ -387,17 +387,18 @@ export function modProposalGuide(info: {
   return [
     "## Sharing one of the user's changes as a mod (proposal only)",
     "",
-    `The proposal folder is the sole exception to the source path restrictions. Keep the listing summary to one short sentence. Use this only when the user asks to publish, share or export a change they made to ${info.name}. A new chat, even a week later, can do it: the saved history spans every session.`,
+    `The proposal folder is the sole exception to the source path restrictions. Write the listing summary in 2-3 specific, useful sentences, starting with a short summary of what the mod does. Use this only when the user asks to publish, share or export a change they made to ${info.name}. A new chat, even a week later, can do it: the saved history spans every session.`,
     "",
     `1. Read \`${history}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed or imported third-party mods. Never offer them as the user's work.`,
     "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file.",
     "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; a single saved change mixes requested and unrelated work and cannot be separated by whole patch hunks; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
     "4. Include all saved steps of a refinement, even if the last edit replaced an earlier one. The app replays selected edits in save order against the original app. Never run Git or write a patch yourself.",
     `5. For a new listing put only these three files in \`${modProposalFolder}/\` (remove an old mod.json if present):`,
-    '   - `listing.json`: `{"title":"<80 chars max>","summary":"<500 chars max>","tags":["optional","lowercase"],"icon":"<one emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List only the selected edits. To select part of an entry, include "hunks":[1,3] on that entry for the requested whole @@ sections, numbered from 1 across its patch.',
-    "   - `tile-1.png` and `tile-2.png`: two PNG promo tiles, each under 200 KB, with no text metadata. Show the selected change in two distinct, representative screenshots using a synthetic example. Never capture private data, other edits or a live dashboard. Do not use generic or unrelated pictures.",
-    "6. Suggest a name, emoji and two distinct promo images for the requested change. For listing refinements read the current proposal first. Change only the requested fields or images, preserving the patch, entry references and all other artwork. Do not edit the app. Use synthetic content for screenshots, never a live user dashboard.",
-    "7. Never publish. No git commit or push, no GitHub, no publishing to Apps & Mods, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
+    '   - `listing.json`: `{"title":"<2-5 concrete words, 80 chars max>","summary":"<2-3 specific plain-language sentences, 500 chars max: sentence 1 states the concrete user outcome; sentence 2 names the exact app area/control changed and what behaves differently from stock; sentence 3 (optional) notes who it helps or any limit; no vague marketing or internal jargon like draft/preview/patch>","tags":["1-5","lowercase","search-terms"],"icon":"<one distinct emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List only the selected edits. To select part of an entry, include "hunks":[1,3] on that entry for the requested whole @@ sections, numbered from 1 across its patch.',
+    "   - Icon format: Desktop mod proposals render your single emoji from `listing.json` (`icon`) as a badge on the mod's unique tile (file paths, URLs, SVGs and multi-emoji strings are rejected). Pick one original, concrete visual metaphor tied to this mod's action (for example `📐` for spacing checks or `🏷️` for batch rename). Avoid generic defaults (`✨`, `🚀`, `🔧`, `🛠️`) and never use `🖌️` (the tile renderer hides it).",
+    "   - `tile-1.png` and `tile-2.png`: two real, distinct PNG screenshots of the running app (64 to 4096 px per side, each under 200 KB, stripped of all metadata chunks so only standard pixel/color chunks remain - strip `tEXt`, `iTXt`, `zTXt`, `eXIf`, `iCCP` and `tIME`). Never draw fake UI mockups, placeholder cards or solid-color images. Show the selected change in two distinct, representative screenshots using a synthetic example (never private files, emails, names, local paths, other edits or a live dashboard). Tell a clear before/result story (or tightly framed changed control in `tile-1.png` and active result in `tile-2.png`) that stays crisp and legible at ~280-320 px card width. Capture with `agent_native_screenshot` when the app is visible, and inspect both PNGs before validating.",
+    "6. Suggest a compelling action-oriented title, a distinct non-generic emoji icon, two real legible before/result screenshots using safe synthetic examples, and a specific 2-3 sentence summary. For listing refinements read the current proposal first. Change only the requested fields or images, preserving the patch, entry references and all other artwork. Do not edit the app.",
+    "7. Preview and confirm: call `app_open_publish_mod` to validate `.agent-native-proposal/` and open the Desktop Listing preview beside this chat. Fix any reported validation error and call `app_open_publish_mod` again until it succeeds. Then briefly summarize the title, description, icon, included changes and screenshots so the user can inspect the preview and click Export ZIP or Publish on GitHub. Never publish, commit, push, upload or pass an invented confirmation token - only the user's click on the Desktop button authorizes publication.",
     "",
     "The patch, text and tiles must not contain local paths, names, emails, keys, tokens or anything from the user's other changes. The app rejects a proposal that does.",
     "",
@@ -584,7 +585,10 @@ export async function readModProposal(
   base: string,
   edit?: { reviewedDigest: string; title: string; summary: string; icon: string },
   selectedChange?: string,
-): Promise<{ mod: SourceModPackage; listing: ModListing } | undefined> {
+  mode: "complete" | "preview" = "complete",
+): Promise<
+  { mod: SourceModPackage; listing: ModListing; missingScreenshots?: number[] } | undefined
+> {
   if (!NodePath.isAbsolute(workspace) || !commit.test(base))
     throw new Error("Invalid source workspace.");
   const real = await directory(workspace);
@@ -610,8 +614,8 @@ export async function readModProposal(
   const [rawMod, rawListing, tile1, tile2] = await Promise.all([
     missing(readJsonFile(modFile, 4 * 1024 * 1024)),
     readJsonFile(NodePath.join(folder, "listing.json"), 64 * 1024),
-    readBounded(NodePath.join(folder, "tile-1.png"), maxTileBytes),
-    readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes),
+    missing(readBounded(NodePath.join(folder, "tile-1.png"), maxTileBytes)),
+    missing(readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes)),
   ]).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
       throw new Error("Add a listing summary and two screenshots before submitting this mod.", {
@@ -634,12 +638,20 @@ export async function readModProposal(
     (listing.entries.length !== 1 || listing.entries[0]?.sha256 !== selectedChange)
   )
     throw stale("this listing belongs to a different saved change. Keep it separate.");
-  const tiles = [tile1, tile2];
-  tiles.forEach((tile, index) => {
+  const missingScreenshots: number[] = [];
+  const tiles = [tile1, tile2].flatMap((tile, index) => {
+    if (!tile) {
+      missingScreenshots.push(index + 1);
+      return [];
+    }
     const problem = pngProblem(tile);
     if (problem) throw new Error(`tile-${index + 1}.png ${problem}.`);
+    return [tile];
   });
-  if (tile1.equals(tile2)) throw new Error("Choose two different screenshots for your listing.");
+  if (missingScreenshots.length && (mode !== "preview" || edit))
+    throw new Error("Add a listing summary and two screenshots before submitting this mod.");
+  if (tile1 && tile2 && tile1.equals(tile2))
+    throw new Error("Choose two different screenshots for your listing.");
 
   const history = await host.history.list();
   const selected = new Map<string, string>();
@@ -758,6 +770,7 @@ export async function readModProposal(
 
   const proposal = {
     mod,
+    ...(missingScreenshots.length ? { missingScreenshots } : {}),
     listing: {
       title: listing.title,
       summary: listing.summary,

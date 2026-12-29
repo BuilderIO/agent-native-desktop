@@ -9,7 +9,7 @@ export interface WorkspaceAppChatRequest {
 }
 
 export type WorkspaceAppAssistantMention = ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
-  readonly bindCanvas?: (threadId: string) => void;
+  readonly bindCanvas?: (threadId: string) => boolean;
   readonly response?: {
     signal: AbortSignal;
     stopRequested?: AbortSignal;
@@ -28,7 +28,8 @@ interface AssistantMentionTarget {
   readonly environmentId: EnvironmentId;
   readonly editorsOnly?: boolean;
   readonly assistants: readonly AssistantAddress[];
-  readonly canvasHandles?: ReadonlySet<string>;
+  readonly canvasProviders?: ReadonlySet<string>;
+  readonly canvasApps?: ReadonlySet<string>;
   readonly editorRecipients?: readonly (AssistantAddress & {
     readonly editorProvider: ProviderInstanceId;
   })[];

@@ -616,6 +616,13 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+/**
+ * How hard a thread keeps its context small. `eager` compacts the provider session early;
+ * `stateless` starts every new turn in a fresh session. Absent reads as `standard`.
+ */
+export const ThreadCompactionMode = Schema.Literals(["standard", "eager", "stateless"]);
+export type ThreadCompactionMode = typeof ThreadCompactionMode.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -679,6 +686,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  compactionMode: Schema.optional(ThreadCompactionMode),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -970,6 +978,9 @@ export const ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE = "background_work_ru
 
 /** The provider does not have, or no longer offers, the model the turn asked for. */
 export const ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE = "model_unavailable";
+
+/** The AI service refused the account's sign-in (HTTP 401), whichever provider reported it. */
+export const ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE = "api_error_401";
 
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
@@ -3701,6 +3712,7 @@ export const OrchestrationV2Command = Schema.Union([
     interactionMode: ProviderInteractionMode,
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+    compactionMode: Schema.optional(ThreadCompactionMode),
     toolOverrides: Schema.optional(ThreadToolOverrides),
     reviewPullRequest: Schema.optional(
       Schema.Struct({
@@ -3894,6 +3906,7 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    compactionMode: Schema.optional(ThreadCompactionMode),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
@@ -4035,6 +4048,7 @@ export const OrchestrationV2Command = Schema.Union([
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
+    expectedStoppedRunId: Schema.optional(Schema.NullOr(RunId)),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
@@ -4122,6 +4136,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.start"),
+    modelSelection: Schema.optional(ModelSelection),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,

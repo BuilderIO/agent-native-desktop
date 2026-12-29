@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
@@ -19,9 +20,22 @@ import { withLocalModWork } from "./LocalModActivity.ts";
 import { savedAppsChanged } from "./savedAppsChange.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
-import { modSlug, publishModRepository } from "./ModRepository.ts";
+import {
+  PERSONAL_MODS_REPO,
+  canonicalModBundle,
+  declaredModHosts,
+  exportModZip,
+  publishModRepository,
+} from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
+import {
+  BlockedModError,
+  ModCheckUnavailable,
+  createCommunitySafety,
+  patchSha,
+  type CommunityModOrigin,
+} from "./CommunitySafety.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
@@ -78,11 +92,24 @@ import {
   createEditorBuildTools,
   EditorPrerequisiteError,
 } from "./EditorBuildTools.ts";
-import { createCliApps } from "./CliApps.ts";
+import { verifyPublicGitHubRevision } from "./GitHubProvenance.ts";
+import { createCommunityAppCli } from "./CommunityAppCli.ts";
+import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
-import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import {
+  checkListing,
+  createGitHubApps,
+  type GitHubRevocationOptions,
+  type GitHubRevocationSkipContext,
+} from "./GitHubApps.ts";
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
-import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
+import {
+  communityAppListingPrompt,
+  communityCaps,
+  createCommunityApps,
+  slugify,
+  type CommunityTransport,
+} from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
@@ -129,7 +156,13 @@ import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
-import { previewGitHubMod } from "./ModGitHubSource.ts";
+import {
+  previewGitHubMod,
+  previewModZip,
+  UnsupportedModError,
+  type GitHubModPreview,
+} from "./ModGitHubSource.ts";
+import { createFullSourceImports, NotFullSourceError } from "./FullSourceImport.ts";
 import {
   createPreviewTeamService,
   TeamModError,
@@ -166,14 +199,22 @@ import { AppSetting } from "@t3tools/contracts/agentNativeApps";
 import { reviewedCommands } from "@t3tools/contracts/reviewedMods";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
-import { CheckpointConflictError } from "./Checkpoints.ts";
+import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
 
 const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
+const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
+const isUnverified = Schema.is(CheckpointUnverifiedError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
-function conflictReply(error: unknown): { conflict: true } {
+function conflictReply(
+  error: unknown,
+): { conflict: true } | { restoreBlocked: true } | { restoreIssue: "unverified" | "offline" } {
+  if (isModCheckUnavailable(error)) return { restoreIssue: "offline" };
+  if (isUnverified(error)) return { restoreIssue: "unverified" };
+  if (isBlockedMod(error)) return { restoreBlocked: true };
   if (isCheckpointConflict(error)) return { conflict: true };
   throw error;
 }
@@ -188,9 +229,22 @@ async function proposalStamp(folder: string, names: readonly string[], identifie
       ),
     ),
   );
-  return files.slice(0, identifiers).some(Boolean)
+  const stamp = files.slice(0, identifiers).some(Boolean)
     ? NodeCrypto.hash("sha256", JSON.stringify(files))
     : "";
+  // listing.json and the artwork are required. Other identifiers (mod.json) are optional.
+  return {
+    stamp,
+    complete: !!files[0]?.[0] && files.slice(identifiers).every((file) => !!file?.[0]),
+  };
+}
+
+function modListingStamp(workspace: string) {
+  return proposalStamp(
+    NodePath.join(workspace, modProposalFolder),
+    ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+    2,
+  );
 }
 
 async function chooseFolder(
@@ -447,6 +501,9 @@ export const sourceRequest = Schema.Struct({
     "cliRemoveMod",
     "appOpened",
     "localWorkspace",
+    "localDraftState",
+    "localCheckImport",
+    "localOpenPreview",
     "localPreview",
     "localOpen",
     "localSave",
@@ -454,12 +511,14 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localStartBuild",
     "localRename",
     "localViewOpen",
     "localViewBounds",
     "localViewClose",
     "localVerify",
     "modProposal",
+    "modExportZip",
     "modSubmit",
     "modPublish",
     "modWithdraw",
@@ -467,10 +526,18 @@ export const sourceRequest = Schema.Struct({
     "modRefresh",
     "modDownload",
     "modUrlPreview",
+    "modFilePreview",
+    "modFullSourceRun",
+    "modCheck",
+    "modFitSource",
+    "modReport",
+    "modRevoked",
+    "modTrialBlocked",
     "githubImport",
     "githubStatus",
     "githubUpdate",
     "communityList",
+    "communityReport",
     "communityPreview",
     "communityDraft",
     "communityStamp",
@@ -624,6 +691,7 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeExternalHandySnippets",
     "nativeReloadStatus",
     "nativeReload",
     "nativeReloadAuto",
@@ -640,6 +708,8 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  trialId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
+  inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
       thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
@@ -669,13 +739,20 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  draftOnly: Schema.optional(Schema.Boolean),
+  buildThread: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   includeDestination: Schema.optional(Schema.Boolean),
   account: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  modPath: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+  // Community mods made for another version. Git or the adapted diff must still apply.
+  fit: Schema.optional(Schema.Boolean),
+  fitPatch: Schema.optional(text),
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   listingEdit: Schema.optional(
     Schema.Struct({
       title: Schema.String.check(Schema.isMaxLength(80)),
@@ -683,8 +760,16 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.String.check(Schema.isMaxLength(16)),
     }),
   ),
-  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  snippets: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        phrase: Schema.String.check(Schema.isMaxLength(2000)),
+        value: Schema.String.check(Schema.isMaxLength(2000)),
+      }),
+    ).check(Schema.isMaxLength(1000)),
+  ),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -784,11 +869,33 @@ export function createSourceLauncher(
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const github = createGitHubApps(NodePath.join(root, "projects"), apps);
+  const checkRevoked = (sha: string, options?: GitHubRevocationOptions) =>
+    community.checkRevoked(sha, options);
+  const checkRevokedStrict = async (sha: string): Promise<void> => {
+    await community.checkRevoked(sha);
+  };
+  const github = createGitHubApps(NodePath.join(root, "projects"), apps, { checkRevoked });
+  const communityAppCli = createCommunityAppCli({
+    checkRevoked: checkRevokedStrict,
+    env: cliEnvironment,
+  });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
+  const safety = createCommunitySafety(root, transport, async (id) => {
+    if (id === "t3") return editions.savedModVersion();
+    if (id === "mailcraft-browser") return browserMail?.savedModVersion("mailcraft");
+    return editorEditions.savedModVersion(id);
+  });
+  const fullSource = createFullSourceImports({
+    checkRevoked: safety.checkRevoked,
+    checkAppRevoked: checkRevokedStrict,
+    trash: async (dir) => (await import("electron")).shell.trashItem(dir),
+  });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
-  const community = createCommunityApps(apps, github, transport ? { transport } : {});
-  const cli = createCliApps();
+  const community = createCommunityApps(apps, github, {
+    ...(transport ? { transport } : {}),
+    cacheDir: root,
+  });
+  const cli = createCliApps(undefined, safety);
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
   // oxlint-disable-next-line effecttsgo/global-timers -- The polling timer belongs to the launcher and stops on disposal.
@@ -898,14 +1005,21 @@ export function createSourceLauncher(
       .map((id): [string, NativeReloadAdapter] => [
         id,
         {
-          // A terminal can hold the user's sessions, so Desktop never asks it to quit.
-          canQuit: id !== "ghostty" && id !== "meetily",
+          // Leave terminals and recording apps running until the user quits them.
+          canQuit:
+            id !== "ghostty" &&
+            id !== "handy" &&
+            id !== "meetily" &&
+            id !== "openwhispr" &&
+            id !== "anarlog" &&
+            id !== "kdenlive",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            if (pid)
+            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
+            if (pid && id !== "kdenlive")
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -972,9 +1086,12 @@ export function createSourceLauncher(
         basePatchesDir: editorModsDir,
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
+        community: safety,
+        browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    community: safety,
     resolveSpec(id) {
       const spec = editorSourceById(id);
       return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
@@ -982,7 +1099,10 @@ export function createSourceLauncher(
         : spec;
     },
     async beforeEditionSwitch(id) {
-      if (id === "mailcraft") await mailcraft?.requireClosed();
+      if (id === "mailcraft") {
+        await splitMail();
+        await mailcraft?.requireClosed();
+      }
     },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
@@ -1001,6 +1121,104 @@ export function createSourceLauncher(
   });
   const packageEditions = (id: string) =>
     id === "mailcraft" && browserMail ? browserMail : editorEditions;
+  // Only launch paths use this gate. Status, rollback and the verified original stay available.
+  const stockSessions = new Map<string, symbol>();
+  const blockedSessions = new Map<string, symbol>();
+  // A missing dirty-probe reply never proves that the pane is empty. Once the
+  // protocol has resolved any edition (including stock), always ask before replacing it.
+  const firstDocument = new Map<string, "blocked" | "resolved">();
+  const placements = new Map<string, symbol>();
+  async function confirmBlockedClose(id: string, owner?: Electron.WebContents) {
+    if (id !== "opencode" && id !== "actual-budget") return true;
+    const { m } = await import("../i18n/messages.ts");
+    return showSetupDialog(
+      {
+        type: "warning",
+        message:
+          id === "opencode"
+            ? m(msg("Close OpenCode? Running agents may be interrupted."))
+            : m(msg("Close Actual Budget? Unsaved changes may be lost.")),
+        buttons: [m(msg("Continue")), m(msg("Cancel"))],
+        defaultId: 1,
+        cancelId: 1,
+      },
+      owner,
+    );
+  }
+  // A restore replaces the saved origin list. Quarantine a withdrawn session
+  // before losing that evidence, without closing unsaved work or a replacement tab.
+  async function protectRunningTab(app: string) {
+    const running = tabs.get(app);
+    const token = running?.sessionToken?.();
+    if (
+      !running ||
+      !token ||
+      stockSessions.get(app) === token ||
+      blockedSessions.get(app) === token
+    )
+      return;
+    try {
+      await safety.assertAllowed(app, false, editorEditions.previewActive(app));
+    } catch (error) {
+      if (!isBlockedMod(error) || running.sessionToken?.() !== token) return;
+      blockedSessions.set(app, token);
+      placements.delete(app);
+      running.hideSession?.(token);
+    }
+  }
+  async function splitMail() {
+    const browser = await browserMail?.modVersion("mailcraft");
+    if (browser)
+      await safety.separateBrowserMail(
+        browser,
+        await editorEditions.modVersion("mailcraft"),
+        await browserMail?.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", true),
+      );
+  }
+  async function currentEdition(app: string) {
+    if (app === "t3") return editions.phoneVersion();
+    if (app === "mailcraft-browser") return browserMail?.modVersion("mailcraft");
+    if (app === "mailcraft") await splitMail();
+    return editorEditions.modVersion(app);
+  }
+  async function revokedMods(id?: string) {
+    if (!id || id === "mailcraft") await splitMail();
+    const blocked = await safety.revokedInstalls(
+      currentEdition,
+      id === "mailcraft" ? undefined : id,
+    );
+    return blocked.filter(
+      (item) => !id || item.app === id || (id === "mailcraft" && item.app === "mailcraft-browser"),
+    );
+  }
+  async function checkSavedMods(app: string) {
+    if (await currentEdition(app)) await safety.assertAllowed(app);
+  }
+  async function afterRollback(app: string, before: string | undefined) {
+    const after = await currentEdition(app);
+    if (!after) await safety.removed(app);
+    else if (before && before !== after) await safety.rolledBack(app, before);
+  }
+  async function launchEdition(id: string, editions = editorEditions) {
+    const active = await editions.activeDist(id);
+    if (active && !active.original) {
+      if (id === "mailcraft") await splitMail();
+      await safety.assertAllowed(
+        editions === browserMail ? "mailcraft-browser" : id,
+        false,
+        active.preview,
+      );
+    }
+    return active;
+  }
+  // A separate request for the original's assets says nothing about the running tab.
+  async function launchTabEdition(id: string) {
+    const session = tabs.get(id)?.sessionToken?.();
+    const active = await launchEdition(id);
+    if (session && (!active || active.original)) stockSessions.set(id, session);
+    return active;
+  }
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
   function runtimeHandler(id: string, dist: string) {
     if (id !== "opendesign" && id !== "presenton") return undefined;
@@ -1015,11 +1233,11 @@ export function createSourceLauncher(
   }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
-    activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
+    activeFrontendDist: () => launchTabEdition("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
     onFallback: () => reportFallback("OpenCode"),
-    activeFrontendDist: () => editorEditions.activeDist("opencode"),
+    activeFrontendDist: () => launchTabEdition("opencode"),
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
@@ -1045,8 +1263,9 @@ export function createSourceLauncher(
         readonly expectedSession?: symbol;
       }): Promise<boolean | void>;
       sessionToken?(): symbol | undefined;
+      hideSession?(token: symbol): void;
       unsavedTarget?(): UnsavedViewTarget | undefined;
-      checkUnsaved?(): Promise<boolean>;
+      checkUnsaved?(): Promise<boolean | undefined>;
     }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
@@ -1064,18 +1283,18 @@ export function createSourceLauncher(
     tabs.set(
       "actual-budget",
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
-        editorEditions.activeDist("actual-budget"),
+        launchTabEdition("actual-budget"),
       ),
     );
     tabs.set(
       "pireel",
-      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+      createPireel(NodePath.join(root, "pireel"), () => launchTabEdition("pireel")),
     );
     tabs.set(
       "opendaw",
       createOpenDaw({
         root: NodePath.join(root, "opendaw"),
-        activeDist: () => editorEditions.activeDist("opendaw"),
+        activeDist: () => launchTabEdition("opendaw"),
       }),
     );
   }
@@ -1100,7 +1319,18 @@ export function createSourceLauncher(
     ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
-  const editions = createSourceEditions(NodePath.join(root, "t3-source"));
+  let t3WaitingSince = 0;
+  const editions = createSourceEditions(
+    NodePath.join(root, "t3-source"),
+    undefined,
+    (waiting) => {
+      if (!waiting && !t3WaitingSince) return;
+      // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
+      t3WaitingSince = waiting ? Date.now() : 0;
+      reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
+    },
+    safety,
+  );
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   // The Store's installed apps live in the window, which reports them here.
   let installedOnMac: ReadonlyArray<string> = [];
@@ -1135,6 +1365,7 @@ export function createSourceLauncher(
       return result;
     },
     async ({ id, version }) => {
+      if (id === "t3" || phoneEditors.includes(id)) await checkSavedMods(id);
       if (id === "t3" && t3Supported) {
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
@@ -1143,6 +1374,7 @@ export function createSourceLauncher(
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
       if (phoneEditors.includes(id))
         return { files: await editorEditions.phoneAssets(id, version) };
+      await github.assertAllowed(id, false);
       return apps.phoneAssets(id, version);
     },
   );
@@ -1171,6 +1403,7 @@ export function createSourceLauncher(
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
+      if (clientDir) await safety.assertAllowed("t3");
       if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
       const result = await buildT3Standalone({
@@ -1192,7 +1425,11 @@ export function createSourceLauncher(
   async function standaloneStatus() {
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
-    const clientDir = await editions.current();
+    const clientDir = await editions.current().catch((error: unknown) => {
+      if (isBlockedMod(error)) return null;
+      throw error;
+    });
+    if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
     const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
     return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
   }
@@ -1238,7 +1475,7 @@ export function createSourceLauncher(
   const team = createModCatalog(
     NodePath.join(root, "team-catalog"),
     gitDir,
-    undefined,
+    fetchStoreDownload,
     hostCapabilities,
   );
   const base = store.list()[0]!.base;
@@ -1307,6 +1544,7 @@ export function createSourceLauncher(
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
+    if (path) await safety.assertAllowed("t3", false, preview);
     refreshSidebar = undefined;
     openingCustomClient = !!path;
     view ??= createT3View(
@@ -1529,9 +1767,11 @@ export function createSourceLauncher(
         );
         for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
+          const packageId = "id" in patch ? patch.id : patch.mod?.id;
           result.push({
             appId: spec.id,
             id,
+            ...(packageId && { packageId }),
             name: patch.name,
             description: patch.description,
             patch: entry.text,
@@ -1717,7 +1957,10 @@ export function createSourceLauncher(
             ),
           ),
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else {
+        if (change.operation === "undo") await protectRunningTab(appId);
+        await editorEditions.applyReviewed(appId, change);
+      }
     },
   });
   function requireMod(mod: unknown) {
@@ -1738,6 +1981,69 @@ export function createSourceLauncher(
     service: localTeamOnly ? previewTeam : teamServiceFor?.(environmentId),
     preview: !!previewTeam,
   });
+  // What the person chose to try on this run, by app and patch.
+  const trying = new Set<string>();
+  /**
+   * Untested code is the person's own choice. The host asks in a native prompt, so no page or
+   * agent can answer for them. It never replaces the safety checks.
+   */
+  async function allowUntested(
+    app: string,
+    origin: CommunityModOrigin,
+    owner?: Electron.WebContents,
+  ) {
+    const key = app + ":" + origin.sha;
+    if (trying.has(key)) return true;
+    if (!owner || owner.isDestroyed()) return false;
+    const { m } = await import("../i18n/messages.ts");
+    const approved = await showSetupDialog(
+      {
+        type: "warning",
+        message: m(msg`Try “${{ title: origin.title }}” in your app?`),
+        detail: m(
+          msg`This mod has not been tested with your version. Its code can use the app’s access to your files and data. You check the change before keeping it.`,
+        ),
+        buttons: [m(msg("Try in app")), m(msg("Cancel"))],
+        defaultId: 1,
+        cancelId: 1,
+      },
+      owner,
+    );
+    if (approved) trying.add(key);
+    return approved;
+  }
+  // Opened ZIPs stay in memory, so what the person previewed is exactly what gets staged.
+  const openedMods = new Map<string, GitHubModPreview>();
+  async function unavailableOnWindows(): Promise<never> {
+    const { m } = await import("../i18n/messages.ts");
+    throw new Error(
+      m(msg("Installing full apps and mods from source isn’t available on Windows yet.")),
+    );
+  }
+  // An app or a file the in-editor route cannot take goes to the full-source route instead.
+  async function previewOrFullSource<T extends GitHubModPreview>(
+    inEditor: () => Promise<T>,
+    full: () => Promise<Awaited<ReturnType<typeof fullSource.fromLink>>>,
+  ) {
+    try {
+      return { modUrl: await inEditor() };
+    } catch (error) {
+      if (!(error instanceof UnsupportedModError)) throw error;
+      if (windows) return unavailableOnWindows();
+      // A package the full-source route cannot read either keeps the first, more specific, answer.
+      return {
+        fullSource: await full().catch((reason) => {
+          throw reason instanceof NotFullSourceError ? error : reason;
+        }),
+      };
+    }
+  }
+  const linkedMod = async (link: string) => {
+    if (!link.startsWith("file:")) return previewGitHubMod(link);
+    const opened = openedMods.get(link.slice(5));
+    if (!opened) throw new Error("Choose the ZIP again.");
+    return opened;
+  };
   async function submitTeam(
     service: TeamModService,
     preview: boolean,
@@ -1871,6 +2177,7 @@ export function createSourceLauncher(
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
         if (automatic) reportReplay("running");
         try {
+          await checkSavedMods("t3");
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
         } catch (error) {
@@ -1907,10 +2214,13 @@ export function createSourceLauncher(
     }
   }
   // A stock app, or one rolled back to stock, has nothing saved to republish.
-  async function rebuildable(id: string) {
-    return id === "t3"
-      ? !!(await editions.status()).saved
-      : !!(await editorEditions.status(id)).rebuildable;
+  async function buildOptions(id: string) {
+    if (id === "t3") return { rebuildable: !!(await editions.status()).saved };
+    const status = await editorEditions.status(id);
+    return {
+      rebuildable: !!status.rebuildable && !status.preview && !status.updatePending,
+      ...(status.updatePending && { updatePending: true }),
+    };
   }
   async function productionBuild(
     id: string,
@@ -1919,7 +2229,7 @@ export function createSourceLauncher(
   ) {
     if (command === "pause" || command === "resume") {
       await builds.setPaused(id, command === "pause");
-    } else if (command === "rebuild" && (await rebuildable(id))) {
+    } else if (command === "rebuild" && (await buildOptions(id)).rebuildable) {
       await builds.rebuild(id, () =>
         withLocalModWork(async () => {
           if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
@@ -1932,7 +2242,7 @@ export function createSourceLauncher(
     const status = await builds.status(id);
     return {
       ...status,
-      rebuildable: await rebuildable(id),
+      ...(await buildOptions(id)),
       building:
         status.building ||
         installer.active(id) ||
@@ -1982,10 +2292,12 @@ export function createSourceLauncher(
                 void activatePending();
               }
             } else {
+              await protectRunningTab(app);
               await editorEditions.restorePersonal(app, source, before);
             }
             return true;
           },
+          safety,
         ).then((personal) => ({ personal }));
       return input.operation === "restore" ? withLocalModWork(sync) : sync();
     }
@@ -2031,6 +2343,16 @@ export function createSourceLauncher(
       pending?.abort();
       return Promise.resolve({ cancelled: !!pending });
     }
+    if (request.action === "modFullSourceRun" || request.action === "githubImport") {
+      if (disposed || !owner || owner.isDestroyed() || !request.requestId)
+        return Promise.reject(new Error("Review this mod again."));
+      return gets.run(
+        request.action + ":" + request.requestId,
+        request.requestId,
+        owner,
+        (signal) => withLocalModWork(() => dispatch(request, owner, undefined, commit, signal)),
+      );
+    }
     if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
@@ -2070,8 +2392,8 @@ export function createSourceLauncher(
       const install = id && supportsRuntime(id) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
-        gets.start(id, requestId, owner, (signal, beforePublish) =>
-          install(NodePath.join(root, id), signal, beforePublish),
+        gets.start(id, requestId, owner, (signal, beforePublish, report) =>
+          install(NodePath.join(root, id), signal, beforePublish, report),
         ),
       );
     }
@@ -2091,10 +2413,14 @@ export function createSourceLauncher(
       case "installRevision":
       case "localList":
       case "githubStatus":
+      case "communityReport":
       case "communityList":
       case "communityStamp":
       case "teamList":
       case "modDirectory":
+      case "modReport":
+      case "modTrialBlocked":
+      case "modRevoked":
       case "modRefresh":
       case "blenderStatus":
       case "appflowyStatus":
@@ -2153,6 +2479,10 @@ export function createSourceLauncher(
     }
   >();
 
+  // Keep the live saved window while the person tries an update. Closing a
+  // preview must never close a document open in the saved edition.
+  const localViewKey = (id: string, url: string) =>
+    URL.parse(url)?.hostname === id + "-saved.localapp.invalid" ? id : id + ":preview";
   function closeLocalAppView(appId: string) {
     const entry = localAppViews.get(appId);
     if (!entry) return;
@@ -2165,7 +2495,8 @@ export function createSourceLauncher(
 
   function captureLocalAppView(tabId: string, targetOwner: Electron.WebContents) {
     const localId = tabId.startsWith("local:") ? tabId.slice("local:".length) : tabId;
-    const entry = localAppViews.get(localId);
+    const preview = localAppViews.get(localId + ":preview");
+    const entry = preview?.rect ? preview : localAppViews.get(localId);
     if (!entry || entry.owner !== targetOwner || !entry.loaded) return undefined;
     const window =
       !targetOwner.isDestroyed() && Electron.BrowserWindow.fromWebContents(targetOwner);
@@ -2217,8 +2548,12 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      inactivePreviewId,
+      trialId,
       chatSave,
       reviewedUrl,
+      draftOnly,
+      buildThread,
       displayName,
       frequency,
       id,
@@ -2236,10 +2571,15 @@ export function createSourceLauncher(
       includeDestination,
       selectedChange,
       account,
+      modPath,
       modUrl,
+      fit,
+      fitPatch,
+      reason,
       listingEdit,
       receiptId,
       profileEditId,
+      snippets,
       checkpointId,
       teamKey,
       teamBase,
@@ -2258,7 +2598,9 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
     commit?: (flip: () => void) => void | Promise<void>,
+    transferSignal?: AbortSignal,
   ) {
+    transferSignal?.throwIfAborted();
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
     let notified = false;
@@ -2278,13 +2620,70 @@ export function createSourceLauncher(
         // The window can close while tools are being prepared.
       }
     }
-    async function currentStoreMod(app: string) {
+    const originOf = (
+      mod: SourceModPackage,
+      source: { repo?: string; revision?: string } = {},
+    ): CommunityModOrigin => {
+      const hosts = declaredModHosts(mod);
+      return {
+        sha: patchSha(mod.patch),
+        title: mod.name,
+        ...(source.repo && { repo: source.repo }),
+        ...(source.revision && { revision: source.revision }),
+        ...(hosts.length ? { hosts } : {}),
+      };
+    };
+    /** The listed or linked mod the person chose, re-read so the bytes cannot change. */
+    async function chosenCommunityMod(app: string) {
+      if (modUrl) {
+        const preview = await linkedMod(modUrl);
+        if (preview.digest !== reviewedDigest || preview.mod.app !== app)
+          throw new Error(
+            modUrl.startsWith("file:")
+              ? "This ZIP changed. Choose it again."
+              : "This mod changed on GitHub. Review it again.",
+          );
+        const origin = originOf(preview.mod, preview.source.repo ? preview.source : {});
+        return {
+          mod: preview.mod,
+          origin: preview.hosts ? { ...origin, hosts: preview.hosts } : origin,
+          proven: false,
+        };
+      }
+      const entry = await currentStoreEntry(app);
+      // Only the Store can call a combination proven. Anything it does not say is not.
+      const proven = (entry as { installable?: unknown }).installable === true;
+      return { mod: entry.mod, origin: originOf(entry.mod, entry), proven };
+    }
+    /** An adapted diff may only touch the files the published mod touches. */
+    async function communityInput(mod: SourceModPackage, origin: CommunityModOrigin) {
+      await safety.check(mod.patch, origin);
+      if (fitPatch === undefined) return mod.patch;
+      const allowed = extractPatchFiles(mod.app, mod.patch);
+      const files = extractPatchFiles(mod.app, fitPatch);
+      if (!fit || !files || !allowed || files.some((file) => !allowed.includes(file)))
+        throw new Error("The adapted change edits other files. Your app is unchanged.");
+      await safety.check(fitPatch, origin);
+      return fitPatch;
+    }
+    /** The final diff is what runs. It passes the fixed checks again right before that. */
+    async function recheckCommunity(app: string, patch: () => Promise<string> | string) {
+      const origin = await safety.pending(app);
+      await checkSavedMods(app);
+      if (origin) {
+        const finalPatch = await patch();
+        await safety.check(finalPatch, origin);
+        await safety.checked(app, origin, finalPatch);
+      }
+      return !!origin;
+    }
+    async function currentStoreEntry(app: string) {
       if (!owner || owner.isDestroyed() || !reviewedDigest) throw new Error("Refresh Apps & Mods.");
       const entry = (await modReview.list()).find(
         (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
       );
       if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh Apps & Mods.");
-      return entry.mod;
+      return entry;
     }
     if (action === "captureView") {
       if (!captureKind) {
@@ -2739,7 +3138,7 @@ export function createSourceLauncher(
       if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
       if (action === "mailcraftPreviousMailbox" && !mailboxId)
         return { mailcraftCopies: await mailcraft.listMailboxes() };
-      const active = await editorEditions.activeDist("mailcraft");
+      const active = await launchEdition("mailcraft");
       if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
         throw new Error(m(msg("Keep or discard your MailCraft changes before opening the app.")));
@@ -2957,6 +3356,11 @@ export function createSourceLauncher(
       const result = await consumeGhosttyDraft(nativeExternalApps.profileDir("ghostty"), slug);
       return { ghosttyPrompt: result.ok ? result.draft.prompt : null };
     }
+    if (action === "nativeExternalHandySnippets") {
+      return {
+        liveSnippets: await nativeExternalApps.handyLiveSnippets({ snippets, on: enabled }),
+      };
+    }
     if (
       action === "nativeExternalStatus" ||
       action === "nativeExternalInstall" ||
@@ -2989,6 +3393,11 @@ export function createSourceLauncher(
                 repairOnly === true,
               ),
             }));
+          }
+          if (id === "compositor" && consented === true) {
+            if (!owner || owner.isDestroyed() || owner.getType() !== "window")
+              throw new Error("Confirm the update in the Compositor window.");
+            return { nativeExternal: await nativeExternalApps.updateCompositor() };
           }
           return { nativeExternal: await nativeExternalApps.install(id) };
         } finally {
@@ -3024,7 +3433,7 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
+        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -3052,14 +3461,186 @@ export function createSourceLauncher(
         throw new Error("Review the current submission before withdrawing.");
       return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
-    if (action === "modDirectory")
+    if (action === "modDirectory") {
+      const { managed, linkedMods } = await modReview.directory();
       return {
-        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+        publicMods: managed.map((row) => ({ ...row, digest: proposalHash(row) })),
+        linkedMods,
       };
+    }
     if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
+    if (action === "modCheck") {
+      if (!id || reviewedPatch === undefined)
+        throw new Error("Review the changes before building.");
+      const origin = await safety.pending(id);
+      if (!origin) throw new Error("Add this mod again.");
+      const found = await safety.check(reviewedPatch, origin);
+      return { safety: { warnings: found.warnings, hosts: found.hosts, files: found.files } };
+    }
+    if (action === "modFitSource") {
+      if (!id || !owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Refresh Apps & Mods.");
+      const { mod, origin } = await chosenCommunityMod(id);
+      await safety.check(mod.patch, origin);
+      const paths = extractPatchFiles(mod.app, mod.patch);
+      if (!paths) throw new Error("This mod changes files outside the app's source folders.");
+      // The failed clean apply already prepared this source.
+      const workspace = await NodeFS.promises.realpath(
+        id === "t3" ? await editions.prepare() : await editorEditions.prepare(id),
+      );
+      const files: { path: string; content: string }[] = [];
+      let size = mod.patch.length;
+      for (const path of paths) {
+        const file = NodePath.join(workspace, path);
+        const real = await NodeFS.promises.realpath(file).catch(() => undefined);
+        // A new file has no current content. A link could point at something private.
+        if (real === undefined) continue;
+        if (real !== file) throw new Error("This mod can’t be adapted to your copy.");
+        const content = await NodeFS.promises.readFile(file, "utf8");
+        size += content.length;
+        if (size > 180_000) throw new Error("This mod is too large to adapt to your version.");
+        files.push({ path, content });
+      }
+      return { fitSource: { patch: mod.patch, files } };
+    }
+    if (action === "modTrialBlocked") {
+      if (!id) throw new Error("Choose an app.");
+      const pending = await safety.pending(id);
+      if (!pending || (trialId && !editorEditions.previewActive(id)))
+        return { blocked: false, ...(trialId && { trialEnded: true }) };
+      try {
+        await safety.assertInstalledAllowed([pending]);
+        return { blocked: false };
+      } catch (error) {
+        if (isBlockedMod(error)) return { blocked: true };
+        throw error;
+      }
+    }
+    if (action === "modRevoked")
+      return {
+        revoked: (await revokedMods(id)).map((item) =>
+          item.app === "mailcraft-browser" ? { ...item, app: "mailcraft", browser: true } : item,
+        ),
+      };
+    if (
+      action === "productionBuild" ||
+      action === "standaloneOpen" ||
+      action === "standaloneInstall" ||
+      action === "reopenT3" ||
+      action === "editorUpgrade" ||
+      action === "editorInstall"
+    )
+      await checkSavedMods(id ?? "t3");
+    if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
+      const app = action === "rollback" ? "t3" : id;
+      const blocked = await revokedMods(app);
+      if (app === "mailcraft" && browserMail && checkpointId === "original") {
+        if (
+          !blocked.some((item) => item.app === "mailcraft-browser" && item.sha === reviewedDigest)
+        )
+          throw new Error("The saved version changed. Refresh Apps & Mods.");
+        await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
+        return await browserMail.restoreCheckpoint(app, "original");
+      }
+      if (
+        app === "mailcraft" &&
+        browserMail &&
+        blocked.some(
+          (item) => item.app === "mailcraft-browser" && item.latest && item.sha === reviewedDigest,
+        )
+      ) {
+        const before = await currentEdition("mailcraft-browser");
+        const result = await browserMail.rollback(app);
+        await afterRollback("mailcraft-browser", before);
+        return result;
+      }
+      if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
+        throw new Error("The saved version changed. Refresh Apps & Mods.");
+    }
+    if (action === "modReport") {
+      if (!repo || !revision || !reason?.trim())
+        throw new Error("Say what is wrong with this mod.");
+      await safety.report(repo, revision, reason.trim(), receiptId);
+      return {};
+    }
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
-      return { modUrl: await previewGitHubMod(modUrl) };
+      return await previewOrFullSource(
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
+        () => fullSource.fromLink(modUrl),
+      );
+    }
+    if (action === "modFilePreview") {
+      if (!owner || owner.isDestroyed()) throw new Error("Open Apps & Mods and try again.");
+      const { dialog } = await import("electron");
+      const picked = await dialog.showOpenDialog({
+        properties: ["openFile", "noResolveAliases"],
+        filters: [{ name: "Mod ZIP", extensions: ["zip"] }],
+      });
+      const file = picked.canceled ? undefined : picked.filePaths[0];
+      if (!file) return {};
+      const stat = await NodeFS.promises.lstat(file);
+      if (!stat.isFile() || stat.size > 4 * 1024 * 1024)
+        throw new Error("Choose a mod ZIP made by an-mod share.");
+      const bytes = await NodeFS.promises.readFile(file);
+      return await previewOrFullSource(
+        async () => {
+          const preview = previewModZip(bytes);
+          openedMods.set(preview.digest, preview);
+          return preview;
+        },
+        () => fullSource.fromZip(bytes),
+      );
+    }
+    if (action === "modFullSourceRun") {
+      if (windows) return unavailableOnWindows();
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Review this mod again.");
+      const result = await fullSource.run(
+        reviewedDigest,
+        async (review) => {
+          const { m } = await import("../i18n/messages.ts");
+          transferSignal?.throwIfAborted();
+          const account = review.source.repo.split("/")[0];
+          return showSetupDialog(
+            {
+              type: "warning",
+              message: m(msg`Install and open “${{ title: review.title }}”?`),
+              detail: [
+                account
+                  ? m(
+                      msg`Only install if you trust @${{ account }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+                    )
+                  : m(
+                      msg`Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.`,
+                    ),
+                m(
+                  msg`The app comes from ${{ repo: review.repo + "@" + review.appRevision.slice(0, 12) }}. Continue only if you trust the app and the mod. Setup can install packages and run the app on your computer.`,
+                ),
+              ].join("\n\n"),
+              buttons: [m(msg("Continue")), m(msg("Cancel"))],
+              defaultId: 1,
+              cancelId: 1,
+            },
+            owner,
+            transferSignal,
+          ).then(
+            (approved) => approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted,
+          );
+        },
+        transferSignal ? { signal: transferSignal } : undefined,
+      );
+      transferSignal?.throwIfAborted();
+      // An app with nothing to run is shown as the folder it really is, never as installed.
+      if (result.outcome === "source") {
+        const { shell } = await import("electron");
+        shell.showItemInFolder(result.folder);
+      }
+      return { fullSourceRun: result };
     }
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
@@ -3070,6 +3651,7 @@ export function createSourceLauncher(
     if (
       action === "teamSubmit" ||
       action === "modProposal" ||
+      action === "modExportZip" ||
       action === "modSubmit" ||
       action === "modPublish"
     ) {
@@ -3078,6 +3660,10 @@ export function createSourceLauncher(
       if (id === "t3") await editions.diff(expectedWorkspace);
       else await editorEditions.diff(id, expectedWorkspace);
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
+      // An app can change its bundled patches without changing its version number.
+      // Keep edits, exports and submissions subject to the original verification.
+      if (action === "modProposal" && !listingEdit && editorBase?.matchesSpec === false)
+        return { updatePending: true };
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
       if (
@@ -3085,65 +3671,234 @@ export function createSourceLauncher(
         (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
       )
         throw new Error("Open the listing before editing.");
+      // Taken before the read, so a change made during it still counts as newer.
+      const read =
+        action === "modProposal" && !listingEdit
+          ? await modListingStamp(expectedWorkspace)
+          : undefined;
       const proposal = await readModProposal(
         expectedWorkspace,
         id,
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
         selectedChange,
+        action === "modProposal" && !listingEdit ? "preview" : "complete",
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
-      if (action === "modProposal")
+      if (proposal.missingScreenshots)
+        return {
+          ...(read?.stamp && { proposalStamp: read.stamp }),
+          incompleteMod: {
+            listing: proposal.listing,
+            missingScreenshots: proposal.missingScreenshots,
+          },
+        };
+      const digest = proposalHash(proposal);
+      if (action === "modProposal") {
+        const { stamp } = read ?? (await modListingStamp(expectedWorkspace));
+        const status = await reviewStatus(
+          transport,
+          () => modReview.status(proposal),
+          includeDestination,
+          root,
+          PERSONAL_MODS_REPO,
+          undefined,
+          true,
+        );
+        const ownerLogin = status.destination?.repo?.split("/")[0];
+        const bundle = canonicalModBundle(
+          proposal,
+          digest,
+          ownerLogin ? { author: ownerLogin } : {},
+        );
         return {
           modDraft: proposal,
-          proposalDigest: proposalHash(proposal),
+          ...(stamp && { proposalStamp: stamp }),
+          proposalDigest: digest,
+          modBundle: { id: bundle.id, path: bundle.path, files: bundle.files },
           // The draft is local. A review status that cannot be read must not hide it.
-          ...(await reviewStatus(
-            transport,
-            () => modReview.status(proposal),
-            includeDestination,
-            root,
-            modSlug(id, proposalHash(proposal)),
-          )),
+          ...status,
+          ...(status.destination
+            ? { destination: { ...status.destination, path: bundle.path } }
+            : {}),
         };
+      }
       if (!owner || owner.isDestroyed() || !reviewedDigest)
-        throw new Error("Review the mod before submitting.");
+        throw new Error(
+          action === "modExportZip"
+            ? "Review the mod before exporting."
+            : "Review the mod before publishing.",
+        );
+      if (action === "modExportZip") {
+        const ownerLogin = repo?.split("/")[0];
+        const result = await exportModZip(
+          proposal,
+          reviewedDigest,
+          undefined,
+          ownerLogin ? { author: ownerLogin } : undefined,
+        );
+        return { exported: result.exported, ...(result.file ? { path: result.file } : {}) };
+      }
       if (action === "teamSubmit") {
         const readyToShare =
           id === "t3"
             ? !(await editions.status()).updatePending
             : Boolean(editorBase?.hasSavedEdition && editorBase.matchesSpec);
-        if (!readyToShare || proposalHash(proposal) !== reviewedDigest)
+        if (!readyToShare || digest !== reviewedDigest)
           throw new Error("The saved mod changed. Open Share mod again.");
         const { service, preview } = teamFor(teamEnv);
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
-      if (!account || proposalHash(proposal) !== reviewedDigest)
+      if (!account || digest !== reviewedDigest)
         throw new Error("Review the mod and account again.");
       await storeAccount(transport, account);
       if (action === "modPublish") {
-        if (!repo || !receiptId) throw new Error("Review the GitHub destination again.");
+        if (!repo) throw new Error("Review the GitHub destination again.");
+        const target = {
+          account,
+          repo,
+          ...(receiptId ? { receiptId } : {}),
+          ...(modPath ? { path: modPath } : {}),
+        };
         return {
           receipt: await modReview.publish(
             proposal,
             reviewedDigest,
-            () => publishModRepository(proposal, reviewedDigest, undefined, repo),
-            { account, receiptId, repo },
+            () =>
+              publishModRepository(proposal, reviewedDigest, undefined, {
+                repo,
+                ...(modPath ? { path: modPath } : {}),
+              }),
+            target,
           ),
         };
       }
       return { receipt: await modReview.submit(proposal, reviewedDigest, account) };
     }
+    if (action === "communityReport") {
+      if (!id || !revision || !reason?.trim()) throw new Error("Say what is wrong with this app.");
+      await community.report(id, revision, reason.trim());
+      return {};
+    }
     if (action === "communityList") return { listings: await community.list() };
+    async function confirmSkippedRevocationCheck(context: GitHubRevocationSkipContext) {
+      const { m } = await import("../i18n/messages.ts");
+      if (disposed || !owner || owner.isDestroyed() || transferSignal?.aborted) return false;
+      const approved = await showSetupDialog(
+        {
+          type: "warning",
+          message: m(msg("Continue without the latest safety check?")),
+          detail: [
+            context.repo + "@" + context.revision.slice(0, 12),
+            context.usedCache
+              ? m(
+                  msg(
+                    "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "We couldn’t check whether this app has been blocked. Continue only if you trust this source.",
+                  ),
+                ),
+          ].join("\n\n"),
+          buttons: [m(msg("Continue")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        owner,
+        transferSignal,
+      );
+      return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+    }
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
-      return github.importRepo(repo, revision);
+      async function confirmInstall(target: {
+        repo: string;
+        owner: string;
+        name: string;
+        revision: string;
+      }) {
+        const { m } = await import("../i18n/messages.ts");
+        if (!owner || disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
+        const approved = await showSetupDialog(
+          {
+            type: "warning",
+            message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
+            detail: [
+              target.repo + "@" + target.revision.slice(0, 12),
+              m(
+                msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+              ),
+              m(msg`Setup can install packages and run the app on your computer.`),
+            ].join("\n\n"),
+            buttons: [m(msg("Continue")), m(msg("Cancel"))],
+            defaultId: 1,
+            cancelId: 1,
+          },
+          owner,
+          transferSignal,
+        );
+        return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+      }
+      try {
+        const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
+          confirmInstall: async (target) => {
+            if (revision && !target.isPrivate)
+              await verifyPublicGitHubRevision(
+                fetchStoreDownload,
+                target.owner,
+                target.name,
+                target.revision,
+                transferSignal ? { signal: transferSignal } : undefined,
+              );
+            return confirmInstall(target);
+          },
+          confirmSkippedRevocationCheck,
+        });
+        transferSignal?.throwIfAborted();
+        return imported;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError")
+          return { cancelled: true };
+        if (
+          !(error instanceof Error) ||
+          !("code" in error) ||
+          error.code !== "native-app" ||
+          !("revision" in error) ||
+          typeof error.revision !== "string" ||
+          !owner ||
+          owner.isDestroyed()
+        )
+          throw error;
+        transferSignal?.throwIfAborted();
+        if (windows) return unavailableOnWindows();
+        const result = await communityAppCli.install(repo, {
+          ...(transferSignal && { signal: transferSignal }),
+          revision: error.revision,
+          confirm: confirmInstall,
+        });
+        transferSignal?.throwIfAborted();
+        if (result.outcome === "source") {
+          const { shell } = await import("electron");
+          shell.showItemInFolder(result.folder);
+        }
+        return { communityAppCliRun: result };
+      }
     }
     if (action === "githubUpdate" || action === "githubStatus" || action.startsWith("community")) {
       if (!id) throw new Error("Choose a saved app.");
       if (action === "githubStatus") return { github: await github.metadata(id) };
-      if (action === "githubUpdate") return github.prepareUpdate(id);
+      if (action === "githubUpdate")
+        return github
+          .prepareUpdate(id, { confirmSkippedRevocationCheck })
+          .catch((error: unknown) => {
+            if (error instanceof DOMException && error.name === "AbortError")
+              return { cancelled: true };
+            throw error;
+          });
       await apps.open(id);
       const imported = await github.metadata(id);
       if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
@@ -3153,13 +3908,15 @@ export function createSourceLauncher(
         if (imported) return { proposalStamp: "" };
         const dir = await apps.workspace(id);
         return {
-          proposalStamp: await proposalStamp(dir, [
-            "listing.json",
-            "app.yaml",
-            "icon.png",
-            "tile-1.png",
-            "tile-2.png",
-          ]),
+          proposalStamp: (
+            await proposalStamp(dir, [
+              "listing.json",
+              "app.yaml",
+              "icon.png",
+              "tile-1.png",
+              "tile-2.png",
+            ])
+          ).stamp,
         };
       }
       if (action === "communityPreview") {
@@ -3195,14 +3952,19 @@ export function createSourceLauncher(
         if (repo !== destination)
           throw new Error("The GitHub account changed. Review the listing again.");
         const submission = await community.publish(id, undefined, { account, repo });
-        await drafts.published(reviewedDigest, submission.repo, !!listing.repo);
+        await drafts.published(
+          reviewedDigest,
+          submission.repo,
+          !!listing.repo,
+          submission.status,
+          submission.revision,
+        );
         return { submission };
       }
       if (action === "communityGenerate")
         return {
           workspace: await apps.workspace(id),
-          prompt:
-            "Prepare the listing assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
+          prompt: communityAppListingPrompt,
         };
     }
     if (
@@ -3255,6 +4017,7 @@ export function createSourceLauncher(
       const localId = await apps.findByWorkspace(expectedWorkspace);
       if (!localId || (background && id !== localId))
         throw new Error("No local app matches this workspace.");
+      await github.assertAllowed(localId, true);
       const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
       const caps =
         background &&
@@ -3305,6 +4068,12 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localDraftState":
+          return apps.draftState(id);
+        case "localStartBuild":
+          if (!buildThread) throw new Error("Missing app conversation.");
+          await apps.startBuild(id, buildThread);
+          break;
         case "localRename":
           await apps.rename(id, displayName ?? "");
           break;
@@ -3315,6 +4084,7 @@ export function createSourceLauncher(
         case "localWorkspace":
           return { workspace: await apps.workspace(id) };
         case "localOpen": {
+          await github.assertAllowed(id, false);
           const url = await apps.open(id);
           const caps = await apps.capabilities(id, "saved");
           await usage.opened(id).catch(() => {});
@@ -3324,8 +4094,14 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
+        case "localOpenPreview":
         case "localPreview": {
-          const url = await apps.preview(id);
+          await github.assertAllowed(id, true);
+          const url =
+            action === "localOpenPreview" ? await apps.openPreview(id) : await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
             url,
@@ -3340,18 +4116,20 @@ export function createSourceLauncher(
           if (!parsedUrl || !parsedUrl.hostname.startsWith(`${id}-`)) {
             throw new Error("Invalid local app URL.");
           }
+          const key = localViewKey(id, reviewedUrl);
+          const isSaved = key === id;
+          await github.assertDocumentAllowed(id, !isSaved);
           const head = await apps.serve(new Request(reviewedUrl, { method: "HEAD" }));
           if (!head.ok) throw new Error("Local app edition is unavailable.");
           const caps = await apps.capabilities(id, reviewedUrl);
-          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
-          closeLocalAppView(id);
+          closeLocalAppView(key);
           const tab = createLocalAppView({
             url: reviewedUrl,
-            serve: (request) => apps.serve(request),
+            serve: (request) => apps.serve(request, github.assertDocumentAllowed),
             capabilities: caps,
             ...(isSaved ? { storage: NodePath.join(root, "local-app-storage", id) } : {}),
           });
-          const onGone = () => closeLocalAppView(id);
+          const onGone = () => closeLocalAppView(key);
           owner.once("destroyed", onGone);
           owner.once("render-process-gone", onGone);
           owner.once("did-navigate", onGone);
@@ -3372,12 +4150,12 @@ export function createSourceLauncher(
               owner.removeListener("did-navigate", onGone);
             },
           };
-          localAppViews.set(id, entry);
+          localAppViews.set(key, entry);
           try {
             await tab.ready;
-            if (localAppViews.get(id) !== entry) return {};
+            if (localAppViews.get(key) !== entry) return {};
             await tab.view.webContents.loadURL(reviewedUrl);
-            if (localAppViews.get(id) !== entry) return {};
+            if (localAppViews.get(key) !== entry) return {};
             entry.loaded = true;
             if (entry.rect && !owner.isDestroyed()) {
               const window = Electron.BrowserWindow.fromWebContents(owner);
@@ -3388,14 +4166,14 @@ export function createSourceLauncher(
               ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
             };
           } catch (error) {
-            if (localAppViews.get(id) === entry) closeLocalAppView(id);
+            if (localAppViews.get(key) === entry) closeLocalAppView(key);
             throw error;
           }
         }
         case "localViewBounds": {
           if (!owner || owner.isDestroyed()) return {};
-          const entry = localAppViews.get(id);
-          if (!entry || entry.owner !== owner) {
+          const entry = localAppViews.get(reviewedUrl ? localViewKey(id, reviewedUrl) : id);
+          if (!entry || entry.owner !== owner || (reviewedUrl && entry.url !== reviewedUrl)) {
             if (still) return {};
             if (rect) throw new Error("App is closed.");
             return {};
@@ -3409,23 +4187,32 @@ export function createSourceLauncher(
           }
           return {};
         }
-        case "localViewClose":
-          closeLocalAppView(id);
+        case "localViewClose": {
+          if (reviewedUrl) {
+            const key = localViewKey(id, reviewedUrl);
+            if (localAppViews.get(key)?.url === reviewedUrl) closeLocalAppView(key);
+          } else {
+            closeLocalAppView(id + ":preview");
+            closeLocalAppView(id);
+          }
           break;
+        }
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
           return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
-          closeLocalAppView(id);
           await github.discard(id);
+          closeLocalAppView(id + ":preview");
           break;
         case "localRollback":
+          closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
           await github.rollback(id);
           break;
         case "localRemove":
+          await apps.remove(id, draftOnly, buildThread, reviewedUrl);
+          closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
-          await apps.remove(id);
           break;
         default:
           throw new Error("Unknown app action.");
@@ -3477,16 +4264,17 @@ export function createSourceLauncher(
                   : await editorEditions.diff(id, expectedWorkspace),
               interruptedSave: false,
             };
-      const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(
-        folder,
-        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
-        2,
-      );
+      const { stamp, complete } = await modListingStamp(expectedWorkspace);
       return {
         ...(interruptedSave && { interruptedSave }),
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
-        ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
+        ...(stamp
+          ? {
+              hasProposal: true,
+              proposalStamp: stamp,
+              ...(!complete && { proposalIncomplete: true }),
+            }
+          : {}),
       };
     }
     if (action.startsWith("editor") || (action === "productionBuild" && id !== "t3")) {
@@ -3598,6 +4386,15 @@ export function createSourceLauncher(
           : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
+        // A blocked backup cannot run, but the person still needs status and recovery actions.
+        if (action === "editorStatus")
+          return editionUrl(reply).catch((error: unknown) => {
+            if (isBlockedMod(error)) return reply;
+            throw error;
+          });
+        return editionUrl(reply);
+      }
+      async function editionUrl<T extends object>(reply: T) {
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,
@@ -3618,7 +4415,15 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const status = await editorEditions.status(id);
+          const edition = await editorEditions.status(id);
+          // The draft name is optional. Install and launch still enforce the safety record.
+          const pending = edition.preview
+            ? await safety.pending(id).catch(() => undefined)
+            : undefined;
+          const status = {
+            ...edition,
+            ...(pending?.title && { communityDraftTitle: pending.title }),
+          };
           // An earlier Desktop could publish the edition without updating its package.
           if (
             web &&
@@ -3676,6 +4481,7 @@ export function createSourceLauncher(
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
             throw new Error("Review the changes before building.");
+          await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
@@ -3683,28 +4489,50 @@ export function createSourceLauncher(
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
+          const community = await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
           return withEditionUrl({
             ...(await editorEditions.status(id)),
             editionId: built.editionId,
+            ...(community && { trialId: built.editionId }),
           });
         }
-        case "editorSave":
-          return withEditionUrl(await editorEditions.save(id));
-        case "editorDiscard":
-          return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
+        case "editorSave": {
+          await recheckCommunity(id, () => editorEditions.diff(id));
+          const saved = await editorEditions.save(id);
+          return withEditionUrl(saved);
+        }
+        case "editorDiscard": {
+          const activeTrial = editorEditions.previewActive(id) && !!(await safety.pending(id));
+          if (activeTrial) await protectRunningTab(id);
+          const discarded =
+            inactivePreviewId !== undefined
+              ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
+              : await editorEditions.discard(id, reviewedPatch, trialId);
+          return withEditionUrl({ ...discarded, ...(activeTrial && { trialEnded: true }) });
+        }
         case "editorRollback": {
+          await protectRunningTab(id);
+          const before = await currentEdition(id);
+          let restoredPackage = false;
           if (web && packages) {
             packages.holdPage(id);
             const previous = await editorEditions.rollbackVersion(id);
             if (previous && previous !== (await packages.installedVersion(id))) {
               await packages.rollback(id, previous);
-              return withEditionUrl(await editorEditions.status(id));
+              restoredPackage = true;
             }
           }
-          return withEditionUrl(await editorEditions.rollback(id));
+          const result = restoredPackage
+            ? await editorEditions.status(id)
+            : await editorEditions.rollback(id);
+          await afterRollback(id, before);
+          const reply = await withEditionUrl(result);
+          return reviewedDigest && web && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
@@ -3720,9 +4548,14 @@ export function createSourceLauncher(
           if (!checkpointId) throw new Error("Choose a version to restore.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          return await editorEditions
+          await protectRunningTab(id);
+          const blank = web && firstDocument.get(id) === "blocked";
+          const reply = await editorEditions
             .restoreCheckpoint(id, checkpointId)
             .then(withEditionUrl, conflictReply);
+          return blank && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
@@ -3741,37 +4574,50 @@ export function createSourceLauncher(
           // Imports only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          const origin = originOf(item as SourceModPackage);
+          await safety.check(item.patch, origin);
+          if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
+          const patch = await editorEditions.stageImported(
+            id,
+            item.patch,
+            item.base,
+            undefined,
+            false,
+            origin,
+          );
           return { item, patch };
         }
-        case "editorStageCommunity": {
-          if (!owner || owner.isDestroyed() || !reviewedDigest)
-            throw new Error("Refresh Apps & Mods.");
-          // Reject stale requests before setup, then recheck the same commit and bytes after it.
-          await currentStoreMod(id);
-          const ready = await prepareEditorSource();
-          if (ready.setupIssue) return ready;
-          if (owner.isDestroyed()) return setupReply("cancelled");
-          const item = await currentStoreMod(id);
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
-          return { item, patch };
-        }
+        case "editorStageCommunity":
         case "editorStageUrl": {
-          if (!owner || owner.isDestroyed() || !reviewedDigest || !modUrl)
-            throw new Error("Review the mod before installing it.");
-          // The link can change while setup runs. Install only the bytes the person reviewed.
-          const current = async () => {
-            const preview = await previewGitHubMod(modUrl);
-            if (preview.digest !== reviewedDigest || preview.mod.app !== id)
-              throw new Error("This mod changed on GitHub. Review it again.");
-            return preview.mod;
-          };
-          await current();
+          if (
+            !owner ||
+            owner.isDestroyed() ||
+            !reviewedDigest ||
+            (action === "editorStageUrl") !== !!modUrl
+          )
+            throw new Error(
+              action === "editorStageUrl"
+                ? "Review the mod before installing it."
+                : "Refresh Apps & Mods.",
+            );
+          // Reject stale or blocked requests before setup, then recheck the same bytes after it.
+          const first = await chosenCommunityMod(id);
+          await communityInput(first.mod, first.origin);
+          if ((!first.proven || fit) && !(await allowUntested(id, first.origin, owner)))
+            return setupReply("cancelled");
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
-          const item = await current();
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          const { mod: item, origin } = await chosenCommunityMod(id);
+          const input = await communityInput(item, origin);
+          const patch = await editorEditions.stageImported(
+            id,
+            input,
+            item.base,
+            undefined,
+            fit,
+            origin,
+          );
           return { item, patch };
         }
         case "editorStageTeam": {
@@ -3798,7 +4644,17 @@ export function createSourceLauncher(
           // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
           await requireCurrent();
           if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
-          const result = await editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry));
+          const origin = originOf(pkg);
+          await safety.check(pkg.patch, origin);
+          if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
+          await requireCurrent();
+          const result = await editorEditions.stageTeam(
+            id,
+            pkg.patch,
+            pkg.base,
+            teamUpdate(entry),
+            origin,
+          );
           return {
             item: pkg,
             patch: result.patch,
@@ -3908,7 +4764,16 @@ export function createSourceLauncher(
           target: entry.unsavedTarget?.(),
         }));
       if (!force && owner && !owner.isDestroyed()) {
-        const host = Electron.BrowserWindow.fromWebContents(owner);
+        for (const [app, token] of blockedSessions) {
+          if (
+            ids.includes(app) &&
+            tabs.get(app)?.sessionToken?.() === token &&
+            !(await confirmBlockedClose(app, owner))
+          )
+            return { closed: false };
+        }
+        const { BrowserWindow } = await import("electron");
+        const host = BrowserWindow.fromWebContents(owner);
         const targets = captured
           .map((item) => item.target)
           .filter((item): item is UnsavedViewTarget => !!item);
@@ -3941,6 +4806,14 @@ export function createSourceLauncher(
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") {
+        const token = tab.sessionToken?.();
+        if (
+          !force &&
+          token &&
+          blockedSessions.get(id) === token &&
+          (!(await confirmBlockedClose(id, owner)) || tab.sessionToken?.() !== token)
+        )
+          return { closed: false };
         const closed =
           (await tab.close(
             force
@@ -3949,9 +4822,61 @@ export function createSourceLauncher(
           )) !== false;
         return { closed };
       } else if (action === "open" && owner) {
+        // An already running tab returns its current session without resolving its edition.
+        const token = tab.sessionToken?.();
+        if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          try {
+            await safety.assertAllowed(id, false, editorEditions.previewActive(id));
+          } catch (error) {
+            if (!isBlockedMod(error) || tab.sessionToken?.() !== token) throw error;
+            blockedSessions.set(id, token);
+            placements.delete(id);
+            tab.hideSession?.(token);
+            if (id === "opencode" || id === "actual-budget") throw error;
+            // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
+            if (await tab.close({ confirm: true, expectedSession: token })) {
+              await launchEdition(id);
+              return tab.open(owner);
+            }
+            throw error;
+          }
+          if (blockedSessions.get(id) === token) {
+            // The saved edition is clean again. The hidden process still runs
+            // the withdrawn code, so never return it as the newly opened app.
+            if (
+              tab.sessionToken?.() !== token ||
+              !(await confirmBlockedClose(id, owner)) ||
+              tab.sessionToken?.() !== token ||
+              !(await tab.close({ confirm: true, expectedSession: token }))
+            )
+              return { cancelled: true };
+            await launchEdition(id);
+          }
+        }
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
+        const token = tab.sessionToken?.();
+        // An old answer must never bring back a tab hidden or replaced during the check.
+        if (!rect) placements.delete(id);
+        else if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          const placement = Symbol(id);
+          placements.set(id, placement);
+          if (blockedSessions.get(id) === token) return { blocked: true };
+          try {
+            await safety.assertAllowed(id, true, editorEditions.previewActive(id));
+          } catch (error) {
+            if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+            if (isBlockedMod(error)) {
+              blockedSessions.set(id, token);
+              tab.hideSession?.(token);
+              return { blocked: true };
+            }
+            // Keep the existing view usable through a temporary failure. This moves
+            // only this live session. New sessions still go through launchEdition.
+          }
+          if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+        }
         if (separate && id === "code-server") tab.bounds(owner, rect ?? null, true);
         else tab.bounds(owner, rect ?? null);
       } else throw new Error("Invalid app tab request.");
@@ -4060,7 +4985,7 @@ export function createSourceLauncher(
         : { meeting: { token: result.token, title: result.title, count: result.count } };
     }
     if (action === "nativeSelection") {
-      if (id === "openwhispr") return { nativeSelectedText: "" };
+      if (id === "openwhispr" || id === "anarlog") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();
@@ -4263,8 +5188,13 @@ export function createSourceLauncher(
           };
         }
         case "apply": {
-          const fromStore = reviewedDigest !== undefined;
-          const item = requireMod(fromStore ? await currentStoreMod("t3") : mod);
+          const chosen = reviewedDigest !== undefined ? await chosenCommunityMod("t3") : undefined;
+          const item = chosen && fit ? validate(chosen.mod) : requireMod(chosen?.mod ?? mod);
+          if (chosen) {
+            await communityInput(chosen.mod, chosen.origin);
+            if ((!chosen.proven || fit) && !(await allowUntested("t3", chosen.origin, owner)))
+              return { setupIssue: "cancelled" as const };
+          }
           if (previewing || (await editions.status()).updatePending)
             throw new Error("Finish your current changes before applying another mod.");
           const ready = await prepareEditor();
@@ -4281,9 +5211,24 @@ export function createSourceLauncher(
           if (saved)
             return { item: saved.patch === item.patch ? item : validate(saved), installedPatches };
           // Setup and installed-patch checks may outlive this public listing.
-          if (fromStore) await currentStoreMod("t3");
+          const current = chosen && (await chosenCommunityMod("t3"));
+          const known =
+            revision ||
+            store.list().some((entry) => entry.patch === item.patch && entry.base === item.base) ||
+            (gitDir &&
+              reviewed?.some((entry) => entry.patch === item.patch && entry.base === item.base));
+          const unlisted = !current && !known ? originOf(item) : undefined;
+          if (unlisted) {
+            await safety.check(item.patch, unlisted);
+            if (!(await allowUntested("t3", unlisted, owner)))
+              return { setupIssue: "cancelled" as const };
+          }
+          const input = current ? await communityInput(current.mod, current.origin) : item.patch;
           installing = undefined;
-          const expected = await editions.apply(item.patch, true);
+          const origin = current?.origin ?? unlisted;
+          const expected = origin
+            ? await editions.apply(input, true, !!(current && fit), origin)
+            : await editions.apply(input, true);
           const patch = await editions.diff();
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
             installing = { item, patch };
@@ -4310,6 +5255,7 @@ export function createSourceLauncher(
             installer.active("t3")
           )
             throw new Error("Review the changes before building.");
+          await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch);
@@ -4319,6 +5265,7 @@ export function createSourceLauncher(
         }
         case "preview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
+          await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           if (previewing) await production();
@@ -4335,6 +5282,7 @@ export function createSourceLauncher(
         }
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
+          await recheckCommunity("t3", () => editions.diff());
           await editions.save();
           await refreshStandalone(true);
           if (installing) await team.installed(installing.item);
@@ -4342,12 +5290,22 @@ export function createSourceLauncher(
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
           previewing = false;
           break;
-        case "rollback":
+        case "rollback": {
+          if (reviewedDigest && (host.workActive() || previewing || installer.active("t3")))
+            return { reopenBlocked: true };
+          const before = await currentEdition("t3");
           await editions.rollback();
+          await afterRollback("t3", before);
+          if (reviewedDigest) {
+            if (!(await safety.revokedInstalls(currentEdition, "t3")).length)
+              await publishT3Client(await editions.current());
+            return {};
+          }
           await refreshStandalone(true);
           installing = undefined;
           await production();
           break;
+        }
         case "checkpoints":
           return await editions.checkpoints();
         case "checkpointSave":
@@ -4365,11 +5323,13 @@ export function createSourceLauncher(
           appliedDraft = true;
           return { applied: true };
         }
-        case "discard":
-          await editions.discard(reviewedPatch);
+        case "discard": {
+          const discarded = await editions.discard(reviewedPatch);
           installing = undefined;
           if (previewing) await production();
+          if (discarded?.dirty) return { ...(await details()), dirty: true };
           break;
+        }
         case "pop":
           view?.popOut();
           break;
@@ -4557,7 +5517,7 @@ export function createSourceLauncher(
     handle,
     phoneApps,
     installedPhoneApps,
-    serve: (request: Request) => apps.serve(request),
+    serve: (request: Request) => apps.serve(request, github.assertDocumentAllowed),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {
         await styles.remove(id);
@@ -4569,6 +5529,8 @@ export function createSourceLauncher(
         if (id === "mailcraft" && browserMail) await editorEditions.remove(id);
         if (spec) await stockDownloads.remove(spec);
         await packageEditions(id).remove(id);
+        await safety.removed(id);
+        if (id === "mailcraft" && browserMail) await safety.removed("mailcraft-browser");
         await styles.remove(id);
       });
     },
@@ -4599,6 +5561,7 @@ export function createSourceLauncher(
         (await builds.paused(context.id))
       )
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
+      if (current.saved) await checkSavedMods(context.id);
       await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
@@ -4642,8 +5605,13 @@ export function createSourceLauncher(
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
       const editions = packageEditions(id);
+      const spec = editorSourceById(id);
       if (editions.supported(id)) {
-        const active = await editions.activeDist(id);
+        const active = await launchEdition(id, editions).catch((error: unknown) => {
+          if (isBlockedMod(error) && !firstDocument.has(id)) firstDocument.set(id, "blocked");
+          throw error;
+        });
+        firstDocument.set(id, "resolved");
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(editorSourceById(id)?.name ?? id);
@@ -4652,7 +5620,13 @@ export function createSourceLauncher(
           return {
             dir: active.dir,
             id: active.id,
+            ...(active.original && { original: true }),
             verifyAsset: active.verifyAsset,
+            // Older saved, original and Undo builds have no generated plugin files.
+            // Keep their code and edits, and fetch the matching stock only on demand.
+            ...(spec?.kind === "node-angular" && spec.stock && active.version === spec.version
+              ? { bundledPlugins: () => stockDownloads.ensure(spec) }
+              : {}),
             handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
               id === "photocraft" && photoDefault
@@ -4661,15 +5635,14 @@ export function createSourceLauncher(
           };
         }
       }
-      const spec = editorSourceById(id);
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
       const stock = releaseStock(id);
-      if (stock !== undefined) return stock ?? undefined;
+      if (stock !== undefined) return stock ? { ...stock, original: true } : undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
-        return { dir: fallback, id: "default" };
+        return { dir: fallback, id: "default", original: true };
       }
       return undefined;
     },
@@ -4680,6 +5653,8 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      fullSource.dispose();
+      communityAppCli.dispose();
       phoneApps.dispose();
       for (const localId of localAppViews.keys()) closeLocalAppView(localId);
       warnings.abort();
@@ -4687,6 +5662,14 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      // Queued builds first, or stopping the running one would start the next.
+      editions.stopQueuedBuilds();
+      appflowySource.stopQueuedBuilds();
+      dbeaverSource.stopQueuedBuilds();
+      // Closing a tab also cancels the runtime build it may be waiting for.
+      const closingTabs = Promise.all(Array.from(tabs.values(), (tab) => tab.close()));
+      // Reported by the final await. Until then a failure must not count as unhandled.
+      closingTabs.catch(() => {});
       editorEditions.stopBuilds();
       await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
@@ -4703,7 +5686,7 @@ export function createSourceLauncher(
         developerTools.dispose(),
         openDesign.stop(),
         presenton.stop(),
-        ...Array.from(tabs.values(), (tab) => tab.close()),
+        closingTabs,
       ]);
     },
   };

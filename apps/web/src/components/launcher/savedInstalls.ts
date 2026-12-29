@@ -21,6 +21,8 @@ export type SavedInstall = {
   createdAt: number;
   /** How often a restart has picked it up. */
   resumes: number;
+  /** It waited for the person to choose an account, so no other start may choose for them. */
+  needsAI?: boolean | undefined;
   /** Why it ended without a turn that could say so. Shown in its chat until dismissed. */
   ended?: SavedInstallEnd | undefined;
 };
@@ -53,6 +55,7 @@ function parse(raw: string | null): SavedInstall | undefined {
       (row.revision !== undefined && typeof row.revision !== "string") ||
       (row.modId !== undefined && typeof row.modId !== "string") ||
       (row.messageId !== undefined && typeof row.messageId !== "string") ||
+      (row.needsAI !== undefined && typeof row.needsAI !== "boolean") ||
       (row.ended !== undefined && !ENDS.includes(row.ended))
     )
       return;
@@ -126,16 +129,27 @@ export function forgetPendingInstalls(appId: string) {
   for (const row of read()) if (row.appId === appId && !row.ended) forgetSavedInstall(row.id);
 }
 
+const owned = new Set<string>();
+/** Whether this window holds it, so no other window is working on it. */
+export const ownsSavedInstall = (id: string) => owned.has(id);
+
 const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
 
 /** Null while another window owns it. The browser frees it when that window goes away. */
 export function holdSavedInstall(id: string): Promise<(() => void) | null> {
-  if (!locks) return Promise.resolve(() => {});
+  const own = (release?: () => void) => {
+    owned.add(id);
+    return () => {
+      owned.delete(id);
+      release?.();
+    };
+  };
+  if (!locks) return Promise.resolve(own());
   const held = Promise.withResolvers<(() => void) | null>();
   const done = Promise.withResolvers<void>();
   void locks
     .request(PREFIX + id, { ifAvailable: true }, (lock) => {
-      held.resolve(lock ? () => done.resolve() : null);
+      held.resolve(lock ? own(done.resolve) : null);
       return lock ? done.promise : undefined;
     })
     .catch(() => held.resolve(null));
@@ -186,6 +200,11 @@ export function expireInstall(held: HeldInstall | undefined) {
   if (!held?.record.resumes || !expired(held.record, Date.now())) return false;
   held.ended = "expired";
   return true;
+}
+
+/** How long a continued Get may still wait, or undefined for one from this start. */
+export function installTimeLeft(held: HeldInstall | undefined) {
+  if (held?.record.resumes) return held.record.createdAt + LIFETIME_MS - Date.now();
 }
 
 /** Asks once more as the install begins. False ends a continued Get that may no longer run. */

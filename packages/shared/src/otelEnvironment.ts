@@ -83,6 +83,8 @@ const flag = (
 
 // `Config.Boolean`'s literals, which effect does not export on their own.
 const T3CODE_TRUE = ["true", "yes", "on", "1", "y"];
+export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
+  T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
 const T3CODE_FALSE = ["false", "no", "off", "0", "n"];
 
 const RESOURCE_ATTRIBUTES = "OTEL_RESOURCE_ATTRIBUTES";
@@ -342,7 +344,7 @@ const CI_VARIABLES = [
 ] as const;
 
 /** CI runs are not installs, so telemetry is off there unless a Agent-Native variable says otherwise. */
-const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
+export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
   CI_VARIABLES.some((name) => {
     const value = env[name]?.trim().toLowerCase();
     return value !== undefined && value !== "" && value !== "false" && value !== "0";
@@ -376,7 +378,7 @@ export function resolveTelemetryStatus(input: {
   if (input.deniedByPolicy !== undefined) {
     return locked("off", input.deniedByPolicy.trim(), "managed_policy");
   }
-  if (T3CODE_TRUE.includes(read("DO_NOT_TRACK"))) return locked("off", "DO_NOT_TRACK");
+  if (isDoNotTrackSet(input.env)) return locked("off", "DO_NOT_TRACK");
   if (T3CODE_FALSE.includes(read("AGENT_NATIVE_TELEMETRY")))
     return locked("off", "AGENT_NATIVE_TELEMETRY");
   const enabled = read("T3CODE_TELEMETRY_ENABLED");

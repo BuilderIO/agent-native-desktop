@@ -1,3 +1,4 @@
+import { trackDesktopEvent } from "../../lib/analytics";
 import { AppOptionsMenu } from "./AppOptionsMenu";
 import { AppPublishing, AppListingPane } from "./CommunityApps";
 import {
@@ -5,6 +6,8 @@ import {
   fulfillGuestFrameFocus,
   registerAppCaptureTarget,
 } from "@agent-native/shell";
+import { readBuildBeforeRemoval } from "./appThread";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -47,10 +50,12 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
+  attachBuildThread,
   canPublishApp,
   takeAppPublication,
   reviewAppListing,
   forgetLocalApp,
+  isBlockedLocalApp,
   localAppEdition,
   liveTab,
   readLocalApps,
@@ -71,6 +76,17 @@ import { trackPublishIntent } from "~/lib/publishIntent";
 import { prepareAppListing } from "./publicationChat";
 import { useSourceChat } from "./useSourceChat";
 
+async function recordCommunityInstall(id: string) {
+  const { github } = await source({ action: "githubStatus", id });
+  if (!github || github.isPrivate) return;
+  const { listings } = await source({ action: "communityList" });
+  const listing = listings?.find(
+    (row) =>
+      row.repo.toLowerCase() === github.repo.toLowerCase() && row.revision === github.revision,
+  );
+  if (listing) trackDesktopEvent("desktop.app.installed", { appId: "community:" + listing.id });
+}
+
 type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
 
 const hostPathPattern = /(?:^|[\s("'])(?:\/[\w.-]+\/|[A-Za-z]:\\)/;
@@ -85,12 +101,14 @@ function LocalAppIsolatedView({
   id,
   url,
   visible,
+  hidden,
   onReady,
   onFailure,
 }: {
   id: string;
   url: string;
   visible: boolean;
+  hidden: boolean;
   onReady?: (() => void) | undefined;
   onFailure: (error: unknown) => void;
 }) {
@@ -114,7 +132,7 @@ function LocalAppIsolatedView({
     );
     return () => {
       cancelled = true;
-      void source({ action: "localViewClose", id }).catch(() => {});
+      void source({ action: "localViewClose", id, reviewedUrl: url }).catch(() => {});
     };
   }, [id, url, readyCallback, failedCallback]);
 
@@ -131,7 +149,7 @@ function LocalAppIsolatedView({
     };
     const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
       shown = rect !== null;
-      return source({ action: "localViewBounds", id, rect }).catch(() => {});
+      return source({ action: "localViewBounds", id, reviewedUrl: url, rect }).catch(() => {});
     };
     const layout = () => {
       const { x, y, width, height } = node.getBoundingClientRect();
@@ -152,7 +170,7 @@ function LocalAppIsolatedView({
         });
         return;
       }
-      void source({ action: "localViewBounds", id, still: true })
+      void source({ action: "localViewBounds", id, reviewedUrl: url, still: true })
         .then(
           ({ still }) => {
             if (current === turn && still) picture(still);
@@ -177,11 +195,13 @@ function LocalAppIsolatedView({
       picture("");
       stopResize();
       overlays.disconnect();
-      void source({ action: "localViewBounds", id, rect: null }).catch(() => {});
+      void source({ action: "localViewBounds", id, reviewedUrl: url, rect: null }).catch(() => {});
     };
-  }, [id, visible, opened]);
+  }, [id, url, visible, opened]);
 
-  return <div ref={slot} data-launcher-coi-view={id} className="min-h-0 w-full flex-1" />;
+  return (
+    <div ref={slot} hidden={hidden} data-launcher-coi-view={id} className="min-h-0 w-full flex-1" />
+  );
 }
 
 export function LocalAppEditor({
@@ -190,6 +210,7 @@ export function LocalAppEditor({
   crossOriginIsolated = false,
   downloads = false,
   buildDraft,
+  buildThread,
   actionsHost,
   visible = true,
   chatVisible,
@@ -199,6 +220,7 @@ export function LocalAppEditor({
   crossOriginIsolated?: boolean | undefined;
   downloads?: boolean | undefined;
   buildDraft?: DraftId | undefined;
+  buildThread?: string | undefined;
   actionsHost: HTMLDivElement | null;
   visible?: boolean;
   chatVisible: boolean;
@@ -208,7 +230,7 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
-  const { active, sideChat, appPublication } = useLibrary();
+  const { active, sideChat, appPublication, panel, appPaneHidden, pickerOpen } = useLibrary();
   const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
@@ -222,13 +244,21 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [rename, setRename] = useState<string | null>(null);
-  const [preview, setPreview] = useState("");
-  const [previewCoi, setPreviewCoi] = useState(false);
-  const [previewDownloads, setPreviewDownloads] = useState(false);
-  const [canSave, setCanSave] = useState(false);
+  const restored = !app.saved && app.hasPreview ? url : "";
+  const [preview, setPreview] = useState(restored);
+  const [previewCoi, setPreviewCoi] = useState(!!restored && crossOriginIsolated);
+  const [previewDownloads, setPreviewDownloads] = useState(!!restored && downloads);
+  const [canSave, setCanSave] = useState(!!restored);
+  const [blockedUpdate, setBlockedUpdate] = useState(false);
+  const [blocked, setBlocked] = useState(!!app.blocked);
+  const restricted = blocked || blockedUpdate;
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app pane is hidden until its first preview loads.
+  useEffect(() => {
+    if (error && attached && !visible) toastManager.add({ type: "error", title: error });
+  }, [error, attached, visible]);
   const primary = usePrimaryEnvironmentId();
   const project = useProject(
     thread && threadRef
@@ -238,7 +268,10 @@ export function LocalAppEditor({
         }
       : null,
   );
-  const writing = !project?.isScratch && threadRuntimeIsActive(thread?.runtime);
+  const writing =
+    (!project?.isScratch ||
+      (!!app.installChat && !!threadRef && app.buildThread === scopedThreadKey(threadRef))) &&
+    threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
   const recovery = useSourceRecovery(app.id, "local-edit");
   const [checking, setChecking] = useState(false);
@@ -263,15 +296,39 @@ export function LocalAppEditor({
     });
   }
 
+  const promotedKey = buildDraft && promoted ? scopedThreadKey(promoted) : app.buildThread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the promoted chat with its workspace before the agent writes any files.
+  useEffect(() => {
+    if (
+      !promotedKey ||
+      blocked ||
+      buildThread ||
+      app.hasPreview ||
+      preview ||
+      url ||
+      app.saved ||
+      liveTab(app.id)?.app !== app
+    )
+      return;
+    void attachBuildThread(app, promotedKey).catch(() => {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn’t finish this step. Try again or review your changes.`,
+      });
+    });
+  }, [app, blocked, buildThread, promotedKey, preview, url, gt]);
+
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
   const buildRun =
-    buildDraft &&
+    !blocked &&
+    !preview &&
+    !app.saved &&
+    buildThread &&
     chatVisible &&
     !writing &&
     target?.kind === "server" &&
-    promoted?.threadId === target.threadRef.threadId &&
-    promoted.environmentId === target.threadRef.environmentId &&
+    buildThread === scopedThreadKey(target.threadRef) &&
     !thread?.hasPendingApprovals &&
     !thread?.hasPendingUserInput &&
     thread?.latestRun?.status === "completed"
@@ -285,7 +342,21 @@ export function LocalAppEditor({
   const [ready, setReady] = useState<{ run: string; edition: LocalAppEdition } | null>(null);
   const initialOpen = useRef(false);
   const [verified, setVerified] = useState<LocalAppEdition | null>(null);
+  const stopIfBlocked = useStableCallback((err: unknown) => {
+    const update =
+      app.saved && formatLauncherError(err, "").endsWith("This app update was blocked for safety.");
+    if (!update && !isBlockedLocalApp(err)) return false;
+    generation.current++;
+    setChecking(false);
+    setCanSave(false);
+    setVerified(null);
+    if (app.saved) setPreview("");
+    if (update) setBlockedUpdate(true);
+    else setBlocked(true);
+    return true;
+  });
   function acceptPreview(next: LocalAppEdition) {
+    if (restricted) return;
     setError("");
     setVerified(null);
     setPreview(next.url);
@@ -298,7 +369,7 @@ export function LocalAppEditor({
         const draft = apps.find((item) => item.localId === id);
         if (!draft || draft.saved || draft.name === app.name || liveTab(app.id)?.app !== app)
           return;
-        updateLocalApp(draft, url, {
+        updateLocalApp({ ...app, name: draft.name }, url, {
           crossOriginIsolated: next.crossOriginIsolated,
           downloads: next.downloads,
         });
@@ -325,13 +396,17 @@ export function LocalAppEditor({
             if (stale()) return stopped;
             const { workspace } = await source({ action: "localWorkspace", id });
             if (stale() || !workspace) return stopped;
-            const { verification, downloads } = await source({
+            const reply = await source({
               action: "localVerify",
               workspace,
               id,
               background: true,
+            }).catch((err) => {
+              if (stale() || stopIfBlocked(err)) return;
+              throw err;
             });
-            if (stale()) return stopped;
+            if (!reply || stale()) return stopped;
+            const { verification, downloads } = reply;
             if (
               verification?.appId !== id ||
               verification.status !== "ready" ||
@@ -371,8 +446,10 @@ export function LocalAppEditor({
   useEffect(() => {
     if (!buildRun) return;
     let current = true;
-    if (requested.current?.run !== buildRun)
+    if (requested.current?.run !== buildRun) {
+      setError("");
       requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
+    }
     void requested.current.edition.then(
       (edition) => {
         if (current) {
@@ -381,7 +458,7 @@ export function LocalAppEditor({
         }
       },
       (err) => {
-        if (!current) return;
+        if (!current || stopIfBlocked(err)) return;
         const cleaned = safeLocalError(err, "");
         // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
         if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
@@ -393,8 +470,8 @@ export function LocalAppEditor({
     return () => {
       current = false;
     };
-  }, [buildRun, id, gt, recoverBuild]);
-  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
+  }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
+  const staged = ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
   });
@@ -423,15 +500,21 @@ export function LocalAppEditor({
       }),
     [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
+  const canReveal = active === app.id && panel === "chat" && !appPaneHidden && !pickerOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A blocked import needs the removal screen even if verification never produced a preview.
+  useEffect(() => {
+    if ((blocked || preview) && buildThread && canReveal && !app.saved)
+      revealBuiltApp(app.id, buildThread);
+  }, [preview, blocked, buildThread, canReveal, app.saved, app.id]);
   function revealPreview() {
-    if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
+    if (!staged || !buildThread || !revealBuiltApp(app.id, buildThread)) return;
     acceptPreview(staged);
   }
 
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
   useEffect(() => {
-    if (!visible || !app.saved || !chatVisible || writing || appPublication) return;
+    if (restricted || !visible || !app.saved || !chatVisible || writing || appPublication) return;
     let live = true;
     void source({ action: "communityStamp", id }).then(
       ({ proposalStamp }) => {
@@ -446,7 +529,7 @@ export function LocalAppEditor({
     return () => {
       live = false;
     };
-  }, [id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
+  }, [restricted, id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -483,7 +566,8 @@ export function LocalAppEditor({
   }
 
   const publish = useStableCallback((clicked: boolean) => {
-    if (!visible || !actionsHost || !canPublishApp(app) || busy || writing || preview) return;
+    if (restricted || !visible || !actionsHost || !canPublishApp(app) || busy || writing || preview)
+      return;
     if (clicked) trackPublishIntent("app", "app_chat");
     void run(() => prepareAppListing(app.id, actionsHost), gt`Could not load the listing.`);
   });
@@ -501,7 +585,8 @@ export function LocalAppEditor({
         setVerified(null);
         setCanSave(false);
         const edition = await localAppEdition("localPreview", id).catch(async (err) => {
-          if (current(attempt)) await recoverBuild(safeLocalError(err, gt`Build failed`));
+          if (current(attempt) && !stopIfBlocked(err))
+            await recoverBuild(safeLocalError(err, gt`Build failed`));
         });
         if (edition && current(attempt)) acceptPreview(edition);
       },
@@ -510,7 +595,13 @@ export function LocalAppEditor({
   }
 
   async function readSaved() {
-    const [edition, apps] = await Promise.all([localAppEdition("localOpen", id), readLocalApps()]);
+    const [edition, apps] = await Promise.all([
+      localAppEdition("localOpen", id).catch((err) => {
+        stopIfBlocked(err);
+        throw err;
+      }),
+      readLocalApps(),
+    ]);
     const saved = apps.find((item) => item.localId === id && item.saved);
     return saved && { saved, edition };
   }
@@ -554,6 +645,8 @@ export function LocalAppEditor({
     }
     const { saved, edition } = refreshed;
     updateLocalApp(saved, edition.url, edition);
+    setBlocked(false);
+    setBlockedUpdate(false);
     syncTitle(saved.name);
     setVerified(null);
     setPreview("");
@@ -568,14 +661,22 @@ export function LocalAppEditor({
   const recoverOpen = useStableCallback(reopen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A restored tab has no URL if the desktop failed to open its saved edition.
   useEffect(() => {
-    if (!app.saved || url || initialOpen.current || (project?.isScratch && recovery.open)) return;
+    if (
+      blocked ||
+      !app.saved ||
+      url ||
+      initialOpen.current ||
+      (project?.isScratch && recovery.open)
+    )
+      return;
     initialOpen.current = true;
     void recoverOpen(true);
-  }, [app.saved, url, recoverOpen, project?.isScratch, recovery.open]);
+  }, [blocked, app.saved, url, recoverOpen, project?.isScratch, recovery.open]);
 
   // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
   // and reload only when the version changed. Stricter modes keep Preview and Save manual.
   const autoSave =
+    !restricted &&
     !buildDraft &&
     app.saved &&
     !!project &&
@@ -639,7 +740,7 @@ export function LocalAppEditor({
         if (changed && current(attempt)) await recoverOpen();
       })
       .catch((err) => {
-        if (current(attempt) && maySave(runKey))
+        if (current(attempt) && maySave(runKey) && !stopIfBlocked(err))
           return recoverBuild(safeLocalError(err, gt`Could not save`), null, true);
       })
       .finally(() => {
@@ -660,6 +761,7 @@ export function LocalAppEditor({
     recoverOpen,
     runKey,
     recoverBuild,
+    stopIfBlocked,
     current,
     maySave,
   ]);
@@ -682,8 +784,10 @@ export function LocalAppEditor({
     switch (action) {
       case "localRemove":
         return requestConfirmDialog(
-          gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`,
-          { variant: "destructive", confirmLabel: gt`Remove` },
+          app.saved
+            ? gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`
+            : `${gt`Delete "${{ name: app.name }}"?`}\n${gt`The conversation stays with the thread. Files stay in their current folder.`}`,
+          { variant: "destructive", confirmLabel: app.saved ? gt`Remove` : gt`Delete` },
         );
       case "localDiscard":
         return requestConfirmDialog(
@@ -703,12 +807,48 @@ export function LocalAppEditor({
   function change(action: Change) {
     return run(
       async () => {
+        const discardDraft = !app.saved && (action === "localRemove" || action === "localDiscard");
+        // A blocked preview cannot be opened. Snapshot its identity before confirmation,
+        // and check the persisted chat even if a previous write lost its reply.
+        const draftState = discardDraft
+          ? await source({ action: "localDraftState", id })
+          : undefined;
+        const owner = draftState?.buildThread;
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
+        if (discardDraft && owner) {
+          const ref = parseScopedThreadKey(owner);
+          const latest = ref && (await readBuildBeforeRemoval(ref));
+          const active =
+            latest &&
+            (threadRuntimeIsActive(latest.runtime) ||
+              threadRuntimeIsActive(ref && readThreadShell(ref)?.runtime));
+          // A successful active-family lookup omits archived and deleted chats. RPC failures throw.
+          if (
+            !ref ||
+            active ||
+            (latest &&
+              threadRef &&
+              owner === scopedThreadKey(threadRef) &&
+              latest.latestRun?.runId !== thread?.latestRun?.runId) ||
+            liveTab(app.id)?.app !== app
+          ) {
+            toastManager.add({
+              type: "warning",
+              title: active
+                ? gt({ context: "agent status" })`Running`
+                : gt`Your edits changed. Review them again before discarding.`,
+            });
+            return;
+          }
+        }
         const attempt = ++generation.current;
         let changed = false;
         if (action === "localSave") {
-          const result = await source({ action, id, reviewedUrl: preview }).catch(() => undefined);
+          const result = await source({ action, id, reviewedUrl: preview }).catch((err) => {
+            stopIfBlocked(err);
+            return undefined;
+          });
           if (!current(attempt)) return;
           if (result?.changed === undefined) {
             await recoverBuild(
@@ -720,8 +860,17 @@ export function LocalAppEditor({
           }
           changed = result.changed;
         } else {
+          const reviewedUrl =
+            staged?.url || verified?.url || preview || url || (blocked && draftState?.reviewedUrl);
           await source({
-            action: action === "localDiscard" && !app.saved ? "localRemove" : action,
+            action: discardDraft ? "localRemove" : action,
+            ...(discardDraft
+              ? {
+                  draftOnly: true,
+                  ...(reviewedUrl ? { reviewedUrl } : {}),
+                  ...(owner ? { buildThread: owner } : {}),
+                }
+              : {}),
             id,
           });
         }
@@ -729,9 +878,18 @@ export function LocalAppEditor({
           if (forgetLocalApp(app)) await router.navigate({ to: "/", search: {} });
           return;
         }
+        if (action === "localDiscard" && app.saved && url) {
+          // The saved document has not changed. Reloading it would discard in-app edits.
+          setBlockedUpdate(false);
+          withdrawVerifiedPreview();
+          return;
+        }
         const saved = await reopen();
         if (action === "localSave" && saved) {
-          if (!app.saved) toastManager.add({ type: "success", title: gt`Saved to My Apps` });
+          if (!app.saved) {
+            toastManager.add({ type: "success", title: gt`Saved to My Apps` });
+            void recordCommunityInstall(id).catch(() => {});
+          }
           if (changed)
             void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
         }
@@ -744,7 +902,8 @@ export function LocalAppEditor({
     );
   }
 
-  const activeUrl = staged?.url || preview || url;
+  const candidate = restricted ? "" : staged?.url || preview;
+  const activeUrl = candidate || url;
   const activeCoi = staged
     ? staged.crossOriginIsolated
     : preview
@@ -752,7 +911,7 @@ export function LocalAppEditor({
       : crossOriginIsolated;
   const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
-  const viewingListing = chatVisible && typeof appPublication === "object";
+  const viewingListing = !restricted && chatVisible && typeof appPublication === "object";
   const emptyReason = gt`Preview the app before capturing its screen.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
@@ -803,9 +962,16 @@ export function LocalAppEditor({
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
-    return registerMenuAction(`launcher.localChat.${app.id}`, () => {
+    const unregisterDelete = registerMenuAction(`launcher.deleteBuild.${app.id}`, () => {
+      if (!busy && !writing && !app.saved && attached) void change("localRemove");
+    });
+    const unregisterChat = registerMenuAction(`launcher.localChat.${app.id}`, () => {
       if (!busy) void run(toggleChat, gt`Could not open the app workspace.`);
     });
+    return () => {
+      unregisterChat();
+      unregisterDelete();
+    };
   }
   function options(publishing?: ReactNode) {
     return (
@@ -820,7 +986,7 @@ export function LocalAppEditor({
             {gt`Open repair chat`}
           </MenuItem>
         )}
-        {(!activeUrl || preview || chatVisible) && (
+        {!restricted && (!activeUrl || preview || chatVisible) && (
           <MenuItem disabled={writing} onClick={() => void inspect()}>
             <EyeIcon />
             {activeUrl ? gt`Refresh preview` : gt`Preview`}
@@ -882,6 +1048,70 @@ export function LocalAppEditor({
     );
   }
 
+  function frame(address: string, coi: boolean, allowDownloads: boolean, shown: boolean) {
+    return coi ? (
+      <LocalAppIsolatedView
+        key={`${address}:${revision}`}
+        id={id}
+        url={address}
+        visible={shown && visible && !viewingListing}
+        hidden={!shown}
+        onReady={shown && staged ? revealPreview : undefined}
+        onFailure={(err) => {
+          if (stopIfBlocked(err)) return;
+          recordStarPromptFriction();
+          setError(safeLocalError(err, gt`Could not open this app. Try again.`));
+        }}
+      />
+    ) : (
+      <iframe
+        ref={shown ? frameRef : null}
+        hidden={!shown}
+        key={`${address}:${revision}`}
+        title={app.name}
+        data-launcher-app-frame={shown ? "" : undefined}
+        data-editor-id={shown ? app.id : undefined}
+        className="min-h-0 w-full flex-1 border-0"
+        sandbox={
+          allowDownloads
+            ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
+            : "allow-scripts allow-same-origin allow-forms allow-modals"
+        }
+        referrerPolicy="no-referrer"
+        src={address}
+        onLoad={(event) => {
+          if (!shown) return;
+          if (staged) revealPreview();
+          fulfillGuestFrameFocus(app.id, event.currentTarget, "load");
+        }}
+      />
+    );
+  }
+
+  if (blocked && (!app.saved || !url))
+    return (
+      <div
+        role="alert"
+        className="@container flex size-full flex-col items-center justify-center-safe gap-4 overflow-y-auto px-1 text-center wrap-anywhere scrollbar-gutter-both"
+      >
+        <EmptyHeader>
+          <EmptyTitle className="max-w-full">{app.name}</EmptyTitle>
+          <EmptyDescription>{gt`This version was blocked for safety and can’t run.`}</EmptyDescription>
+        </EmptyHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Button
+          variant="outline"
+          size="xs-multiline"
+          className="max-w-full"
+          disabled={busy || writing}
+          onClick={() => void change("localRemove")}
+        >
+          <Trash2Icon className="hidden @xs:block" />
+          {gt`Remove app`}
+        </Button>
+      </div>
+    );
+
   // Keep the same browsing context under the listing, including unsaved in-app fields.
   return (
     <>
@@ -936,7 +1166,7 @@ export function LocalAppEditor({
           !viewingListing &&
           actionsHost &&
           createPortal(
-            app.saved && !preview ? (
+            app.saved && !preview && !restricted ? (
               <AppPublishing
                 onPublish={canPublishApp(app) ? () => publish(true) : undefined}
                 key={revision}
@@ -972,7 +1202,25 @@ export function LocalAppEditor({
             ),
             actionsHost,
           )}
-        {verified && !checking && !writing && (
+        {restricted && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 border-b p-2 text-sm">
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              {blocked
+                ? gt`This version was blocked for safety. Save or export your work before closing it.`
+                : gt`This update was blocked for safety. You can keep using the saved version.`}
+            </span>
+            <Button
+              size="sm-multiline"
+              variant="outline"
+              className="max-w-full wrap-anywhere"
+              disabled={busy || writing}
+              onClick={() => void change(blocked ? "localRemove" : "localDiscard")}
+            >
+              {blocked ? gt`Remove app` : gt`Discard update`}
+            </Button>
+          </div>
+        )}
+        {verified && !restricted && !checking && !writing && (
           <div className="@container flex flex-wrap items-center gap-2 border-b p-2 text-sm">
             <span className="hidden wrap-anywhere @xs:block">
               {gt`Changes to ${{ name: app.name }} are ready.`}
@@ -1009,41 +1257,9 @@ export function LocalAppEditor({
             {error || gt`Could not reopen this app. Try again from My Apps.`}
           </p>
         ) : null}
-        {activeUrl ? (
-          activeCoi ? (
-            <LocalAppIsolatedView
-              key={`${activeUrl}:${revision}`}
-              id={id}
-              url={activeUrl}
-              visible={visible && !viewingListing}
-              onReady={staged ? revealPreview : undefined}
-              onFailure={(err) => {
-                recordStarPromptFriction();
-                setError(safeLocalError(err, gt`Could not open this app. Try again.`));
-              }}
-            />
-          ) : (
-            <iframe
-              ref={frameRef}
-              key={revision}
-              title={app.name}
-              data-launcher-app-frame=""
-              data-editor-id={app.id}
-              className="min-h-0 w-full flex-1 border-0"
-              sandbox={
-                activeDownloads
-                  ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
-                  : "allow-scripts allow-same-origin allow-forms allow-modals"
-              }
-              referrerPolicy="no-referrer"
-              src={activeUrl}
-              onLoad={(event) => {
-                if (staged) revealPreview();
-                fulfillGuestFrameFocus(app.id, event.currentTarget, "load");
-              }}
-            />
-          )
-        ) : (
+        {candidate && frame(candidate, activeCoi, activeDownloads, true)}
+        {url && (!candidate || app.saved) && frame(url, crossOriginIsolated, downloads, !candidate)}
+        {!activeUrl && (
           <div className="flex min-h-0 flex-1 overflow-y-auto">
             <Empty>
               <EmptyHeader>

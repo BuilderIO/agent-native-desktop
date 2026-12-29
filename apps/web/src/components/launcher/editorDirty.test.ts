@@ -14,9 +14,11 @@ function setup() {
     removeAttribute: () => delete dataset.unsavedChanges,
   } as unknown as HTMLIFrameElement;
   const disconnect = connectEditorDirty(host, frame, origin, "photocraft:dirty");
-  const flush = () => {
+  const flush = (only?: HTMLIFrameElement) => {
     const pending: Promise<boolean>[] = [];
-    host.dispatchEvent(new CustomEvent("agent-native:flush-editors", { detail: { pending } }));
+    host.dispatchEvent(
+      new CustomEvent("agent-native:flush-editors", { detail: { pending, frame: only } }),
+    );
     return pending[0]!;
   };
   const reply = (syncId: unknown, dirty: unknown, overrides = {}) =>
@@ -40,18 +42,25 @@ it("asks PhotoCraft, its copies and the editors that can answer on their own cha
   ]);
   const answering = [
     "wordcraft",
+    "texturecraft",
+    "materialcraft",
+    "designcraft",
+    "cadcraft",
+    "soundcraft",
+    "vectorcraft",
     "gridcraft",
     "deckcraft",
     "notecraft",
     "mailcraft",
     "solidcraft",
+    "pdfcraft",
     "filmcraft",
     "effectcraft",
     "lightcraft",
     "figcraft",
   ];
   expect(answering.map(channel)).toEqual(answering.map(() => "agent-native:dirty"));
-  expect(["pdfcraft", "excalidraw"].map(channel)).toEqual([undefined, undefined]);
+  expect(["excalidraw", "openpencil"].map(channel)).toEqual([undefined, undefined]);
   // FigCraft's unified tab strip already reports its documents.
   expect(dirtyChannel("figcraft", true)).toBeUndefined();
 });
@@ -104,6 +113,44 @@ it("fails closed: no answer in time removes the attribute and a late clean reply
   expect(frame.dataset.unsavedChanges).toBeUndefined();
   reply(id, false);
   expect(frame.dataset.unsavedChanges).toBeUndefined();
+
+  // Silence must not turn work known to be unsaved into work Desktop could not check.
+  const dirty = flush();
+  reply(askedIds()[1], true);
+  await dirty;
+  vi.useFakeTimers();
+  const silent = flush();
+  vi.advanceTimersByTime(400);
+  vi.useRealTimers();
+  expect(await silent).toBe(false);
+  expect(frame.dataset.unsavedChanges).toBe("true");
+});
+
+it("drops the last clean answer at once when the next request cannot be sent", async () => {
+  const { frame, flush, reply, postMessage, askedIds } = setup();
+  const first = flush();
+  reply(askedIds()[0], false);
+  await first;
+  expect(frame.dataset.unsavedSync).toBe("ok");
+  postMessage.mockImplementation(() => {
+    throw new Error("The frame is gone");
+  });
+  vi.useFakeTimers();
+  try {
+    expect(await flush()).toBe(false);
+    expect(frame.dataset.unsavedSync).toBe("stale");
+    expect(frame.dataset.unsavedChanges).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stays quiet when only another editor is asked", () => {
+  const { frame, flush, postMessage } = setup();
+  expect(flush({} as HTMLIFrameElement)).toBeUndefined();
+  expect(postMessage).not.toHaveBeenCalled();
+  void flush(frame);
+  expect(postMessage).toHaveBeenCalledOnce();
 });
 
 it("detaches cleanly", async () => {

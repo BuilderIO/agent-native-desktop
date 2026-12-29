@@ -53,3 +53,21 @@ it("still opens and closes the chat on its own when no drawer is open", async ()
   library.toggleEditorChat();
   expect(state().panel).toBeNull();
 });
+
+it.each(["listing", "drawer"])(
+  "dismisses the listing when closing chat from the %s",
+  async (view) => {
+    const { library, state } = await open();
+    library.setEditor("figcraft", true);
+    library.showModListing("workspace", "proposal", "figcraft");
+    expect(library.editorPaneHidden()).toBe(true);
+    if (view === "drawer") library.toggleDrawer();
+    library.toggleEditorChat();
+    expect(state().chat).toBe(false);
+    if (view === "drawer") library.toggleDrawer();
+    expect(library.editorPaneHidden()).toBe(false);
+    library.revealEditorChat();
+    expect(state().chat).toBe(true);
+    expect(library.editorPaneHidden()).toBe(false);
+  },
+);

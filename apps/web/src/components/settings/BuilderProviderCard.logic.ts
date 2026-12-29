@@ -1,3 +1,4 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { msg } from "gt-react";
 
@@ -70,7 +71,9 @@ export function deriveBuilderConnection(
     return {
       state: "connected",
       label: resolve(msg("Connected")),
-      description: resolve(msg("Builder.io models are available in the model picker.")),
+      description: resolve(
+        msg`Use Builder.io models in Agent-Native chats. ${{ appName: T3_APP_NAME }} has its own agent settings.`,
+      ),
     };
   }
   return {

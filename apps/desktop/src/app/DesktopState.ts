@@ -1,4 +1,5 @@
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -13,10 +14,41 @@ export type PrimaryBackendStartup =
   | { readonly _tag: "Ready" }
   | ({ readonly _tag: "Failing" } & BackendStartupFailure);
 
+export interface QuitState {
+  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
+  readonly changed: Deferred.Deferred<void>;
+  confirmed: boolean;
+  held: boolean;
+}
+
+export function makeQuitState(): QuitState {
+  let phase: QuitState["phase"] = "running";
+  let changed = Deferred.makeUnsafe<void>();
+  return {
+    get phase() {
+      return phase;
+    },
+    set phase(next) {
+      if (phase === next) return;
+      phase = next;
+      const previous = changed;
+      changed = Deferred.makeUnsafe<void>();
+      Deferred.doneUnsafe(previous, Effect.void);
+    },
+    get changed() {
+      return changed;
+    },
+    confirmed: false,
+    held: false,
+  };
+}
+
 export class DesktopState extends Context.Service<
   DesktopState,
   {
     readonly backendReady: Ref.Ref<boolean>;
+    readonly restoreAfterUpdateQuit: Ref.Ref<Effect.Effect<void>>;
+    readonly quit: QuitState;
     readonly quitting: Ref.Ref<boolean>;
     // A plain quit destroyed every window and waits on shutdown; no restart or install owns the exit.
     readonly quitClosedWindows: Ref.Ref<boolean>;
@@ -31,8 +63,10 @@ export class DesktopState extends Context.Service<
 
 const make = Effect.all({
   backendReady: Ref.make(false),
+  quit: Effect.sync(makeQuitState),
   quitting: Ref.make(false),
   quitClosedWindows: Ref.make(false),
+  restoreAfterUpdateQuit: Ref.make(Effect.void),
   canInstallUpdates: Ref.make(false),
   closeToTray: Ref.make(false),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),

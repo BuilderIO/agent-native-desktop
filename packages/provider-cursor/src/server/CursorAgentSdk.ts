@@ -77,6 +77,16 @@ export function cursorSandboxUnsupported(cause: unknown): boolean {
   return false;
 }
 
+/** The SDK documents AuthenticationError as its 401 and sets a status only for HTTP responses. */
+export function isCursorSignInRefusedError(cause: unknown): boolean {
+  const error = isCursorAgentSdkRunnerError(cause) ? cause.cause : cause;
+  if (typeof error !== "object" || error === null) return false;
+  const status = Reflect.get(error, "status");
+  return typeof status === "number"
+    ? status === 401
+    : Reflect.get(error, "name") === "AuthenticationError";
+}
+
 /**
  * Names of the inline MCP servers a Cursor team policy rejected. The SDK refuses the whole run
  * with an InlineMcpServersBlockedError, which it wraps in an UnknownAgentError.

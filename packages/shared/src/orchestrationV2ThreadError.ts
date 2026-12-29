@@ -12,6 +12,12 @@ type FailureScanTurnItem =
   | ErrorTurnItem
   | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "error"> };
 
+export function supportsManualFailureContinuation(
+  failureClass: OrchestrationV2ProviderFailure["class"] | null | undefined,
+) {
+  return failureClass === "usage_limit" || failureClass === "transport_error";
+}
+
 export function latestRootProviderFailure(
   run: OrchestrationV2Run | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
@@ -212,6 +218,29 @@ export function usageLimitRunPresentedAsLatest(
 ): OrchestrationV2Run | null {
   const blocked = usageLimitBlockedRun(runs, turnItems, sessionError);
   return blocked !== null && runs.some((run) => run.ordinal > blocked.ordinal) ? blocked : null;
+}
+
+export function latestBuildRun(projection: {
+  readonly runs: readonly OrchestrationV2Run[];
+  readonly turnItems: readonly Pick<OrchestrationV2TurnItem, "type" | "runId">[];
+}) {
+  const executed = latestExecutedRun(projection.runs);
+  if (executed) return executed;
+  // A cancelled first start has a transcript prompt. A deleted queue entry only has a message.
+  const prompts = new Set(
+    projection.turnItems.filter((item) => item.type === "user_message").map((item) => item.runId),
+  );
+  let latest: OrchestrationV2Run | null = null;
+  for (const run of projection.runs) {
+    if (
+      run.status === "cancelled" &&
+      run.startedAt === null &&
+      prompts.has(run.id) &&
+      (!latest || run.ordinal > latest.ordinal)
+    )
+      latest = run;
+  }
+  return latest;
 }
 
 export function latestUnheldRun(

@@ -17,6 +17,7 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import {
+  latestBuildRun,
   usageLimitBlockedRun,
   usageLimitNoticeResetAt,
 } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -76,6 +77,21 @@ function run(id: string, ordinal: number, status: OrchestrationV2RunStatus) {
 }
 
 describe("thread execution presentation", () => {
+  it("resumes the latest unsent build prompt, skipping removed queue entries", () => {
+    const cancelled = (id: string, ordinal: number) => ({
+      ...run(id, ordinal, "cancelled"),
+      startedAt: null,
+    });
+    const first = cancelled("first", 2);
+    const last = cancelled("last", 3);
+    expect(
+      latestBuildRun({
+        runs: [cancelled("before", 1), first, last, cancelled("after", 4)],
+        turnItems: [first, last].map(({ id }) => ({ type: "user_message" as const, runId: id })),
+      }),
+    ).toBe(last);
+  });
+
   it("derives the current root failure without inheriting errors from children or previous runs", () => {
     const failed = { ...run("limited", 1, "failed"), rootNodeId: NodeId.make("root") };
     const item = {
@@ -107,6 +123,28 @@ describe("thread execution presentation", () => {
       lastErrorClass: "usage_limit",
       lastErrorSource: "limit-error@2026-07-28T10:00:00.000Z",
     });
+    const disconnected = {
+      ...projection,
+      turnItems: [
+        {
+          ...item,
+          failure: {
+            class: "transport_error" as const,
+            message: "Connection error.",
+            code: null,
+            retryable: false,
+          },
+          retry: { attempt: 3, maxAttempts: 3, retryDelayMs: null },
+        },
+      ],
+    };
+    expect(deriveResumableRunId(disconnected, deriveThreadRuntime(disconnected))).toBe(failed.id);
+    const restarting = {
+      ...disconnected,
+      runs: [{ ...failed, restartContinuationOfRunId: RunId.make("original") }],
+    };
+    expect(deriveResumableRunId(restarting, deriveThreadRuntime(restarting))).toBeNull();
+    expect(canResumeThread(restarting, null, true)).toBe(true);
     // A retried run fails again through the same item, so only its failure time tells it apart.
     const later = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
     const source = (input: Partial<Parameters<typeof deriveThreadRuntime>[0]>) =>
@@ -372,7 +410,7 @@ describe("thread execution presentation", () => {
   ])("decides whether Resume can start with $name", ({ requests, runId, held, expected }) => {
     expect(
       canResumeThread(
-        { runtimeRequests: requests },
+        { ...v2Projection, runtimeRequests: requests },
         runId === null ? null : RunId.make(runId),
         held,
       ),

@@ -9,7 +9,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
@@ -25,7 +25,15 @@ interface ComposerResumeInput {
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly activeThread: EnvironmentThreadShell | undefined;
+  readonly transportRetry: boolean;
   readonly resumableRunId: RunId | null;
+  readonly build?:
+    | {
+        readonly expectedRun: RunId | null;
+        readonly held: RunId | undefined;
+        readonly connect: (() => Promise<boolean>) | undefined;
+      }
+    | undefined;
   readonly canResume: boolean;
   readonly isSendBusy: boolean;
   readonly isRevertingCheckpoint: boolean;
@@ -58,7 +66,9 @@ export function useComposerResume(input: ComposerResumeInput) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
+    transportRetry,
     canResume,
+    build,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -83,10 +93,19 @@ export function useComposerResume(input: ComposerResumeInput) {
   const isResuming = resumingThreadKeys.has(routeThreadKey);
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
 
+  const acceptedRun = useRef<RunId | null>(null);
+  const acceptedBuild = useRef<string | null>(null);
+  const buildKey = build ? JSON.stringify([routeThreadKey, build.held, build.expectedRun]) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The server can stop the same run after releasing it from the held queue.
+  useEffect(() => {
+    if (acceptedBuild.current !== buildKey) acceptedBuild.current = null;
+  }, [buildKey]);
   const onResume = async () => {
     if (
       !activeThread ||
-      !canResume ||
+      (!canResume && !build) ||
+      (buildKey !== null && acceptedBuild.current === buildKey) ||
+      (transportRetry && resumableRunId !== null && acceptedRun.current === resumableRunId) ||
       isSendBusy ||
       isResuming ||
       isRevertingCheckpoint ||
@@ -101,13 +120,27 @@ export function useComposerResume(input: ComposerResumeInput) {
     setResumingThreadKeys((current) => new Set(current).add(routeThreadKey));
     setThreadError(threadId, null);
     // Commands settle into a result, so this always runs.
+    let retryDispatched = false;
     const resume = async () => {
-      if (resumableRunId === null) {
+      if (!build && resumableRunId === null) {
         return resumeThreadQueue({ environmentId, input: { threadId } });
       }
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
       const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      if (build?.held) {
+        return resumeThreadQueue({
+          environmentId,
+          input: {
+            threadId,
+            runId: build.held,
+            ...(modelSelection ? { modelSelection } : {}),
+          },
+        });
+      }
+      const interactionMode = transportRetry
+        ? activeThread.interactionMode
+        : DEFAULT_INTERACTION_MODE;
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -116,48 +149,69 @@ export function useComposerResume(input: ComposerResumeInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode,
       });
       if (settingsResult._tag === "Failure") return settingsResult;
       // A manual continuation releases the queue in the same dispatch. A second release
       // could undo a newer Stop while the client is reconnecting.
+      retryDispatched = transportRetry;
       return startThreadTurn({
         environmentId,
         input: {
           threadId,
-          manualContinuationOfRunId: resumableRunId,
+          ...(resumableRunId !== null ? { manualContinuationOfRunId: resumableRunId } : {}),
+          ...(build ? { expectedStoppedRunId: build.expectedRun } : {}),
           ...(modelSelection ? { modelSelection } : {}),
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: "",
+            text: resumableRunId === null ? m(msg("Continue")) : "",
             attachments: [],
           },
           runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
+          interactionMode,
           dispatchMode: "start",
         },
       });
     };
+    const unlock = () => {
+      sendInFlightRef.current = false;
+      setResumingThreadKeys((current) => {
+        const next = new Set(current);
+        next.delete(routeThreadKey);
+        return next;
+      });
+    };
+    if (
+      build?.connect &&
+      (!(await build.connect()) || currentRouteThreadKeyRef.current !== routeThreadKey)
+    ) {
+      unlock();
+      return;
+    }
     const result = await resume();
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           threadId,
-          thrownErrorMessage(error, m) ?? m(msg("Could not resume thread.")),
+          !retryDispatched
+            ? (thrownErrorMessage(error, m) ?? m(msg("Could not resume thread.")))
+            : [
+                thrownErrorMessage(error, m),
+                m(msg("This server could not retry the turn. Send a new message to continue.")),
+              ]
+                .filter(Boolean)
+                .join(" "),
         );
       }
     } else {
+      acceptedBuild.current = buildKey;
+      acceptedRun.current = resumableRunId;
       clearUsageLimitsFor(routeThreadKey);
       if (currentRouteThreadKeyRef.current === routeThreadKey) scrollToEnd();
     }
-    sendInFlightRef.current = false;
-    setResumingThreadKeys((current) => {
-      const next = new Set(current);
-      next.delete(routeThreadKey);
-      return next;
-    });
+    unlock();
   };
 
   return { onResume, isResuming };

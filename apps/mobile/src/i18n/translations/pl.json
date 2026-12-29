@@ -440,7 +440,6 @@
   "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
   "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
   "a52d030f5c17eba5": [["free"], " left where Agent-Native keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."],
-  "a2ef71d438eccb33": "Niektóre zadania czekają na wolny procesor.",
   "17fa2f20e4ca5c3f": "Niektóre zadania czekają na odczyt lub zapis danych na dysku.",
   "8331636ba4228be0": [["agent"], " (współdzielony)"],
   "c1063e828b48acfd": "Nie udało się wymusić zatrzymania agenta",
@@ -9453,5 +9452,11 @@
   "69998b9a1e59664f": "Computer use isn’t working on this Mac. Reinstall the desktop app.",
   "c66f150e0560a232": "This host can’t run computer use",
   "6c5444f4f9b5551c": "Mac permissions",
-  "9ac896a5565fa8d9": "Wypełnij adres localhost dla Vite, Next.js, Astro lub Storybook jednym kliknięciem. Nie skanuje to twoich portów."
+  "9ac896a5565fa8d9": "Wypełnij adres localhost dla Vite, Next.js, Astro lub Storybook jednym kliknięciem. Nie skanuje to twoich portów.",
+  "a4036e7638103887": "Sprawdź szczegóły podsumowania",
+  "c30d1158aa2b749d": "Porównaj nazwiska, daty i kwoty z odpowiednimi fragmentami transkrypcji.",
+  "742b7e50bb279c18": "Znajdź pominięte notatki",
+  "06e8aeb885c455e3": "Zobacz, które wiersze notatki mają niewiele wspólnego z podsumowaniem.",
+  "d403348d10303b67": ["Instalowanie lub działanie aplikacji i modów zajmuje rdzenie procesora (około ", ["cores"], "), więc agenci i kompilacje działają wolno."],
+  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly."
 }

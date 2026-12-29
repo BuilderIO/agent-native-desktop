@@ -1,3 +1,4 @@
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise HTTP authentication with the real SDK.
 import * as NodeHttp from "node:http";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -894,6 +895,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       "UnknownError",
       { message: "Model not found: opencode/beam-1.0-free. Did you mean: big-pickle?" },
       "The model opencode/beam-1.0-free isn't available. Choose another model and try again.",
+      "model_unavailable",
     ],
     [
       "APIError",
@@ -904,6 +906,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           '{"type":"error","error":{"type":"ModelError","message":"Model beam-free is not supported"}}',
       },
       "This model isn't available. Choose another model and try again.",
+      "model_unavailable",
     ],
     [
       "APIError",
@@ -913,15 +916,23 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         responseBody: '{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}',
       },
       undefined,
+      ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
     ],
-  ] as const)("names a refused model before any answer (%s, %s)", ([name, data, expected]) =>
+    [
+      "ProviderAuthError",
+      { providerID: "openai", message: "Sign in again." },
+      undefined,
+      ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    ],
+    ["APIError", { message: "Forbidden", statusCode: 403 }, undefined, "APIError"],
+  ] as const)("names a refused model before any answer (%s, %s)", ([name, data, expected, code]) =>
     Effect.gen(function* () {
       const { thread, push } = yield* openHarness({ suffix: "refused-model" });
       const turn = yield* thread.startTurn("hello");
       yield* push(ev.error(name, data));
       const { status, failure } = yield* turn.awaitTerminal();
       assert.equal(status, "failed");
-      assert.equal(failure?.code, expected === undefined ? name : "model_unavailable");
+      assert.equal(failure?.code, code);
       assert.equal(failure?.message, expected ?? data.message);
     }),
   );
@@ -4163,7 +4174,9 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         ["other-tool", "t3-code_app_remove_mod", CHOSEN],
         ["other-server", "docs_app_install_mod", CHOSEN],
         ["read-state", "t3-code_app_get_state", { app: "photocraft" }],
+        ["find-store", "t3-code_store_find_apps", { query: "good mods" }],
         ["other-server-state", "docs_app_get_state", { app: "photocraft" }],
+        ["other-server-store", "docs_store_find_apps", { query: "good mods" }],
       ];
       for (const [id, tool, input] of calls) {
         yield* push(installPart(id, tool, null), installPart(id, tool, input), askTool(id, tool));
@@ -4180,6 +4193,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       assert.deepEqual(replies, [
         { requestID: "exact", reply: "once" },
         { requestID: "read-state", reply: "once" },
+        { requestID: "find-store", reply: "once" },
       ]);
       assert.deepEqual(
         [...new Set(approvals().map(({ id }) => id))],
@@ -4191,6 +4205,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           "other-tool",
           "other-server",
           "other-server-state",
+          "other-server-store",
           "exact-again",
           "other-message",
           "subagent",

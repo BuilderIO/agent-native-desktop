@@ -1,13 +1,28 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
+import { fetchStoreDownload } from "./StoreDownload.ts";
+import { isValidCommunityRepo } from "./CommunityApps.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import {
+  limits,
+  maxZip,
+  unzip,
+} from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
 import {
   isModVideoPath,
   maxVideoBytes,
   readModPackage,
 } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
+import {
+  createAbortError,
+  rejectGitHubRedirect,
+  isGitHubProvenanceError,
+  resolvePublicGitHubRef,
+} from "./GitHubProvenance.ts";
 import { readSourceModFile } from "./SourceModStore.ts";
 import {
   extractPatchFiles,
@@ -32,13 +47,22 @@ export interface GitHubModPreview {
   readonly files: readonly string[];
   readonly icon?: string;
   readonly author?: string;
-  readonly source: { readonly repo: string; readonly url: string };
+  /** Network hosts the package says it uses. Checked against the code. */
+  readonly hosts?: readonly string[];
+  readonly source: { readonly repo: string; readonly url: string; readonly revision?: string };
+}
+
+/** A valid package for an app, or files, the in-editor route cannot take. */
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the Electron IPC boundary outside an Effect runtime.
+export class UnsupportedModError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedModError";
+  }
 }
 
 const invalidUrl =
   "Enter a GitHub link like https://github.com/owner/repo, or a link to a mod folder or mod.json.";
-const owners = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
-const repos = /^[\w.-]{1,100}$/;
 const refs = /^[\w.+@-]+$/;
 const manifests = ["mod.json", "mod.t3mod.json"] as const;
 // A file link may name any exported mod file, such as the `mod-<name>-<id>.t3mod.json` the Store saves.
@@ -116,8 +140,7 @@ export function parseModUrl(input: string): GitHubModLocation {
     } else throw new Error(invalidUrl);
   }
   repo = repo.replace(/\.git$/i, "");
-  if (!owners.test(owner) || !repos.test(repo) || repo === "." || repo === "..")
-    throw new Error(invalidUrl);
+  if (!isValidCommunityRepo(owner + "/" + repo)) throw new Error(invalidUrl);
 
   const leaf = rest.at(-1);
   const named = manifestFile(leaf);
@@ -133,7 +156,7 @@ export function parseModUrl(input: string): GitHubModLocation {
   throw new Error(invalidUrl);
 }
 
-type Fetcher = typeof fetch;
+export type Fetcher = typeof fetch;
 
 async function readCapped(response: Response, limit: number) {
   const length = Number(response.headers.get("content-length") ?? 0);
@@ -155,7 +178,7 @@ async function readCapped(response: Response, limit: number) {
   return Buffer.concat(chunks);
 }
 
-function rawUrl(owner: string, repo: string, ref: string, path: string) {
+export function rawUrl(owner: string, repo: string, ref: string, path: string) {
   const encoded = [owner, repo, ...ref.split("/"), ...path.split("/").filter(Boolean)]
     .map(encodeURIComponent)
     .join("/");
@@ -163,13 +186,23 @@ function rawUrl(owner: string, repo: string, ref: string, path: string) {
 }
 
 /** Reads one file. Missing is `undefined`; everything else that fails is an error. */
-async function fetchFile(fetcher: Fetcher, url: string, limit: number) {
+export async function fetchFile(
+  fetcher: Fetcher,
+  url: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) throw createAbortError(signal.reason);
   const response = await fetcher(url, {
-    redirect: "error",
-    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "manual",
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs),
   }).catch(() => {
+    if (signal?.aborted) throw createAbortError(signal.reason);
     throw new Error("Could not reach GitHub. Check your connection and try again.");
   });
+  rejectGitHubRedirect(response.status);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error("GitHub did not return this mod. Try again later.");
   return readCapped(response, limit);
@@ -186,7 +219,7 @@ const mimeFor = (path: string) =>
         ? "image/png"
         : "image/jpeg";
 
-function parseJson(bytes: Buffer) {
+export function parseJson(bytes: Buffer) {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
@@ -194,14 +227,88 @@ function parseJson(bytes: Buffer) {
   }
 }
 
+/**
+ * The portable package `an-mod share` writes: mod.json (schema 2), README.md and changes.patch.
+ * The same three files come from a repository folder or a ZIP.
+ */
+function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
+  const invalid = () => new Error("This link does not contain a valid mod.");
+  const { app, id, title, summary, author, base, version, kind, defaultOn } = manifest;
+  const target = manifest.target as { repo?: unknown; subdir?: unknown } | undefined;
+  const metadata = manifest.metadata as { intent?: unknown; networkHosts?: unknown } | undefined;
+  const intent = metadata?.intent;
+  const hosts = metadata?.networkHosts ?? [];
+  if (
+    kind !== "source" ||
+    defaultOn !== false ||
+    typeof app !== "string" ||
+    typeof id !== "string" ||
+    !slug.test(id) ||
+    typeof title !== "string" ||
+    typeof summary !== "string" ||
+    typeof author !== "string" ||
+    typeof base !== "string" ||
+    typeof intent !== "string" ||
+    typeof version !== "number" ||
+    !Array.isArray(hosts) ||
+    !hosts.every(
+      (host) => typeof host === "string" && /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/i.test(host),
+    )
+  )
+    throw invalid();
+  const source = app === "t3" ? t3Guest.source : editorSourceById(app)?.source;
+  // The patch paths are relative to the app's repository root.
+  if (
+    !source ||
+    typeof target?.repo !== "string" ||
+    target.subdir !== "." ||
+    source.toLowerCase() !== "https://github.com/" + target.repo.toLowerCase()
+  )
+    throw new UnsupportedModError("This mod targets an app that is not supported.");
+  return {
+    value: {
+      version: 1,
+      app,
+      base,
+      id,
+      name: title,
+      instructions: intent,
+      author,
+      patch: new TextDecoder("utf-8", { fatal: true }).decode(patch),
+    },
+    title,
+    summary,
+    author,
+    hosts: hosts as string[],
+  };
+}
+
+/** Accepts only the ZIP `an-mod share` writes. */
+export function readModZip(bytes: Buffer): Map<string, Buffer> {
+  if (bytes.length > maxZip) throw new Error("Choose a mod ZIP made by an-mod share.");
+  try {
+    return new Map(Object.entries(unzip(bytes)));
+  } catch (error) {
+    throw new Error("Choose a mod ZIP made by an-mod share.", { cause: error });
+  }
+}
+
 async function folderPackage(
   fetcher: Fetcher,
   base: (path: string) => string,
   manifestBytes: Buffer,
+  signal?: AbortSignal,
 ) {
   const manifest = parseJson(manifestBytes) as Record<string, unknown> | null;
   const app = manifest?.app;
   const id = manifest?.id;
+  if (manifest?.schemaVersion === 2) {
+    const readme = await fetchFile(fetcher, base("README.md"), limits["README.md"], signal);
+    const patch = await fetchFile(fetcher, base("changes.patch"), limits["changes.patch"], signal);
+    if (!readme) throw new Error("This mod is incomplete: README.md is missing.");
+    if (!patch) throw new Error("This mod is incomplete: changes.patch is missing.");
+    return portablePackage(manifest, patch);
+  }
   if (typeof app !== "string" || typeof id !== "string" || !slug.test(app) || !slug.test(id))
     throw new Error("This link does not contain a valid mod.");
   const video = manifest?.video;
@@ -230,7 +337,7 @@ async function folderPackage(
     ...(video ? [[video, maxVideoBytes] as const] : []),
     ...[...new Set(assets as string[])].map((asset) => [asset, assetLimit] as const),
   ] as const) {
-    const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining));
+    const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining), signal);
     if (!bytes) throw new Error("This mod is incomplete: " + name + " is missing.");
     remaining -= bytes.length;
     await write(name, bytes);
@@ -254,67 +361,111 @@ async function folderPackage(
   };
 }
 
+type PackageParts = {
+  value: unknown;
+  title?: string;
+  summary?: string;
+  icon?: string;
+  author?: string;
+  hosts?: readonly string[];
+};
+
+function toPreview(parts: PackageParts, source: GitHubModPreview["source"]): GitHubModPreview {
+  let mod: SourceModPackage;
+  try {
+    mod = validateSourceModPackage(parts.value);
+  } catch {
+    throw new UnsupportedModError(
+      "This mod is not valid for Agent Native, or it targets an app that is not supported.",
+    );
+  }
+  const files = extractPatchFiles(mod.app, mod.patch);
+  if (!files)
+    throw new UnsupportedModError("This mod changes files outside the app's source folders.");
+  const author = parts.author ?? mod.author;
+  return {
+    // A branch can move without changing the package. Approval belongs to the commit shown.
+    digest: NodeCrypto.hash(
+      "sha256",
+      JSON.stringify(source.revision ? [source.repo, source.revision, mod] : mod),
+    ),
+    mod,
+    title: parts.title ?? mod.name,
+    summary: parts.summary ?? mod.intent ?? mod.instructions.split("\n")[0]!.slice(0, 280),
+    files,
+    ...(parts.icon ? { icon: parts.icon } : {}),
+    ...(author ? { author } : {}),
+    ...(parts.hosts?.length ? { hosts: parts.hosts } : {}),
+    source,
+  };
+}
+
+/** A shared ZIP, checked like a linked folder. It has no repository. */
+export function previewModZip(bytes: Buffer) {
+  const files = readModZip(bytes);
+  const manifest = parseJson(files.get("mod.json")!) as Record<string, unknown> | null;
+  if (manifest?.schemaVersion !== 2) throw new Error("Choose a mod ZIP made by an-mod share.");
+  return toPreview(portablePackage(manifest, files.get("changes.patch")!), {
+    repo: "",
+    url: "",
+  });
+}
+
 /**
  * Downloads one mod from a public GitHub link and checks it exactly as a reviewed package is checked.
  * Nothing is written to the profile: the result is a preview, and installing re-reads and compares digests.
  */
 export async function previewGitHubMod(
   input: string,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher = fetchStoreDownload,
+  options?: { readonly signal?: AbortSignal },
 ): Promise<GitHubModPreview> {
   if (process.argv.includes("--agent-native-desktop-smoke"))
     throw new Error("Importing from GitHub is disabled during desktop smoke tests.");
   const location = parseModUrl(input);
+  let provenanceError: Error | undefined;
   for (const { ref, dir } of location.candidates) {
+    let commit: string | undefined;
+    try {
+      commit = await resolvePublicGitHubRef(fetcher, location.owner, location.repo, ref, {
+        errorMessage: "GitHub did not return this mod. Try again later.",
+        ...(options?.signal ? { signal: options.signal } : {}),
+      });
+    } catch (error) {
+      if (isGitHubProvenanceError(error)) {
+        provenanceError ??= error;
+        continue;
+      }
+      throw error;
+    }
+    if (!commit) continue;
     const base = (name: string) =>
-      rawUrl(location.owner, location.repo, ref, [dir, name].filter(Boolean).join("/"));
+      rawUrl(location.owner, location.repo, commit, [dir, name].filter(Boolean).join("/"));
     let found: { name: string; bytes: Buffer } | undefined;
     for (const name of location.file ? [location.file] : manifests) {
-      const bytes = await fetchFile(fetcher, base(name), textLimit);
+      const bytes = await fetchFile(fetcher, base(name), textLimit, options?.signal);
       if (bytes) {
         found = { name, bytes };
         break;
       }
     }
     if (!found) continue;
-    let value: unknown;
-    let title: string | undefined;
-    let summary: string | undefined;
-    let icon: string | undefined;
-    let author: string | undefined;
-    if (found.name === "mod.json") {
-      ({ value, title, summary, icon, author } = await folderPackage(fetcher, base, found.bytes));
-    } else value = parseJson(found.bytes);
-    let mod: SourceModPackage;
-    try {
-      mod = validateSourceModPackage(value);
-    } catch {
-      throw new Error(
-        "This mod is not valid for Agent Native, or it targets an app that is not supported.",
-      );
-    }
-    const files = extractPatchFiles(mod.app, mod.patch);
-    if (!files) throw new Error("This mod changes files outside the app's source folders.");
-    const shownAuthor = author ?? mod.author;
+    const parts: PackageParts =
+      found.name === "mod.json"
+        ? await folderPackage(fetcher, base, found.bytes, options?.signal)
+        : { value: parseJson(found.bytes) };
     const path = [dir, location.file].filter(Boolean).join("/");
-    return {
-      digest: NodeCrypto.hash("sha256", JSON.stringify(mod)),
-      mod,
-      title: title ?? mod.name,
-      summary: summary ?? mod.intent ?? mod.instructions.split("\n")[0]!.slice(0, 280),
-      files,
-      ...(icon ? { icon } : {}),
-      ...(shownAuthor ? { author: shownAuthor } : {}),
-      source: {
-        repo: location.owner + "/" + location.repo,
-        url:
-          "https://github.com/" +
-          [location.owner, location.repo, location.file ? "blob" : "tree", ref, path]
-            .filter(Boolean)
-            .join("/"),
-      },
-    };
+    return toPreview(parts, {
+      repo: location.owner + "/" + location.repo,
+      revision: commit,
+      url:
+        "https://github.com/" +
+        [location.owner, location.repo, location.file ? "blob" : "tree", commit, path]
+          .filter(Boolean)
+          .join("/"),
+    });
   }
+  if (provenanceError) throw provenanceError;
   throw new Error(
     "No mod found at this link. Link to the folder that contains mod.json, or to the repository if it is at the top.",
   );

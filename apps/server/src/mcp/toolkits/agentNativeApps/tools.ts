@@ -7,6 +7,7 @@ import {
   LiveAppState,
   DBeaverScriptRequest,
   AppGithubSearchRequest,
+  AppImportModRequest,
   AppImportRequest,
   AppManageRequest,
   AppManageResult,
@@ -444,6 +445,7 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
 
 const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders],
   description:
     "Prepare the attached Desktop source editor for a requested UI or behavior change, including follow-ups. Skip when supportsSourceEditing is false. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
   parameters: Tool.EmptyParams,
@@ -560,6 +562,21 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   success: AppAcquireResult,
 })
   .annotate(Tool.Title, "Import app from GitHub")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const AppImportModTool = Tool.make("agent_native_app_import_mod", {
+  ...shared,
+  description:
+    "Open the import review for a public GitHub mod link made with an-mod share. It can change any app's own files. The user reads the warning and confirms there. Never claim it is installed.",
+  parameters: Schema.Struct({ link: AppImportModRequest.fields.link }),
+  success: Schema.Struct({
+    status: Schema.Literals(["opened", "unavailable"]),
+    message: Schema.String,
+  }),
+})
+  .annotate(Tool.Title, "Import mod from GitHub")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -708,7 +725,7 @@ const AppRebuildTool = appTool(
 const AppPublishModTool = appTool(
   "app_open_publish_mod",
   "Check or publish a mod",
-  "Review a saved mod in Desktop. To submit privately or publish, pass only the confirmation from this turn's Desktop button.",
+  "Review a saved mod in Desktop. To publish, pass only the confirmation from this turn's Desktop button.",
   {
     app: LauncherApp,
     confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
@@ -724,6 +741,7 @@ const AppPublishAppTool = appTool(
 );
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders],
   description:
     "Prepare dev mode for a requested app change. Skip if supportsSourceEditing is false. Stop unless prepared. Edit only the returned workspace. For native profiles follow the returned instructions. For local source call agent_native_apply_source.",
   parameters: Schema.Struct({ app: LauncherApp }),
@@ -767,6 +785,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppGetTool,
   AppPinTool,
   AppImportGithubTool,
+  AppImportModTool,
   AppVerifyImportTool,
   AppOpenRecentTool,
   AppManageTool,

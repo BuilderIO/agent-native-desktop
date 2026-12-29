@@ -1,5 +1,5 @@
-import { shuffled, weightedShuffle } from "@agent-native/shell/storeShuffle";
-import { storePalettes } from "./storePalette";
+import { appTier } from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
+import { shuffled } from "@agent-native/shell/storeShuffle";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -16,6 +16,7 @@ import { FeaturedRail, PromoCard } from "./FeaturedRail";
 import { editors } from "./library";
 import { LauncherHome } from "./LauncherHome";
 import { hasOpenAppIcon } from "./openAppIcons";
+import { StoreActionButton } from "./StoreActionButton";
 import { featureImage } from "./StoreArt";
 import { descriptionFor } from "./storeDescriptions";
 import { desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
@@ -148,20 +149,6 @@ it("fits the longest word in a promo as the title, font and card width change", 
   }
 });
 
-it("gives creative and developer tools a modest lead without locking out other apps", () => {
-  const picks = ["creative", "development", "other"];
-  const leads = picks.map(() => 0);
-  for (let seed = 1; seed <= 3000; seed++) {
-    const first = weightedShuffle(picks, seed, (item) => (item === "other" ? 1 : 1.4))[0]!;
-    const index = picks.indexOf(first);
-    leads[index] = leads[index]! + 1;
-  }
-  for (const count of leads.slice(0, 2)) {
-    expect(count / leads[2]!).toBeGreaterThan(1.2);
-    expect(count / leads[2]!).toBeLessThan(1.6);
-  }
-});
-
 it("rotates featured membership across visits without moving tiles during a visit", () => {
   const choose = (seed: number) => featuredStoreApps(editors, seed);
   const seen = new Set<string>();
@@ -170,6 +157,9 @@ it("rotates featured membership across visits without moving tiles during a visi
     const { hero, recommendations } = choose(seed);
     expect(choose(seed)).toEqual({ hero, recommendations });
     expect(hero).toHaveLength(8);
+    expect(recommendations.some((app) => app.id === "chrome-devtools")).toBe(false);
+    expect(hero.filter((app) => appTier(app.id) === 1)).toHaveLength(6);
+    expect(hero.filter((app) => appTier(app.id) === 2)).toHaveLength(2);
     expect(hero.every((app) => !!featureImage(app.id))).toBe(true);
     expect(recommendations.slice(0, 2)).toEqual(hero.slice(0, 2));
     expect(new Set(recommendations.map((app) => app.id)).size).toBe(recommendations.length);
@@ -228,14 +218,15 @@ it("keeps missing listings out of the picks and opens a native mod once", async 
   await using screen = await render(store("mods"));
   const rail = screen.getByRole("region", { name: "Featured" });
   await expect.element(rail).toBeVisible();
+  expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
   await expect.element(rail.getByText("Classic UI")).not.toBeInTheDocument();
-  const tile = rail.getByRole("button", { name: /Agent Split View/ });
+  const tile = rail.getByRole("button", { name: /Carry unfinished/ });
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
   await screen.getByRole("button", { name: "Back to mods" }).click();
   await expect.element(tile).toHaveFocus();
   await expect
-    .element(screen.getByRole("article", { name: "Agent Split View" }))
+    .element(screen.getByRole("article", { name: "Carry unfinished" }))
     .not.toBeInTheDocument();
 });
 
@@ -284,73 +275,69 @@ it("opens the featured Darkroom install and its two photos from the Mods highlig
   await (enlarged.element() as HTMLImageElement).decode();
 });
 
-it("reserves the whole Featured rail and each neighboring pair without changing the picks", () => {
-  const ids = ["excalidraw", "photocraft", "hyperframes", "figcraft"];
-  const featured = storePalettes(ids);
-  const families = featured.map((item) => item.family);
-  expect(new Set(families).size).toBe(ids.length);
-  expect(featured[1]).toEqual(storePalettes(["photocraft"])[0]);
-  for (const pair of [
-    ["lightcraft", "svgedit"],
-    ["design", "squoosh"],
-    ["materialcraft", "cadcraft"],
-  ]) {
-    const colors = storePalettes(pair, featured);
-    expect(new Set([...families, ...colors.map((item) => item.family)]).size).toBe(6);
-    expect(storePalettes(pair, featured.toReversed())).toEqual(colors);
-    const next = storePalettes(["opencode", "code-server"], colors);
-    expect(new Set([...next, ...colors].map((item) => item.family)).size).toBe(4);
-  }
-  expect(storePalettes(["zen:ask-my-tabs"])).toEqual(storePalettes(["zen-ask-my-tabs"]));
-  expect(storePalettes([])).toEqual([]);
-  const related = storePalettes([
-    "excalidraw",
-    "hyperframes",
-    "ghostty",
-    "openpencil",
-    "drawio",
-    "memos",
-  ]);
-  for (let i = 1; i < related.length; i++) expect(related[i]?.tone).not.toBe(related[i - 1]?.tone);
-  const following = storePalettes(
-    ["openpencil", "hyperframes"],
-    storePalettes(["ghostty", "excalidraw"]),
-  );
-  expect(following.every(({ tone }) => tone !== "purple" && tone !== "coral")).toBe(true);
-});
-
-it("keeps distinct Store palettes when moving between Discover, Apps and Mods", async () => {
+it("keeps the same picks when moving between Discover, Apps and Mods", async () => {
   await page.viewport(1160, 760);
   pending();
   await using screen = await render(store("store"));
-  const colors = (section: Element) =>
-    Array.from(
-      section.querySelectorAll<HTMLElement>("article [data-palette]"),
-      (card) => card.dataset.palette,
+  const picks = (selector: string, root: Element) =>
+    Array.from(root.querySelectorAll(`article [${selector}]`), (tile) =>
+      tile.getAttribute(selector),
     );
   const category = () =>
-    screen.getByRole("region", { name: "Creative tools", exact: true }).element();
-  const hero = screen.getByRole("region", { name: "Featured", exact: true }).element();
-  const creative = colors(category());
+    picks(
+      "data-art",
+      screen.getByRole("region", { name: "Creative tools", exact: true }).element(),
+    );
+  const creative = category();
   expect(screen.container.querySelector('article [data-art="zen"]')).toBeTruthy();
   expect(screen.container.querySelector('article [data-art="zed"]')).toBeTruthy();
   expect(screen.container.querySelector('article [data-art="storybook"]')).toBeNull();
   expect(creative).toHaveLength(2);
-  expect(new Set([...colors(hero), ...creative]).size).toBe(10);
   await screen.getByRole("button", { name: "Next featured app" }).click();
-  expect(colors(category())).toEqual(creative);
+  expect(category()).toEqual(creative);
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();
-  expect(colors(category())).toEqual(creative);
+  expect(category()).toEqual(creative);
   await screen.getByRole("tab", { name: "Mods", exact: true }).click();
   // oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): more pairs now appear between compact listings.
-  await expect.poll(() => colors(screen.container).length).toBeGreaterThan(2);
-  const tiles = colors(screen.container);
-  expect(tiles.length % 2).toBe(0);
-  for (let i = 0; i < tiles.length; i += 2) expect(tiles[i]).not.toBe(tiles[i + 1]);
-  const ids = Array.from(screen.container.querySelectorAll("article [data-mod]"), (tile) =>
-    tile.getAttribute("data-mod"),
+  await expect.poll(() => picks("data-mod", screen.container).length).toBeGreaterThan(2);
+  const mods = picks("data-mod", screen.container);
+  expect(mods.length % 2).toBe(0);
+  expect(new Set(mods).size).toBe(mods.length);
+});
+
+it("spans every tile with its picture on one neutral surface", async () => {
+  await page.viewport(1100, 800);
+  // Narrower, equal and wider than the 16:10 frame.
+  const apps = ["brave", "open-webui", "filmcraft"];
+  await using screen = await render(
+    <div style={{ width: 540 }}>
+      {apps.map((id) => (
+        <PromoCard
+          key={id}
+          id={id}
+          name={id}
+          pitch="Example"
+          image={featureImage(id)}
+          cta="View"
+          onSelect={vi.fn()}
+        />
+      ))}
+    </div>,
   );
-  expect(new Set(ids).size).toBe(ids.length);
+  const surfaces = new Set<string>();
+  for (const id of apps) {
+    const tile = screen.container.querySelector<HTMLElement>(`[data-art="${id}"]`)!;
+    const image = tile.querySelector("img")!;
+    await image.decode();
+    const style = getComputedStyle(tile);
+    expect(style.backgroundImage, id).toBe("none");
+    surfaces.add(style.backgroundColor);
+    const picture = image.getBoundingClientRect();
+    expect(picture.width, id).toBeCloseTo(tile.clientWidth, 0);
+    // No strip above a wide picture.
+    expect(picture.top - tile.getBoundingClientRect().top, id).toBeCloseTo(1, 0);
+  }
+  expect(surfaces.size).toBe(1);
 });
 
 it.each(["ltr", "rtl"])(
@@ -377,14 +364,23 @@ it.each(["ltr", "rtl"])(
             name={id}
             pitch="A sample description"
             image={featureImage(id)}
-            action={<button type="button">Get</button>}
+            action={<StoreActionButton installed={false}>Get</StoreActionButton>}
             cta="View app"
             onSelect={vi.fn()}
           />
         ))}
       </div>,
     );
-    const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+    // Theme colors resolve to several color spaces, so read the painted sRGB pixel.
+    const canvas = document.createElement("canvas").getContext("2d", {
+      willReadFrequently: true,
+    })!;
+    function rgb(color: string) {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+      return Array.from(canvas.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    }
     function luminance(channels: number[]) {
       const [r, g, b] = channels.map((value) => {
         const v = value / 255;
@@ -402,25 +398,16 @@ it.each(["ltr", "rtl"])(
     for (const dark of [false, true]) {
       screen.container.classList.toggle("dark", dark);
       for (const tile of tiles) {
-        const ends = getComputedStyle(tile.querySelector("[data-palette]")!).backgroundImage.match(
-          /rgb\([^)]+\)/g,
-        )!;
-        expect(ends.length).toBeGreaterThanOrEqual(2);
-        const action = getComputedStyle(tile.querySelector("button:last-child")!);
-        const pill = rgb(action.backgroundColor);
-        const alpha = pill[3] ?? 1;
-        for (const end of ends) {
-          const bg = rgb(end);
-          for (const label of tile.querySelectorAll("button:first-child > [id]")) {
-            const style = getComputedStyle(label);
-            expect(style.opacity).toBe("1");
-            expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
-              4.5,
-            );
-          }
-          const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
-          expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
+        const bg = rgb(getComputedStyle(tile).backgroundColor);
+        for (const label of tile.querySelectorAll("button [id]")) {
+          const style = getComputedStyle(label);
+          expect(style.opacity).toBe("1");
+          expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
+            4.5,
+          );
         }
+        const pill = getComputedStyle(tile.querySelector("[data-store-action]")!);
+        expect(contrast(rgb(pill.color), rgb(pill.backgroundColor))).toBeGreaterThanOrEqual(4.5);
       }
     }
   },
@@ -438,7 +425,7 @@ it("shows one full-width Discover hero with its whole picture and working arrows
   const main = screen.getByRole("main").element();
   const first = rail.element().querySelector("article")!;
   const track = first.parentElement!;
-  const hero = rail.element().querySelector<HTMLElement>('[data-art="hyperframes"]')!;
+  const hero = rail.element().querySelector<HTMLElement>('[data-art="excalidraw"]')!;
   const image = hero.querySelector("img")!;
   await image.decode();
   const left = () =>
@@ -462,7 +449,7 @@ it("shows one full-width Discover hero with its whole picture and working arrows
     expect(art.width / art.height).toBeCloseTo(image.naturalWidth / image.naturalHeight, 1);
     expect(art.top).toBeGreaterThanOrEqual(card.top - 1);
     expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
-    const title = rail.getByText("HyperFrames", { exact: true }).element();
+    const title = rail.getByText("Excalidraw", { exact: true }).element();
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
     const pitch = hero.querySelector("button")!.querySelectorAll("span")[1]!;
     const action = hero.querySelectorAll("button")[1]!.getBoundingClientRect();
@@ -487,20 +474,28 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   await using screen = await render(store("store"));
   const featured = screen.getByRole("region", { name: "Featured" });
   await expect.element(featured).toBeVisible();
-  expect(featured.element().querySelector('[data-mod], [data-art="t3"]')).toBeNull();
+  // T3 Code is a Tier 1 app. Its mods still belong in the separate mod shelf.
+  expect(featured.element().querySelector('[data-art="t3"]')).toBeTruthy();
+  expect(featured.element().querySelector("[data-mod]")).toBeNull();
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
-  const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
-  const [photo, icon] = tile.querySelectorAll("img");
-  await Promise.all([photo!.decode(), icon!.decode()]);
-  const bounds = photo!.getBoundingClientRect();
+  expect(popular.element().querySelector('[data-mod^="zen-"]')).toBeNull();
+  expect(popular.element().querySelector('[data-mod="brave-ask-my-tabs"]')).toBeNull();
+  expect(popular.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  const tile = popular.element().querySelector('[data-mod="memos-carry-unfinished"]')!;
+  // The app's icon sits on the corner of the mod's own icon, beside the name.
+  const [photo, art, icon] = tile.querySelectorAll("img");
+  await Promise.all([photo!.decode(), art!.decode(), icon!.decode()]);
+  const bounds = art!.getBoundingClientRect();
   const badge = icon!.getBoundingClientRect();
+  expect(bounds.top).toBeGreaterThan(photo!.getBoundingClientRect().bottom);
   expect(badge.width).toBeCloseTo(badge.height, 0);
-  expect(badge.left - bounds.left).toBeCloseTo(16, 0);
+  expect(badge.right).toBeGreaterThan(bounds.right);
+  expect(badge.left).toBeLessThan(bounds.right);
   expect(badge.bottom).toBeGreaterThan(bounds.bottom);
   expect(badge.top).toBeLessThan(bounds.bottom);
   await expect
-    .element(popular.getByRole("button", { name: "View Agent Split View" }))
+    .element(popular.getByRole("button", { name: "View Carry unfinished" }))
     .not.toBeInTheDocument();
   await popular.getByRole("button", { name: "View all mods" }).click();
   await expect
@@ -529,7 +524,8 @@ it("keeps installed and queued mods off Discover and Mods highlights", async () 
   for (const name of ["Popular mods", "Featured"]) {
     if (name === "Featured") await screen.getByRole("tab", { name: "Mods", exact: true }).click();
     const rail = screen.getByRole("region", { name, exact: true });
-    await expect.element(rail.getByText("Agent Split View", { exact: true }).first()).toBeVisible();
+    await expect.element(rail.getByText("Carry unfinished", { exact: true }).first()).toBeVisible();
+    expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
     await expect
       .poll(() => screen.container.querySelectorAll("article [data-mod^=excalidraw-]").length)
       .toBe(0);

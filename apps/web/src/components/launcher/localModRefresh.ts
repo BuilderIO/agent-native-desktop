@@ -1,5 +1,8 @@
 import { create } from "zustand";
 
+// A cancelled trial is already off disk. Wait for Reopen or a new change.
+export const cancelledTrial = "cancelled-trial";
+
 // Only the mounted local drawing can acknowledge the newly saved edition.
 // The tab owns this interval so opening a card or the drawer cannot restart it.
 export const useLocalModRefresh = create<ReadonlySet<string> | null>(() => null);

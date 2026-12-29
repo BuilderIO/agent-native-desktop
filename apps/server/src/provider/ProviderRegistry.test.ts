@@ -729,6 +729,7 @@ it.layer(
 
         assert.strictEqual(status.status, "ready");
         assert.strictEqual(status.auth.status, "unknown");
+        assert.strictEqual(status.auth.notRequired, true);
       }),
     );
 

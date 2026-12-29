@@ -592,3 +592,89 @@ it("shows the MailCraft quit request when Update cannot start", async () => {
   await screen.getByRole("button", { name: "Update and replay" }).click();
   await expect.element(screen.getByText(message, { exact: false })).toBeVisible();
 });
+
+it("can discard an inactive preview after restart without offering Keep or clearing a draft", async () => {
+  vi.clearAllMocks();
+  const onEditionChange = vi.fn();
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "editorStatus"
+      ? {
+          prepared: false,
+          saved: true,
+          preview: true,
+          previewing: false,
+          inactivePreviewId: "old-build",
+        }
+      : { saved: true, preview: false, previewing: false },
+  );
+  await using screen = await render(
+    <Surface appId="excalidraw" name="Excalidraw" visible onEditionChange={onEditionChange} />,
+  );
+  await expect.element(button("Discard")).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Keep" })).not.toBeInTheDocument();
+  await button("Discard").click();
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id: "excalidraw",
+      inactivePreviewId: "old-build",
+    }),
+  );
+  await expect.element(button("Discard")).not.toBeInTheDocument();
+  expect(onEditionChange).toHaveBeenCalledOnce();
+});
+
+it("lets a person review and rebuild their own changes after a restart", async () => {
+  vi.clearAllMocks();
+  const status = {
+    prepared: true,
+    preview: true,
+    previewing: false,
+    inactivePreviewId: "my-build",
+  };
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "editorReview"
+      ? { patch: samplePatch }
+      : action === "editorPreview"
+        ? { prepared: true, preview: true, previewing: true, editionId: "rebuilt" }
+        : status,
+  );
+  await using screen = await render(
+    <Surface appId="figcraft" name="FigCraft" visible onEditionChange={vi.fn()} />,
+  );
+  await screen.getByRole("button", { name: "Review changes" }).click();
+  await expect.element(button("Build preview")).toBeEnabled();
+  expect(mocks.source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "editorDiscard" }),
+  );
+});
+
+it("retires only the withdrawn community build in Custom mods on focus", async () => {
+  vi.clearAllMocks();
+  const id = "figcraft";
+  const trialId = "edition-bbb333";
+  const status = { prepared: true, previewing: false, preview: false, saved: true };
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorReview") return { patch: samplePatch };
+    if (request.action === "editorPreview")
+      return { ...status, editionId: trialId, trialId, preview: true, previewing: true };
+    if (request.action === "modTrialBlocked") return { blocked: true };
+    return status;
+  });
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+  await advanced("review");
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id,
+      trialId,
+      reviewedPatch: samplePatch,
+    }),
+  );
+  await expect
+    .element(screen.getByText("This mod was blocked and can’t be installed."))
+    .toBeVisible();
+});

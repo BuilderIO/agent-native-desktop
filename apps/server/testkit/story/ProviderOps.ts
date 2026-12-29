@@ -48,6 +48,7 @@ export interface StartTurnCallView extends CallViewBase {
   readonly cwd: string | null;
   readonly providerThreadId: ProviderThreadId;
   readonly pendingBackgroundTaskIds: ReadonlyArray<string>;
+  readonly attachmentIds: readonly string[];
   readonly raw: ProviderAdapter.ProviderAdapterTurnInput;
 }
 

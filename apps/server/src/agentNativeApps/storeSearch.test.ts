@@ -21,11 +21,35 @@ const names = (query: string) => searchStoreApps(query, undefined).map((app) => 
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
-  it("excludes OpenWhispr and both transcript tools from search and suggestions", () => {
-    for (const query of ["OpenWhispr", "replace repeated names", "caption reading speed"]) {
-      expect(ids(query)).not.toContain("openwhispr");
-      expect(suggestStoreMods(query, "Audio").some((app) => app.id === "openwhispr")).toBe(false);
+  it("finds OpenWhispr by name and both transcript workflows in Audio", () => {
+    expect(ids("OpenWhispr")[0]).toBe("openwhispr");
+    expect(ids("replace repeated names")).toContain("openwhispr");
+    expect(ids("caption reading speed")).toContain("openwhispr");
+    expect(searchStoreApps("OpenWhispr", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Fix transcript terms:/),
+      expect.stringMatching(/^Check captions:/),
+    ]);
+  });
+
+  it("keeps Anarlog out of search and mod suggestions", () => {
+    for (const query of [
+      "Anarlog",
+      "apple speech",
+      "verify dates and amounts",
+      "missing memo lines",
+    ]) {
+      expect(ids(query)).not.toContain("anarlog");
+      expect(suggestStoreMods(query, "Audio").some((app) => app.id === "anarlog")).toBe(false);
     }
+  });
+
+  it("fills all three suggestion slots even when a hidden mod matches best", () => {
+    const matches = suggestStoreMods(
+      "check names against transcript correct speaker labels replace repeated names",
+      "Audio",
+    );
+    expect(matches.flatMap((app) => app.mods)).toHaveLength(3);
+    expect(matches.map((app) => app.id).sort()).toEqual(["meetily", "openwhispr"]);
   });
 
   it("finds Meetily Community and both meeting copy tools in Audio", () => {
@@ -37,6 +61,16 @@ describe("store search", () => {
       expect.stringMatching(/^Label speakers:/),
     ]);
     expect(searchStoreApps("Meetily", "Drawing").some((app) => app.id === "meetily")).toBe(false);
+  });
+
+  it("finds Handy and the tools for editing a copy of a transcript", () => {
+    expect(ids("Handy")[0]).toBe("handy");
+    expect(ids("Handy spoken formatting")[0]).toBe("handy");
+    expect(ids("Handy voice snippets")[0]).toBe("handy");
+    expect(searchStoreApps("Handy", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Spoken formatting:/),
+      expect.stringMatching(/^Voice snippets:/),
+    ]);
   });
 
   it("finds Hex by name and by its local transcription and vocabulary tools", () => {
@@ -144,7 +178,7 @@ describe("store search", () => {
     for (const { appId, id, name } of rows) {
       const app = storeSearchCatalog.find((entry) => entry.id === appId);
       const key = appId + ":" + id;
-      if (appId === "openwhispr") {
+      if (appId === "anarlog") {
         expect(app).toBeUndefined();
         expect(ids(key)).not.toContain(appId);
         continue;

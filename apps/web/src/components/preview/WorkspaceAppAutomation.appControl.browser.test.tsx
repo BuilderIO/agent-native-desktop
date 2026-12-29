@@ -172,3 +172,36 @@ it.each([
   );
   expect(host.appControl).not.toHaveBeenCalled();
 });
+
+it("opens the mod import review in the chat that asked", async () => {
+  using _bridge = stubGlobal("desktopBridge", { getClientPlatform: () => "darwin" });
+  commands.mockClear();
+  const link = "https://github.com/author/mods/tree/main/mods/dark-title";
+  host.requests = Atom.make(
+    AsyncResult.success({
+      type: "request",
+      connectionId: "connection",
+      request: {
+        requestId: "import-mod",
+        threadId: "visible-chat",
+        input: { operation: "importModLink", link },
+      },
+    }),
+  );
+  await using screen = await render(
+    <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId="visible-chat" />,
+  );
+  await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toHaveValue(link);
+  await vi.waitFor(() =>
+    expect(commands).toHaveBeenCalledWith(
+      expect.anything(),
+      "respond",
+      expect.objectContaining({
+        input: expect.objectContaining({
+          requestId: "import-mod",
+          result: { status: "opened" },
+        }),
+      }),
+    ),
+  );
+});

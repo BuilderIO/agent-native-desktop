@@ -172,6 +172,7 @@ import {
   type OrchestrationV2WorkflowRunHandles,
   type OrchestrationV2TurnItem,
   type OrchestrationV2WebSearchResult,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderMcpSignInError } from "@t3tools/contracts/provider";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -398,6 +399,8 @@ function claudePromptCacheTtlMs(
 // Below that, Claude compacts 33,000 tokens short of the window: Claude Code 2.1.305's
 // getContextUsage reports a 150,000 window as a 117,000 threshold, for every catalog model.
 const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
+/** Share of the context window at which an `eager` thread compacts. Claude only lets it lower. */
+const CLAUDE_EAGER_COMPACT_PCT = "35";
 
 // A /compact of a large session takes minutes; one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
@@ -3049,6 +3052,7 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  readonly eagerCompaction?: boolean;
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3149,11 +3153,15 @@ export function makeClaudeQueryOptions(input: {
           [`ANTHROPIC_DEFAULT_${compiledSelection.pinnedAlias.toUpperCase()}_MODEL`]:
             compiledSelection.pinnedAlias,
         };
+  const eagerCompactionEnv = input.eagerCompaction
+    ? { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: CLAUDE_EAGER_COMPACT_PCT }
+    : undefined;
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
+      autoCompactWindow === undefined &&
+      eagerCompactionEnv === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
@@ -3161,6 +3169,7 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
+            ...eagerCompactionEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
               ? {}
@@ -3180,11 +3189,15 @@ export function makeClaudeQueryOptions(input: {
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const computerUseInstructions =
     input.mcpServers !== undefined && input.computerUseToolsAvailable === true;
-  const environment = input.canvas
+  const baseEnvironment = input.canvas
     ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "0", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
     : input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
+  const environment =
+    eagerCompactionEnv === undefined || baseEnvironment === undefined
+      ? baseEnvironment
+      : { ...baseEnvironment, ...eagerCompactionEnv };
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -4728,10 +4741,13 @@ export function claudeEffectiveQueryPolicyKey(
   disallowedTools: ReadonlyArray<string> = [],
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  // The threshold is fixed when a query starts, so a changed mode needs a new one.
+  eagerCompaction?: boolean,
 ): string {
   return JSON.stringify({
     workspace,
     environment: mcpOverrides.environmentKey ?? "[]",
+    ...(eagerCompaction ? { eagerCompaction } : {}),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -6190,7 +6206,7 @@ function providerFailureFromResult(
         ? `api_error_${apiErrorStatus}`
         : authenticationFailed
           ? // The CLI drops an expired sign-in before any request, so it has no status.
-            "api_error_401"
+            ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
           : (message.terminal_reason ?? "sdk_result_error"),
     class: failureClass,
     retryable: apiErrorStatus === 429 || apiErrorStatus === 529 ? true : null,
@@ -16824,6 +16840,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             { ...mcpOverrides, environmentKey },
             workspaceDisallowedTools,
             turnInput.runtimePolicy.workspace,
+            turnInput.runtimePolicy.eagerCompaction,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
@@ -17126,6 +17143,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            ...(turnInput.runtimePolicy.eagerCompaction ? { eagerCompaction: true } : {}),
             attachmentsDir,
             settings: effectiveSettings,
             promptSuggestions,

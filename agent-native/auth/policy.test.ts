@@ -330,3 +330,17 @@ it("grants hosted sign-in only while a workspace is connected", () => {
     setConnectedDesktopWorkspaces([]);
   }
 });
+
+it("keeps foreign and standalone Google sign-in URLs outside the mounted app popup", () => {
+  const origin = "https://labs.agent-native.com";
+  const parent = origin + "/calendar-2/";
+  const path = "/calendar-2/_agent-native/connections/oauth/zoom/start";
+  for (const url of [
+    "https://labs.agent-native.com.example" + path,
+    origin + ":8443" + path,
+    "http://labs.agent-native.com" + path,
+    origin + path.replace("calendar-2", "mail-2"),
+    parent + "_agent-native/google/auth-url",
+  ])
+    expect(isInitialPopupUrl(url, origin, parent)).toBe(false);
+});

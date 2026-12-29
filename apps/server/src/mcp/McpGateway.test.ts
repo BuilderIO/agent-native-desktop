@@ -228,6 +228,8 @@ const scopeOf = (threadId: ThreadId, providerSessionId: string): McpThreadInvoca
 
 /** Session bearers as the registry would resolve them. */
 const sessions = new Map<string, McpThreadInvocationScope>([
+  ["canvas-read", scopeOf(ThreadId.make("assistant-discussion-canvas-read-a"), "read")],
+  ["canvas-text", scopeOf(ThreadId.make("assistant-discussion-canvas-text-a"), "text")],
   ["session-a", scopeOf(threadA, "credential-a")],
   ["session-b", scopeOf(threadB, "credential-b")],
   // Still resolves, but thread A has since been given credential-a.
@@ -601,6 +603,8 @@ it.live("refuses every request it can't tie to the routed session and current se
       init?: Parameters<typeof call>[2],
     ) => call(relay, path, init).pipe(Effect.map((response) => response.status));
 
+    for (const bearer of ["canvas-read", "canvas-text"])
+      assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer }), 403);
     const unauthenticated = yield* call(handler, "/mcp/up/logs");
     assert.strictEqual(unauthenticated.status, 401);
     // No resource metadata: the agent must not start its own sign-in against the upstream.

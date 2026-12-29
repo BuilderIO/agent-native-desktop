@@ -66,6 +66,15 @@ export function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean
   return entry.enabled && entry.isAvailable && isProviderSnapshotHealthy(readinessSnapshot(entry));
 }
 
+/**
+ * Signed in, or ready without a sign-in. "unknown" alone is not enough: some CLIs report it, with
+ * their models, while signed out.
+ */
+export function isProviderConnected({ status, auth }: Pick<ServerProvider, "status" | "auth">) {
+  return auth.status === "authenticated" || (auth.notRequired === true && status === "ready");
+}
+
+/** Also true after a check that only failed or ran late: an earlier check's models stay offered. */
 export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boolean {
   return (
     entry.enabled && entry.isAvailable && isProviderSnapshotPickerReady(readinessSnapshot(entry))
@@ -310,7 +319,7 @@ export function sourceModModel(
     entry.isAvailable &&
     entry.installed &&
     entry.status === "ready" &&
-    entry.snapshot.auth.status === "authenticated";
+    isProviderConnected(entry.snapshot);
   const resolution = resolveModAdaptationModel({
     driverKind: entry.driverKind,
     availableModels: ready

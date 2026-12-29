@@ -11,6 +11,7 @@ import {
   subscribeInstalls,
 } from "../launcher/installSession";
 import { isAppInstalled } from "../launcher/library";
+import { savedInstalls, subscribeSavedInstalls } from "../launcher/savedInstalls";
 import {
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
@@ -61,6 +62,7 @@ export function ThreadTimeline({
   const installs = useSyncExternalStore(subscribeInstalls, () =>
     threadDetailRef ? sessionForThread(threadDetailRef)?.snapshot : undefined,
   );
+  const saved = useSyncExternalStore(subscribeSavedInstalls, savedInstalls);
   // A Store run first recovers by itself. Its error shows once that is over without an install.
   const visibleTurnItems = installRuns?.length
     ? items.filter(
@@ -71,6 +73,7 @@ export function ThreadTimeline({
           !installRuns.includes(item.runId) ||
           installFailureShown(
             installs,
+            saved,
             items.find(
               ({ item: sent }) => sent.type === "user_message" && sent.runId === item.runId,
             )?.item,

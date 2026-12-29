@@ -7730,6 +7730,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           makeProviderFailure({
             message: error?.message,
             code: error == null ? null : String(error.code),
+            // ACP reserves -32000 for auth_required.
+            signInRefused: error?.code === -32000,
             class: "provider_error",
           });
 

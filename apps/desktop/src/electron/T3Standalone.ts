@@ -2,18 +2,16 @@
 import * as NodeTimersPromises from "node:timers/promises";
 import { guestIcon, t3Guest } from "@agent-native/shell/t3Guest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
-import * as NodeUtil from "node:util";
+import { removeBundleTree } from "./NativeBundle.ts";
+import { runBundleCommand as execFile, withBundleDeadline } from "./T3BundleCommand.ts";
 import { stageNativeT3, nativeBuild } from "./T3Native.ts";
 import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
-
-const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 /**
  * A standalone T3 is its own macOS app (bundle id, icon, Dock, Spotlight): a rebranded Electron copy, ad-hoc signed,
@@ -137,7 +135,9 @@ export function createAsar(files: Readonly<Record<string, Buffer>>) {
 }
 
 async function readPlist(file: string) {
-  const { stdout } = await execFile("/usr/bin/plutil", ["-convert", "json", "-o", "-", file]);
+  const { stdout } = await execFile("/usr/bin/plutil", ["-convert", "json", "-o", "-", file], {
+    timeout: 5000,
+  });
   return JSON.parse(stdout) as Record<string, unknown>;
 }
 
@@ -280,12 +280,19 @@ function validate(spec: T3StandaloneSpec) {
   };
 }
 
+function ignoreInvalidPlist(error: unknown) {
+  if (error instanceof Error && "killed" in error && error.killed) throw error;
+  return undefined;
+}
+
 async function assertReplaceable(appPath: string, bundleId: string) {
   if (!(await exists(appPath))) return false;
   // A symlink is never ours: reading it would follow it to someone else's app.
   if (!(await NodeFSP.lstat(appPath)).isDirectory())
     throw new Error(`${appPath} exists and is not a standalone T3 build. It was left untouched.`);
-  const plist = await readPlist(NodePath.join(appPath, "Contents", "Info.plist")).catch(() => ({}));
+  const plist =
+    (await readPlist(NodePath.join(appPath, "Contents", "Info.plist")).catch(ignoreInvalidPlist)) ??
+    {};
   if (
     (plist as Record<string, unknown>)["CFBundleIdentifier"] !== bundleId ||
     typeof (plist as Record<string, unknown>)[buildMarker] !== "string"
@@ -326,7 +333,7 @@ function run([pid, bundle, executable, identifier]) {
 }`;
 
 async function bundleProcesses(appPath: string) {
-  const { stdout } = await execFile("/bin/ps", ["-axww", "-o", "pid=,comm="]);
+  const { stdout } = await execFile("/bin/ps", ["-axww", "-o", "pid=,comm="], { timeout: 5000 });
   return stdout.split("\n").flatMap((line) => {
     const match = /^\s*(\d+)\s+(.+)$/.exec(line);
     return match && match[2]!.startsWith(appPath + "/Contents/")
@@ -397,20 +404,23 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     let keepPrevious = false;
     let relaunched = false;
     try {
-      const bundle = await stageNativeT3({
-        launcher: cfg.electronApp,
-        ...(profileRoot && { isolatedId: standaloneBundleId }),
-        stage,
-        root: cfg.root,
-        cache: NodePath.join(cfg.root, "desktop-cache"),
-        version: cfg.pin.version,
-        clientDir: client,
+      const bundle = await withBundleDeadline(async () => {
+        const bundle = await stageNativeT3({
+          launcher: cfg.electronApp,
+          ...(profileRoot && { isolatedId: standaloneBundleId }),
+          stage,
+          root: cfg.root,
+          cache: NodePath.join(cfg.root, "desktop-cache"),
+          version: cfg.pin.version,
+          clientDir: client,
+        });
+        const contents = NodePath.join(bundle, "Contents");
+        await renameHelpers(NodePath.join(contents, "Frameworks"), cfg.name, cfg.bundleId);
+        await writeIcon(stage, NodePath.join(contents, "Resources", "icon.icns"));
+        await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
+        await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+        return bundle;
       });
-      const contents = NodePath.join(bundle, "Contents");
-      await renameHelpers(NodePath.join(contents, "Frameworks"), cfg.name, cfg.bundleId);
-      await writeIcon(stage, NodePath.join(contents, "Resources", "icon.icns"));
-      await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
-      await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
       const previous = NodePath.join(stage, "previous.app");
       const replacement = await NodeFSP.lstat(bundle, { bigint: true });
       const existing = await assertReplaceable(cfg.appPath, cfg.bundleId);
@@ -421,7 +431,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
       const launch = async () => {
         if (!(await assertReplaceable(cfg.appPath, cfg.bundleId)))
           throw new Error("The installed T3 app was removed.");
-        await execFile("/usr/bin/open", ["-g", cfg.appPath]);
+        await execFile("/usr/bin/open", ["-g", cfg.appPath], { timeout: 15_000 });
       };
       let installed = false;
       try {
@@ -453,10 +463,11 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         throw error;
       }
     } finally {
-      if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
+      // The new app is already in place. A leftover folder must not turn that into a failure.
+      if (!keepPrevious) await removeBundleTree(stage).catch(() => {});
     }
     if (!profileRoot && spec.register !== false)
-      await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
+      await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
     return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root, relaunched };
   }
   const replacing = await assertReplaceable(cfg.appPath, cfg.bundleId);
@@ -478,6 +489,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
 
   await NodeFSP.mkdir(NodePath.dirname(cfg.appPath), { recursive: true });
   const stage = await NodeFSP.mkdtemp(NodePath.join(NodePath.dirname(cfg.appPath), ".t3-build-"));
+  let keepPrevious = false;
   try {
     const bundle = NodePath.join(stage, "bundle.app");
     const contents = NodePath.join(bundle, "Contents");
@@ -547,17 +559,21 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     if (replacing) {
       const previous = NodePath.join(stage, "previous.app");
       await NodeFSP.rename(cfg.appPath, previous);
+      keepPrevious = true;
       await NodeFSP.rename(bundle, cfg.appPath).catch(async (error) => {
         await NodeFSP.rename(previous, cfg.appPath);
+        keepPrevious = false;
         throw error;
       });
+      keepPrevious = false;
     } else {
       await NodeFSP.rename(bundle, cfg.appPath);
     }
   } finally {
-    await NodeFSP.rm(stage, { recursive: true, force: true });
+    if (!keepPrevious) await removeBundleTree(stage).catch(() => {});
   }
-  if (spec.register !== false) await execFile(lsregister, ["-f", cfg.appPath]).catch(() => {});
+  if (spec.register !== false)
+    await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
   return { appPath: cfg.appPath, bundleId: cfg.bundleId, root: cfg.root };
 }
 
@@ -569,7 +585,7 @@ export async function isT3Standalone(
   mode: "current" | "include-legacy" = "current",
 ) {
   if (!NodePath.isAbsolute(appPath) || !appPath.endsWith(".app")) return false;
-  const plist = await assertReplaceable(appPath, bundleId).catch(() => undefined);
+  const plist = await assertReplaceable(appPath, bundleId).catch(ignoreInvalidPlist);
   return (
     !!plist &&
     (mode === "include-legacy" ||
@@ -601,8 +617,8 @@ export async function removeT3Standalone(appPath: string, bundleId: string = sta
   if (!NodePath.isAbsolute(appPath) || !appPath.endsWith(".app"))
     throw new Error("The standalone app path must be absolute and end in .app.");
   if (!(await assertReplaceable(appPath, bundleId))) return;
-  await execFile(lsregister, ["-u", appPath]).catch(() => {});
-  await NodeFSP.rm(appPath, { recursive: true, force: true });
+  await execFile(lsregister, ["-u", appPath], { timeout: 15_000 }).catch(() => {});
+  await removeBundleTree(appPath);
 }
 
 export async function writeT3StandaloneConfig(root: string, config: T3StandaloneConfig) {

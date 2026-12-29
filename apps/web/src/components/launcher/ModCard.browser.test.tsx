@@ -9,7 +9,7 @@ import { refreshTheme } from "~/hooks/useTheme";
 import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import pdfcraftIcon from "./icons/pdfcraft.png";
-import { modIcon, modImages } from "./ModArtwork";
+import { modIcon, modImages, modVideo } from "./ModArtwork";
 import { isPromoTile, ModCard, ModGrid } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
@@ -112,8 +112,11 @@ it.each(["View progress", "View chat"])(
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
   const saved = "figcraft:" + sourcePackages["figcraft-explode-layers"].patchId;
-  expect(modImages(saved)).toEqual([]);
-  expect(modImages("figcraft-explode-layers")).toEqual([]);
+  expect(modImages(saved)).toHaveLength(2);
+  expect(modImages(saved)).toEqual(modImages("figcraft-explode-layers"));
+  expect(modIcon(saved)).toBe(modIcon("figcraft-explode-layers"));
+  expect(modVideo(saved)).toEqual(modVideo("figcraft-explode-layers"));
+  expect(modVideo("figcraft-explode-layers")).toMatchObject({ width: 1280, height: 800 });
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
@@ -408,9 +411,10 @@ it.each([320, 980])(
     await badge.decode();
     const icon = badge.getBoundingClientRect();
     expect(icon.bottom).toBeLessThanOrEqual(cover.bottom);
-    expect(icon.left - leadFrame.left).toBeCloseTo(16, 0);
-    expect(icon.bottom).toBeGreaterThan(leadFrame.bottom);
-    expect(icon.top).toBeLessThan(leadFrame.bottom);
+    expect(icon.top).toBeGreaterThan(leadFrame.bottom);
+    // Get sits beside the name when there is room, and below it otherwise.
+    const install = screen.getByRole("button", { name: "Get " + name }).element();
+    expect(install.getBoundingClientRect().top > icon.bottom).toBe(width === 320);
     await page.screenshot({ element: card, path: `test-results/picker-${width}.png` });
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();

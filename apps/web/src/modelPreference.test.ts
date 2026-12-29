@@ -199,3 +199,10 @@ describe("preferred app model", () => {
     expect(pick([claude()])?.model).toBe("claude-opus-5-5");
   });
 });
+
+it("uses an account that needs no sign-in, but not over a signed-in one", () => {
+  const open = { ...codex(), auth: { status: "unknown" as const, notRequired: true } };
+  expect(pick([open])?.instanceId).toBe("codex");
+  expect(pick([open, claude()])?.instanceId).toBe("claudeAgent");
+  expect(pick([codex(false)])).toBeUndefined();
+});

@@ -1,7 +1,7 @@
-import type { StorePalette } from "./storePalette";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
+import { useState } from "react";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
@@ -134,7 +134,6 @@ export function reviewedT3Item(mod: SourceMod, reviewed?: ReviewedMods) {
 }
 
 export function T3ModCard({
-  palette,
   mod,
   kind = modArtwork(mod),
   featured = false,
@@ -150,7 +149,6 @@ export function T3ModCard({
   readonly mod: SourceMod;
   readonly kind?: Artwork;
   readonly featured?: boolean;
-  readonly palette?: StorePalette | undefined;
   readonly grouped?: boolean;
   readonly reviewed?: ReviewedMods;
   readonly installed: boolean;
@@ -178,7 +176,6 @@ export function T3ModCard({
       icon={<T3ModArtwork kind={kind} mod={mod} />}
       onDetail={onDetail}
       appId="t3"
-      palette={palette}
       appName={T3_APP_NAME}
       grouped={grouped}
       actionsDisabled={actionsDisabled}
@@ -212,8 +209,9 @@ export function T3ModCard({
 
 export function ModCode({ patch }: { readonly patch: string }) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
   return (
-    <details className="group/code">
+    <details className="group/code" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground hover:text-foreground">
         <span className="flex items-center gap-1">
           <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
@@ -221,7 +219,7 @@ export function ModCode({ patch }: { readonly patch: string }) {
         </span>
         <ModPatchSummary patch={patch} />
       </summary>
-      <ModPatchReview patch={patch} />
+      {open && <ModPatchReview patch={patch} />}
     </details>
   );
 }

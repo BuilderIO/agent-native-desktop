@@ -3,6 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import {
   canHideHostPressureUntilClear,
+  cpuPressureMessage,
   type HostPressureHide,
   HostPressureDismissals,
   hideHostPressure,
@@ -191,6 +192,11 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <p className="mt-1 text-2xs text-muted-foreground">
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </p>
+          ) : null}
+          {entry.kinds.includes("cpu") && entry.pressure.appCpuCores ? (
+            <p className="mt-1 text-2xs text-muted-foreground">
+              {m(cpuPressureMessage(entry.pressure))}
             </p>
           ) : null}
           <AgentList environmentId={entry.environmentId} pressure={entry.pressure} />

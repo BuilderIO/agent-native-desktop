@@ -1,7 +1,6 @@
 import {
   WorkspaceAppHost,
   WorkspaceAppLayout,
-  useWorkspaceApp,
   useWorkspaceAppCache,
   useInstalledWorkspaceAppEntries,
   hideWorkspaceApp,
@@ -39,25 +38,19 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
-import {
-  canvasRepliesEnabled,
-  editorRecipients,
-  selectNativeAssistantModel,
-  selectExternalAssistantModel,
-  supportsCanvas,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { editorRecipients, isCanvasRead, supportsCanvas } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { threadEnvironment } from "~/state/threads";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
+import { ListingAccountBack, useLauncherPresentation } from "~/components/launcher/ListingAccount";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import {
   isChatShown,
   setEditor,
   setPickerOpen,
-  useLibrary,
   useReportInstalledApps,
 } from "~/components/launcher/library";
 import { showAppMention } from "~/components/launcher/modAppChat";
@@ -172,7 +165,6 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
   const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
-  const configured = usePrimarySettings((settings) => settings.defaultModelSelection);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
@@ -213,7 +205,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ),
       );
       const ref = { environmentId: activeEnvironmentId, threadId };
-      bindCanvas?.(threadId);
+      if (isCanvasRead(threadId) && !bindCanvas?.(threadId)) return false;
       // The prompt and its live answer belong in the visible chat beside the app.
       void showAppMention(router, appKey, ref);
       if (appKey.startsWith("editor:") && response) {
@@ -252,28 +244,16 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         : [],
     );
     const addresses = editorRecipients(providers, state.bots);
-    const capable = (id: string | undefined) =>
-      supportsCanvas(providers.find((provider) => provider.instanceId === id));
-    const canvasHandles = new Set(
-      addresses.filter((a) => capable(a.editorProvider)).map((a) => a.handle),
-    );
-    for (const bot of state.bots) {
-      const model =
-        bot.modelSelection && bot.modelSelection.instanceId !== "hermes"
-          ? bot.modelSelection
-          : (selectExternalAssistantModel(bot.externalProvider, providers) ??
-            selectNativeAssistantModel(configured, providers));
-      if (bot.handle && capable(model?.instanceId)) canvasHandles.add(bot.handle);
-    }
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
       editorRecipients: addresses,
-      ...(canvasRepliesEnabled() && { canvasHandles }),
+      canvasApps: new Set(["figcraft"]),
+      canvasProviders: new Set(providers.filter(supportsCanvas).map((p) => p.instanceId)),
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers, configured]);
+  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers]);
 }
 
 function ChatRouteLayout() {
@@ -285,21 +265,13 @@ function ChatRouteLayout() {
     pausedStarterMods,
   });
   const navigate = useNavigate();
-  const workspaceApp = useWorkspaceApp();
-  // An editor's side chat is only a chat: never the launcher, My Apps or a nested app.
-  const {
-    sideChat,
-    pickerOpen,
-    active,
-    tabs,
-    panel,
-    modsBesideChat,
-    styleWorkspace,
-    appPaneHidden,
-  } = useLibrary();
-  const editorChatOpen = sideChat;
+  const { launcher, workspaceApp, signingIn, editorChatOpen } = useLauncherPresentation();
+  const { pickerOpen, active, tabs, panel, modsBesideChat, styleWorkspace, appPaneHidden } =
+    launcher;
   const workspaceAppCache = useWorkspaceAppCache();
-  const appMode = useWorkspaceAppMode();
+  const workspaceMode = useWorkspaceAppMode();
+  // Account temporarily fills the pane without changing the layout of the next app.
+  const appMode = signingIn ? "fullPage" : workspaceMode;
   const router = useRouter();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
@@ -424,6 +396,7 @@ function ChatRouteLayout() {
       modalOpen ||
       !shownThreadAppKey ||
       threadSelection.current !== shownThreadAppKey ||
+      signingIn ||
       selectedWorkspaceAppKey() !== selectedAppKey ||
       styleWorkspace
     )
@@ -444,6 +417,7 @@ function ChatRouteLayout() {
     selectedTab,
     selectedName,
     chatVisible,
+    signingIn,
     styleWorkspace,
   ]);
   const layout = useLauncherThreads((threads) =>
@@ -459,10 +433,10 @@ function ChatRouteLayout() {
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
   useEffect(() => {
-    if (recordedAppKey.current === selectedAppKey) return;
+    if (signingIn || recordedAppKey.current === selectedAppKey) return;
     recordedAppKey.current = selectedAppKey;
     if (shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
-  }, [selectedAppKey, shownThreadAppKey]);
+  }, [selectedAppKey, shownThreadAppKey, signingIn]);
   async function openShortcutThread(entry: ShellAppEntry) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return false;
@@ -698,7 +672,7 @@ function ChatRouteLayout() {
               inert={!paneVisible}
             >
               {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
-              {paneVisible ? <LauncherTabs /> : null}
+              {paneVisible ? signingIn ? <ListingAccountBack /> : <LauncherTabs /> : null}
               <div className="relative min-h-0 flex-1">
                 {showWorkspacePicker ? (
                   <div className="absolute inset-0 z-10 bg-background">

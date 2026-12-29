@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 
 import { storeSearchCatalog } from "../agentNativeApps/storeSearch.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
+import { resolveOwnTool } from "./OwnTool.ts";
 import { PRECISION_SHADOW_EVENT, type NextHumanTurnShadowInput } from "./PrecisionShadowReview.ts";
 
 const ACTIVITIES = ["install", "mod", "edit", "create", "publish", "other"] as const;
@@ -101,6 +102,7 @@ export const OWN_APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_app_call",
   "agent_native_app_get",
   "agent_native_app_import_github",
+  "agent_native_app_import_mod",
   "agent_native_app_open",
   "agent_native_app_open_recent",
   "agent_native_app_pin_to_dock",
@@ -140,16 +142,6 @@ export const OWN_APP_TOOLS: ReadonlySet<string> = new Set([
   "custom_app_status",
   "custom_app_stop",
 ]);
-
-// Claude sends `mcp__t3-code__<tool>`, Codex `t3-code.<tool>`, and OpenCode `<server>_<tool>`,
-// where the server is `t3-code` or, one per thread, `t3-code-<16 hex>`.
-const OWN_SERVER_PREFIX = /^(?:(?:mcp__)?t3-code(?:__|\.)|t3-code(?:-[0-9a-f]{16})?_)/u;
-
-/** This app's own tool, without the provider's server prefix. Anything else is ignored. */
-const ownTool = (toolName: string): string | undefined => {
-  const name = toolName.replace(OWN_SERVER_PREFIX, "");
-  return OWN_APP_TOOLS.has(name) ? name : undefined;
-};
 
 interface ToolInput {
   readonly app?: unknown;
@@ -194,7 +186,7 @@ export function describeWork(input: {
       continue;
     }
     if (item.type !== "dynamic_tool" || item.toolName === null) continue;
-    const tool = ownTool(item.toolName);
+    const tool = resolveOwnTool(item.toolName, OWN_APP_TOOLS);
     if (tool === undefined) continue;
     const args = (item.input ?? {}) as ToolInput;
     published ||= PUBLISH_TOOLS.has(tool);

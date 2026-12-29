@@ -1,10 +1,17 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { expect, it, vi } from "vite-plus/test";
+import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { sessionForThread, subscribeInstalls } from "./installSession";
+import {
+  installFailureShown,
+  pendingModInstall,
+  sessionForThread,
+  subscribeInstalls,
+} from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -15,6 +22,9 @@ const api = vi.hoisted(() => ({
   createThread: vi.fn(),
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
+  /** Replaces the default signed-in account. */
+  providers: undefined as undefined | ServerProvider[],
+  settings: {} as Record<string, unknown>,
 }));
 vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
 vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
@@ -26,8 +36,13 @@ vi.mock("./library", () => ({
   nativeTransferActive: api.activeTransfer,
 }));
 vi.mock("./sourceAgent", () => ({
-  preferredAppChoice: () =>
-    api.connected
+  preferredAppChoice: (_: unknown, { instanceId }: { instanceId?: string } = {}) =>
+    // With explicit accounts, only a connected one that setup answered with is usable.
+    (
+      api.providers
+        ? api.providers.some((p) => p.instanceId === instanceId && isProviderConnected(p))
+        : api.connected
+    )
       ? { selection: { instanceId: "codex", model: "test" }, auth: { profileId: api.profileId } }
       : undefined,
 }));
@@ -45,8 +60,8 @@ vi.mock("~/rpc/atomRegistry", () => ({
         [
           "local",
           {
-            settings: { providerInstances: {}, projectSettingsOverrides: {} },
-            providers: [
+            settings: { providerInstances: api.settings, projectSettingsOverrides: {} },
+            providers: api.providers ?? [
               {
                 instanceId: "codex",
                 driver: "codex",
@@ -78,6 +93,10 @@ const scope = (id: string) => ({
   threadId: ThreadId.make(id),
 });
 const here = () => true;
+const needingAI = (appId: string, modId: string) => {
+  const item = pendingModInstall(appId, modId);
+  return item?.proceed ? item : undefined;
+};
 
 it("withdraws the entire pending selection on dismiss before any tool or thread starts", async () => {
   api.connected = false;
@@ -208,8 +227,11 @@ it("checks the account again between turns and when a stale tool attempts a clai
   await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
   expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
   expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
-  sessionForThread(thread)?.items[1]?.proceed?.();
+  // The mod's own row offers the same step as the chat.
+  expect(needingAI("stencil", "a")).toBeUndefined();
+  needingAI("stencil", "b")!.proceed!();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  expect(needingAI("stencil", "b")).toBeUndefined();
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {
     api.connected = false;
@@ -315,6 +337,9 @@ it("releases a failed thread creation and lets a new click start cleanly", async
   const failed = startAppInstall("paint", here, { modId: "color" });
   expect(await failed.thread).toBeNull();
   expect(failed.signal.aborted).toBe(true);
+  expect(api.notice).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Could not open the chat.", description: "paint" }),
+  );
   const retry = startAppInstall("paint", here, { modId: "color" });
   expect(await retry.thread).toEqual(scope("restart"));
   failed.cancel();
@@ -362,25 +387,58 @@ it.each(["connect", "dismiss"])(
   },
 );
 
-it("does not carry a pending Get to a replacement account on the same provider", async () => {
+it("asks for AI in the chat when the account changes while it opens, instead of ending silently", async () => {
   api.connected = true;
   const opening = Promise.withResolvers<ScopedThreadRef>();
   api.createThread.mockReturnValueOnce(opening.promise);
   const handle = startAppInstall("board", here, { modId: "grid" });
   const turn = handle.run();
   const ref = scope("switched");
+  const sent = api.sendTurn.mock.calls.length;
   api.profileId = "replacement";
   try {
     opening.resolve(ref);
-    expect(await handle.thread).toBeNull();
-    expect(await turn).toBe(false);
-    expect(handle.signal.aborted).toBe(true);
+    expect(await handle.thread).toEqual(ref);
+    await vi.waitFor(() => expect(needingAI("board", "grid")).toBeTruthy());
     expect(claimInstallMod(ref, "board", "grid")).toBe(false);
-    expect(sessionForThread(ref)).toBeUndefined();
+    handle.cancel();
+    expect(await turn).toBe(false);
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
   } finally {
     api.profileId = "original";
     handle.cancel();
   }
+});
+
+it("still asks for the account when the continued Get that waited for it is cancelled", async () => {
+  const now = Date.UTC(2026, 0, 1);
+  vi.setSystemTime(now);
+  api.connected = true;
+  const sent = api.sendTurn.mock.calls.length;
+  const record = {
+    ...scope("continued"),
+    id: "continued",
+    appId: "easel",
+    modId: "a",
+    name: "a",
+    createdAt: now,
+    resumes: 1,
+    needsAI: true,
+  };
+  const a = startAppInstall("easel", here, { modId: "a", resume: { record, release() {} } });
+  const b = startAppInstall("easel", here, { modId: "b" });
+  const turns = [a.run(), b.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("easel", "a")).toBeTruthy());
+    a.cancel();
+    await vi.waitFor(() => expect(needingAI("easel", "b")).toBeTruthy());
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
+  } finally {
+    a.cancel();
+    b.cancel();
+    vi.useRealTimers();
+  }
+  expect(await Promise.all(turns)).toEqual([false, false]);
 });
 
 it.each(["installed", "cancelled", "unverified"] as const)(
@@ -504,4 +562,331 @@ it("keeps a claimed transfer alive across a turn timeout without dispatching twi
   } finally {
     app.finish("installed");
   }
+});
+
+const keyless = { status: "ready", auth: { status: "unknown", notRequired: true } } as const;
+const checking = { status: "warning", auth: { status: "unknown" } } as const;
+const failed = { status: "error", auth: { status: "unknown" } } as const;
+it.each([
+  { name: "continues with a ready account that needs no sign-in", after: keyless, resumed: true },
+  {
+    name: "continues once the check of a new account finishes",
+    after: checking,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "continues once the check of a corrected account finishes",
+    before: failed,
+    after: checking,
+    configured: true,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "says why when the check of a new account fails",
+    after: checking,
+    checked: failed,
+    notice: "Provider setup failed. Try again.",
+  },
+  {
+    name: "continues when the corrected account still shows its old status",
+    before: failed,
+    after: failed,
+    configured: true,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "continues with a corrected account that was already connected",
+    before: keyless,
+    after: keyless,
+    configured: true,
+    resumed: true,
+  },
+  { name: "stops for an account nobody touched", before: checking, after: checking },
+  {
+    name: "stops for a CLI that only might be signed in",
+    after: { status: "ready", auth: { status: "unknown" } } as const,
+  },
+  {
+    name: "stops for a signed-out account",
+    after: { status: "error", auth: { status: "unauthenticated" } } as const,
+  },
+])(
+  "$name after a visit to provider settings",
+  async ({ before, after, configured, checked, resumed, notice }) => {
+    using _accounts = {
+      [Symbol.dispose]() {
+        api.providers = undefined;
+        api.settings = {};
+      },
+    };
+    const accounts = (state: Pick<ServerProvider, "status" | "auth"> | undefined) => {
+      api.providers = state
+        ? [
+            {
+              instanceId: "codex",
+              driver: "codex",
+              enabled: true,
+              installed: true,
+              models: [{ slug: "own-model", name: "Own model", isCustom: true, capabilities: {} }],
+              slashCommands: [],
+              skills: [],
+              ...state,
+            } as never,
+          ]
+        : [];
+    };
+    accounts(before);
+    api.notice.mockClear();
+    const install = startAppInstall("endpoint", here);
+    const running = install.run(vi.fn());
+    let back = (_: unknown) => {};
+    const location = { href: "/store", pathname: "/store" };
+    readConnectAi()!.onMoreProviders!({
+      state: { location },
+      subscribe: (_: string, listener: typeof back) => {
+        back = listener;
+        return () => {};
+      },
+      navigate: async () => {},
+    } as never);
+    accounts(after);
+    if (configured) api.settings = { codex: { driver: "codex", config: { homePath: "/new" } } };
+    api.wait.mockImplementationOnce(async () => {
+      if (checked) accounts(checked);
+      return true;
+    });
+    api.createThread.mockClear();
+    api.createThread.mockRejectedValueOnce(new Error("stop after dispatch"));
+    back({ toLocation: location });
+    await running.catch(() => {});
+    expect(api.createThread).toHaveBeenCalledTimes(resumed ? 1 : 0);
+    if (notice)
+      expect(api.notice).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: notice }),
+      );
+    else if (!resumed) expect(api.notice).not.toHaveBeenCalled();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.createThread.mockReset();
+  },
+);
+
+it.each([
+  { name: "asks for AI", auth: { status: "unauthenticated" }, status: "error", sent: false },
+  {
+    name: "sends for an account that needs no sign-in",
+    auth: { status: "unknown", notRequired: true },
+    status: "ready",
+    sent: true,
+  },
+  { name: "sends when the check takes too long", sent: true },
+])(
+  "waits for the first sign-in check after a start, then $name",
+  async ({ name, auth, status, sent }) => {
+    using _accounts = {
+      [Symbol.dispose]() {
+        api.providers = undefined;
+        api.wait.mockReset().mockResolvedValue(true);
+        api.sendTurn.mockReset();
+      },
+    };
+    const remembered = {
+      instanceId: "codex",
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      awaitingFirstCheck: true,
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+    api.connected = true;
+    const thread = scope("first-check-" + name);
+    api.createThread.mockResolvedValueOnce(thread);
+    api.sendTurn.mockReset();
+    const answer = Promise.withResolvers<boolean>();
+    api.wait.mockClear();
+    api.wait.mockImplementationOnce(() => answer.promise);
+    const install = startAppInstall("first-check", here);
+    using _install = { [Symbol.dispose]: () => install.cancel() };
+    expect(await install.thread).toEqual(thread);
+    api.providers = [remembered as never];
+    const running = install.run(vi.fn());
+    await vi.waitFor(() => expect(api.wait).toHaveBeenCalledOnce());
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    if (auth)
+      api.providers = [{ ...remembered, awaitingFirstCheck: undefined, auth, status } as never];
+    answer.resolve(!!auth);
+    if (sent) await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalled());
+    else {
+      await vi.waitFor(() => expect(sessionForThread(thread)?.items[0]?.state).toBe("connecting"));
+      expect(api.sendTurn).not.toHaveBeenCalled();
+    }
+    install.cancel();
+    await running.catch(() => {});
+  },
+);
+
+it("leaves out a mod cancelled during the first sign-in check", async () => {
+  using _accounts = {
+    [Symbol.dispose]() {
+      api.providers = undefined;
+      api.wait.mockReset().mockResolvedValue(true);
+      api.sendTurn.mockReset();
+    },
+  };
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(scope("first-check-batch"));
+  api.sendTurn.mockReset();
+  const kept = startAppInstall("first-check-batch", here, { modId: "kept", batchable: true });
+  const dropped = startAppInstall("first-check-batch", here, { modId: "dropped", batchable: true });
+  using _installs = {
+    [Symbol.dispose]() {
+      kept.cancel();
+      dropped.cancel();
+    },
+  };
+  await kept.thread;
+  api.providers = [
+    {
+      instanceId: "codex",
+      status: "ready",
+      auth: { status: "authenticated" },
+      awaitingFirstCheck: true,
+    } as never,
+  ];
+  // The mocked wait skips the queue, so only the sign-in check waits here.
+  const answer = Promise.withResolvers<boolean>();
+  const entered = Promise.withResolvers<void>();
+  api.wait.mockImplementation((async (input: { timeoutMs: number }) => {
+    if (input.timeoutMs !== 10_000) return true;
+    entered.resolve();
+    return answer.promise;
+  }) as never);
+  const running = [kept.run(), dropped.run()];
+  await entered.promise;
+  dropped.cancel();
+  answer.resolve(false);
+  await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalled());
+  const context = JSON.stringify(api.sendTurn.mock.calls[0]![2]);
+  expect(context).toContain("kept");
+  expect(context).not.toContain("dropped");
+  kept.cancel();
+  await Promise.all(running.map((run) => run.catch(() => {})));
+});
+
+it("continues every mod in a chat, in click order, once any of them got an account", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.createThread.mockResolvedValueOnce(scope("shared-choice"));
+  const mods = ["etch-one", "etch-two"].map((modId) =>
+    startAppInstall("etch", here, { modId, nativeMod: true }),
+  );
+  const turns = mods.map((mod) => mod.run());
+  api.connected = false;
+  try {
+    await vi.waitFor(() =>
+      expect(needingAI("etch", "etch-one") && needingAI("etch", "etch-two")).toBeTruthy(),
+    );
+    needingAI("etch", "etch-two")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    expect(readConnectAi()).toBeNull();
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("etch-one");
+    expect(second).toContain("etch-two");
+  } finally {
+    for (const mod of mods) mod.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
+});
+
+it("does not ask again for a mod cancelled while its group waited for AI", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.sendTurn.mockImplementationOnce(async () => {
+    api.connected = false;
+  });
+  const thread = scope("smaller-group");
+  api.createThread.mockResolvedValueOnce(thread);
+  const errorShown = () =>
+    installFailureShown(
+      sessionForThread(thread)!.snapshot,
+      [],
+      { type: "user_message", messageId: api.sendTurn.mock.calls[0]![3].messageId } as Parameters<
+        typeof installFailureShown
+      >[2],
+      () => true,
+    );
+  const [kept, dropped] = ["kept", "dropped"].map((modId) =>
+    startAppInstall("mural", here, { modId, batchable: true }),
+  );
+  const turns = [kept!.run(), dropped!.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("mural", "kept")).toBeTruthy());
+    dropped!.cancel();
+    expect(errorShown()).toBe(false);
+    needingAI("mural", "kept")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("dropped");
+    expect(second).toContain("kept");
+    expect(second).not.toContain("dropped");
+    expect(errorShown()).toBe(false);
+  } finally {
+    kept!.cancel();
+    dropped!.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
+});
+
+it("asks again when a chosen account signs out while its mod waits for the chat", async () => {
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    closeConnectAi();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.sendTurn.mockReset();
+  });
+  api.connected = true;
+  const thread = scope("signed-out-in-queue");
+  api.createThread.mockResolvedValueOnce(thread);
+  api.sendTurn.mockReset();
+  const install = startAppInstall("signed-out-in-queue", here, { modId: "grid" });
+  cleanup.defer(() => install.cancel());
+  await install.thread;
+  api.connected = false;
+  const running = install.run();
+  const item = sessionForThread(thread)!.items[0]!;
+  await vi.waitFor(() => expect(item.proceed).toBeDefined());
+  item.proceed!();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  let queued = false;
+  api.wait.mockImplementation((async (input: { timeoutMs: number }) => {
+    // Only the wait for earlier work in the chat lasts this long before a turn is sent.
+    if (input.timeoutMs === 30 * 60_000) {
+      queued = true;
+      api.connected = false;
+    }
+    return true;
+  }) as never);
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  await vi.waitFor(() => expect(queued && item.proceed).toBeTruthy());
+  expect(item.state).toBe("connecting");
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  install.cancel();
+  expect(await running).toBe(false);
 });

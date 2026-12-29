@@ -257,7 +257,7 @@ it("signals handled via preventDefault only when the guest owns that blob URL", 
   expect(await finish("cancelled")).toBe(false);
 });
 
-it.each(["gridcraft", "deckcraft", "wordcraft"])(
+it.each(["gridcraft", "deckcraft", "wordcraft", "pdfcraft"])(
   "keeps a cancelled %s save unless that installed copy waits for Desktop's answer",
   async (id) => {
     const older = editor(id);
@@ -271,7 +271,7 @@ it.each(["gridcraft", "deckcraft", "wordcraft"])(
     current.win.addEventListener("keydown", () => {});
     current.win.addEventListener("agentNative.download", (event) => {
       answers.push((event as CustomEvent<{ state: string }>).detail.state);
-      if (id === "wordcraft") event.preventDefault();
+      if (id === "wordcraft" || id === "pdfcraft") event.preventDefault();
     });
     current.save("Work.file");
     expect(await current.finish("cancelled")).toBe(true);
@@ -351,7 +351,8 @@ it("reaches an older cached release of an editor that now waits for Desktop's an
       older,
       "t3code://desktop.invalid",
     );
-  for (const id of ["gridcraft", "deckcraft", "wordcraft"]) expect(script(id)).not.toBe("");
+  for (const id of ["gridcraft", "deckcraft", "wordcraft", "pdfcraft"])
+    expect(script(id)).not.toBe("");
   expect(script("vectorcraft")).toBe("");
 });
 

@@ -1,3 +1,4 @@
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
 // oxlint-disable effecttsgo/node-builtin-import -- Stop SSE test runs a loopback HTTP server and MCP app capture verifies saved HTML attachments.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -914,7 +915,7 @@ describe("AcpAdapter", () => {
         assert.deepEqual(t1.terminal.failure, {
           class: "provider_error",
           message: "Missing Authentication header",
-          code: "-32000",
+          code: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
           retryable: null,
         });
         const items = acp.items();

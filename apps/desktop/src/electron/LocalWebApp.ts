@@ -11,6 +11,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
+import type { GetStage } from "./BackgroundGet.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
 import type {
@@ -159,7 +161,9 @@ async function buildStaticWebSite(
   root: string,
   stage: string,
   staticSite: LocalWebStaticSite,
-  signal: AbortSignal,
+  cancel: AbortSignal,
+  limited: () => AbortSignal,
+  report: (stage: GetStage) => void,
 ) {
   const build = staticSite.build;
   if (!build) return;
@@ -168,7 +172,7 @@ async function buildStaticWebSite(
     await directory(NodePath.join(root, ".build-tools")),
     process.env,
   );
-  await tools.ensure(false, async () => true);
+  await tools.ensure(false, async () => true, cancel);
   const { program, env } = await tools.command("pnpm");
   const runEnv = {
     ...env,
@@ -179,23 +183,25 @@ async function buildStaticWebSite(
   await exec(program, ["install", "--frozen-lockfile", "--ignore-scripts"], {
     cwd: sourceDir,
     env: runEnv,
-    signal,
+    signal: limited(),
     maxBuffer: 16 * 1024 * 1024,
   });
-  for (const filter of build.prereqFilters ?? []) {
-    await exec(program, ["--filter", filter, "build"], {
-      cwd: sourceDir,
-      env: runEnv,
-      signal,
-      maxBuffer: 16 * 1024 * 1024,
-    });
+  await build.prepare?.(sourceDir);
+  for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
+    await buildSlots.run(
+      () => {
+        report("building");
+        return exec(program, ["--filter", filter, "build"], {
+          cwd: sourceDir,
+          env: runEnv,
+          signal: limited(),
+          maxBuffer: 16 * 1024 * 1024,
+        });
+      },
+      cancel,
+      () => report("waiting"),
+    );
   }
-  await exec(program, ["--filter", build.buildFilter, "build"], {
-    cwd: sourceDir,
-    env: runEnv,
-    signal,
-    maxBuffer: 16 * 1024 * 1024,
-  });
   const builtOut = inside(sourceDir, build.outputDir);
   const target = inside(stage, staticSite.root);
   await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
@@ -213,24 +219,24 @@ export async function installLocalWebRuntime(
   base: string,
   signal: AbortSignal,
   beforePublish?: () => void,
+  report?: (stage: GetStage) => void,
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(
-    manifest,
-    root,
-    AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
-    beforePublish,
-  );
+  await install(manifest, root, signal, beforePublish, report);
   return manifest.version;
 }
 
 async function install(
   manifest: LocalWebManifest,
   root: string,
-  signal: AbortSignal,
+  cancel: AbortSignal,
   beforePublish?: () => void,
+  report: (stage: GetStage) => void = () => {},
+  opening = false,
 ) {
+  const limited = () => AbortSignal.any([cancel, AbortSignal.timeout(installTimeout(manifest))]);
+  let signal = limited();
   const release = localWebRelease(manifest);
   const runtime = await directory(NodePath.join(root, "runtime"));
   const folder = NodePath.join(runtime, intelMac ? manifest.version + "-x64" : manifest.version);
@@ -244,9 +250,23 @@ async function install(
   };
   try {
     await verifyEntry(tool);
-    return { tool, folder };
+    return { tool, folder, version: manifest.version };
   } catch {
-    // Missing or damaged: fetch the pinned release again.
+    // Open is independent of Get/Update. Never block an existing compatible
+    // export on a network download, or report it as the new version.
+    const previous = manifest.staticSite?.previous?.version;
+    if (opening && previous) {
+      const old = inside(runtime, intelMac ? previous + "-x64" : previous);
+      const entry = inside(old, release.entry);
+      try {
+        if ((await NodeFSP.realpath(entry)) === entry) {
+          await verifyEntry(entry);
+          return { tool: entry, folder: old, version: previous };
+        }
+      } catch {
+        // No usable prior export. A fresh install is required.
+      }
+    }
   }
   signal.throwIfAborted();
   const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
@@ -259,7 +279,9 @@ async function install(
     );
     await NodeFSP.rm(NodePath.join(stage, "archive"), { force: true });
     if (manifest.staticSite?.build) {
-      await buildStaticWebSite(root, stage, manifest.staticSite, signal);
+      await buildStaticWebSite(root, stage, manifest.staticSite, cancel, limited, report);
+      // Waiting for another build must not use up the time left for the remaining steps.
+      signal = limited();
     }
     const extracted = inside(stage, release.entry);
     await verifyEntry(extracted);
@@ -279,7 +301,7 @@ async function install(
     await NodeFSP.rm(stage, { recursive: true, force: true });
     throw error;
   }
-  return { tool, folder };
+  return { tool, folder, version: manifest.version };
 }
 
 // The profile replaces the user's home for this app. Nothing is read from or written to
@@ -496,11 +518,11 @@ export function createLocalWebApp(
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal, forward) => {
       const root = await directory(base);
-      const { tool, folder: runtime } = await install(
-        manifest,
-        root,
-        AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
-      );
+      const {
+        tool,
+        folder: runtime,
+        version,
+      } = await install(manifest, root, signal, undefined, undefined, true);
       const profile = await directory(NodePath.join(root, "profile"));
       const env = localWebEnv(profile);
       await Promise.all(
@@ -561,7 +583,10 @@ export function createLocalWebApp(
               },
             });
         let gatewayClose: (() => Promise<void>) | undefined;
+        let upgrade: Promise<string | undefined> | undefined;
+        const cancelUpgrade = new AbortController();
         async function stop() {
+          cancelUpgrade.abort();
           reviews?.close();
           const closeGateway = gatewayClose;
           gatewayClose = undefined;
@@ -573,6 +598,7 @@ export function createLocalWebApp(
               if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
             },
           });
+          await upgrade;
         }
         try {
           if (reviewSocket) reviews = await startCodeReviews(reviewSocket, forward);
@@ -616,11 +642,25 @@ export function createLocalWebApp(
           );
           gatewayClose = gateway.close;
           signal.throwIfAborted();
+          // Serve the working copy for this entire session. Build beside it and
+          // retry on the next launch if the network or build was unavailable.
+          const previous = manifest.staticSite?.previous;
+          const legacy = previous?.version === version;
+          const allowedReadOrigins = legacy
+            ? previous.allowedReadOrigins
+            : manifest.guest?.allowedReadOrigins;
+          if (legacy) {
+            upgrade = installLocalWebRuntime(
+              manifest,
+              root,
+              AbortSignal.any([signal, cancelUpgrade.signal]),
+            ).catch(() => undefined);
+          }
           return {
             ...(reviews ? { reviewReply: reviews.reply } : {}),
             origin: gateway.origin,
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
-            version: manifest.version,
+            version,
             exited: serverProcess.exited,
             health: async () =>
               !serverProcess.hasExited() &&
@@ -648,9 +688,7 @@ export function createLocalWebApp(
                     exportExtensions: manifest.guest.saveExtensions,
                   }
                 : {}),
-              ...(manifest.guest?.allowedReadOrigins?.length
-                ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
-                : {}),
+              ...(allowedReadOrigins?.length ? { allowedReadOrigins } : {}),
             },
             stop,
           };

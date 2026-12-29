@@ -131,7 +131,7 @@ export async function prepareAppListing(id: string, host: HTMLElement) {
     host,
     m(msg("Publish app")),
     () =>
-      "First call app_open_publish_app to inspect this saved app. Prepare any missing listing assets locally following that tool's instructions. Check the listing again with app_open_publish_app, then briefly explain the next step. Never sign in, upload, submit, push or publish.",
+      "First call app_open_publish_app to inspect this saved app. Prepare any missing listing assets locally following that tool's instructions (specific 2-3 sentence description, actual art from upstream or a clear original icon legible at 32px, and two real synthetic-data screenshots verified at card size). Check the listing again with app_open_publish_app, then briefly explain the next step. Never sign in, upload, submit, push or publish.",
   );
 }
 

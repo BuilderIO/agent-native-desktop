@@ -16,6 +16,8 @@ import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import {
   ALWAYS_ON_DEFAULT_THREAD_ID,
   isCanvasDiscussion,
+  isCanvasRead,
+  isCanvasText,
   isPosthogDiscussionThreadId,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
@@ -271,6 +273,9 @@ export const hiddenFromOutsideClients = (): boolean => {
 export function allowsCanvasTool(name: string) {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  if (scope?.thread && isCanvasText(scope.thread.threadId)) return false;
+  if (scope?.thread && isCanvasRead(scope.thread.threadId))
+    return name === "agent_native_read_elements";
   return (
     !scope?.thread ||
     !isCanvasDiscussion(scope.thread.threadId) ||

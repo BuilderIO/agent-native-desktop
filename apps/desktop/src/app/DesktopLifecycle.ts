@@ -123,11 +123,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
   },
 );
 
-interface QuitState {
-  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
-  confirmed: boolean;
-  held: boolean;
-}
+type QuitState = DesktopState.QuitState;
 
 // The backend gets 5 seconds for SIGTERM and 1 second for SIGKILL.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
@@ -288,7 +284,7 @@ function quitFromSystem(
   );
 }
 
-const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
+const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -302,7 +298,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         withdrawQuit();
         return;
       }
-      if (!channelSwitch && quit.phase === "running") quit.phase = "waiting";
+      if (!channelSwitch && state.quit.phase === "running") state.quit.phase = "waiting";
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
       yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
@@ -343,6 +339,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
+    const { restoreAfterUpdateQuit, quit } = yield* DesktopState.DesktopState;
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -353,10 +350,21 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       // Cancelling the following app "before-quit" event breaks that sequence,
       // most visibly on macOS where the native updater performs the relaunch.
       quit.phase = "allowed";
-      // The updater's quit closes the windows too and waits for them. destroyAll
-      // ends that wait when a page does not answer.
-      void runEffect(
-        electronWindow.destroyAll.pipe(
+      // This event is synchronous and the updater's quit proceeds as soon as
+      // the listener returns, so a forked destroyAll would race the quit
+      // and windows could still be open when the process exits (visible on
+      // macOS). Destroy them inline.
+      Effect.runSyncWith(context)(
+        Ref.set(
+          restoreAfterUpdateQuit,
+          Effect.suspend(() => {
+            quit.phase = "running";
+            quit.confirmed = false;
+            quit.held = false;
+            return desktopWindow.activate.pipe(Effect.ignore);
+          }),
+        ).pipe(
+          Effect.andThen(electronWindow.destroyAll),
           Effect.andThen(logLifecycleInfo("allowing updater-controlled quit")),
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before updater quit", { cause }),
@@ -473,6 +481,4 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
   }),
 });
 
-export const layer = Layer.sync(DesktopLifecycle, () =>
-  make({ phase: "running", confirmed: false, held: false }),
-);
+export const layer = Layer.succeed(DesktopLifecycle, make);

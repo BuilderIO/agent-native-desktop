@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -17,6 +18,8 @@ const hasSources = (dir: string) =>
     "packages/mods/desktop/store/storeSearchIndex.json",
     "packages/mods/desktop/localWeb/types.ts",
     "packages/mods/src/native-apps.ts",
+    "packages/mods/src/modSafety.ts",
+    "packages/mods/src/modArchive.ts",
     "packages/core/src/app-config/native-capabilities.ts",
     "packages/core/src/manifest/routing.ts",
     "packages/browser-control-extension-core/src/lease-bound-control.ts",
@@ -42,6 +45,8 @@ if (
       "/mods/",
       "/packages/mods/desktop/",
       "/packages/mods/src/native-apps.ts",
+      "/packages/mods/src/modSafety.ts",
+      "/packages/mods/src/modArchive.ts",
       "/packages/mods/tsconfig.json",
       "/packages/core/src/app-config/native-capabilities.ts",
       "/packages/core/src/manifest/routing.ts",

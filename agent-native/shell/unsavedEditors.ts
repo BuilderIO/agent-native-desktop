@@ -2,8 +2,14 @@
  * Launcher editor frames sit inside the host page, so the host asks them about unsaved work itself.
  * It dispatches this event with `detail.pending`; each listener pushes a promise that resolves true
  * once its frames' `data-unsaved-changes` is current, false when it could not confirm them.
+ * With `detail.frame`, only that frame is asked.
  */
 export const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
+
+export type FlushEditors = {
+  readonly pending: Promise<boolean>[];
+  readonly frame?: HTMLIFrameElement;
+};
 
 // The host checks the whole window after editor flushes. A cancelled event means chat images are still local to this renderer.
 export const CHECK_CHAT_IMAGES_EVENT = "agent-native:check-chat-images";
@@ -26,25 +32,29 @@ export function reloadEditorFrame(frame: HTMLIFrameElement) {
 
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
-const SILENT = new Set([
+export const injectedDirtyEditors = new Set([
   "figcraft",
-  "photocraft",
   "vectorcraft",
-  "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
-  "notecraft",
   "soundcraft",
-  "cadcraft",
-  "texturecraft",
-  "materialcraft",
   "mailcraft",
   "solidcraft",
   "filmcraft",
   "effectcraft",
   "lightcraft",
+  "materialcraft",
+  "designcraft",
+  "cadcraft",
+  "texturecraft",
+]);
+
+const SILENT = new Set([
+  ...injectedDirtyEditors,
+  "photocraft",
+  "notecraft",
   "openpencil",
   "openslide",
   "univer",

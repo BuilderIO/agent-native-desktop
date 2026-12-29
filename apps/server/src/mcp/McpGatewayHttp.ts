@@ -2,6 +2,7 @@
 // Claude command routes use the same session check before bridging JSON-RPC to stdio.
 import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -142,6 +143,7 @@ const makeHandler = Effect.gen(function* () {
         },
       );
     }
+    if (isCanvasDiscussion(scope.thread.threadId)) return HttpServerResponse.empty({ status: 403 });
     const { threadId, providerSessionId } = scope.thread;
     const route = name.startsWith("~")
       ? (yield* gateway.stdio(threadId, providerSessionId))?.get(name)

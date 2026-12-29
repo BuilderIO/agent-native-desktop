@@ -1,3 +1,4 @@
+import compositor from "../../../../../agent-native/upstream/mods/compositor/source.json";
 import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
@@ -21,7 +22,9 @@ export type NativeExternalAppId =
   | "hex"
   | "meetily"
   | "openwhispr"
+  | "anarlog"
   | "audacity"
+  | "kdenlive"
   | "mixxx";
 
 export interface NativeExternalModStatus {
@@ -29,6 +32,7 @@ export interface NativeExternalModStatus {
   readonly name: string;
   readonly summary: string;
   readonly enabled: boolean;
+  readonly unavailable?: string | undefined;
 }
 
 export interface NativeExternalAppStatus {
@@ -46,6 +50,7 @@ export interface NativeExternalAppStatus {
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
   readonly hasProfileChanges?: boolean;
+  readonly earlierLibrary?: boolean;
   readonly profileEditId?: string;
   readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
@@ -127,6 +132,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
   },
   {
+    id: "anarlog",
+    name: "Anarlog",
+    version: "2.0.22",
+    source: "https://github.com/fastrepl/anarlog",
+    website: "https://anarlog.so/",
+    summary: msg(
+      "Apple Speech transcription on macOS 26+. Summaries need Apple Intelligence on this Mac.",
+    ),
+    category: msg("Audio"),
+    // Finder and URL launches bypass --profile and the network sandbox.
+    storeEnabled: false,
+    mods: nativeToolListings.filter((mod) => mod.appId === "anarlog"),
+  },
+  {
     id: "openwhispr",
     name: "OpenWhispr",
     version: "1.12.8",
@@ -134,7 +153,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://openwhispr.com/",
     summary: msg("Dictate or transcribe audio files locally on an Apple silicon Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "openwhispr"),
   },
   {
@@ -160,6 +179,28 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         id: "arpeggio-patterns",
         name: msg("Arpeggio patterns"),
         summary: msg("Try five arpeggio patterns on selected chords."),
+      },
+    ],
+  },
+  {
+    id: "kdenlive",
+    name: "Kdenlive",
+    version: "26.12",
+    source: "https://invent.kde.org/multimedia/kdenlive",
+    website: "https://kdenlive.org/",
+    summary: msg("Edit video on a multitrack timeline on an Apple silicon Mac."),
+    category: msg("Video"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "cut-pauses",
+        name: msg("Cut the pauses"),
+        summary: msg("Make a tighter copy of your timeline with the silent gaps removed."),
+      },
+      {
+        id: "vertical-copy",
+        name: msg("Make a vertical copy"),
+        summary: msg("Turn a wide project into a 9:16 copy you can still adjust clip by clip."),
       },
     ],
   },
@@ -193,7 +234,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://handy.computer/",
     summary: msg("Dictate into any text field with speech recognition on your Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: handyToolListings,
   },
   {
@@ -496,7 +537,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
   {
     id: "compositor",
     name: "Compositor",
-    version: "1.9.5",
+    version: compositor.upstream.macosArm64Dmg.shortVersion,
     source: "https://github.com/robbietilton/Compositor",
     website: "https://github.com/robbietilton/Compositor",
     summary: msg(
@@ -596,17 +637,44 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
+  action:
+    | "nativeExternalInstall"
+    | "nativeExternalStatus"
+    | "nativeExternalSetMod"
+    | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
+  extra?: {
+    readonly consented?: boolean;
+    readonly slug?: string;
+    readonly enabled?: boolean;
+    readonly profileEditId?: string;
+  },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
   if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
 
+export const updateCompositor = () =>
+  request("nativeExternalInstall", "compositor", { consented: true });
+
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
+/** Saves `snippets` when given, turns live snippets on or off when `on` is given, and reads both. */
+export async function nativeExternalHandySnippets(change?: {
+  snippets?: readonly { phrase: string; value: string }[];
+  on?: boolean;
+}) {
+  const reply = await source({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    ...(change?.snippets ? { snippets: change.snippets } : {}),
+    ...(change?.on === undefined ? {} : { enabled: change.on }),
+  });
+  if (!reply.liveSnippets) throw new Error("Missing live snippet state.");
+  return reply.liveSnippets;
+}
+
 export async function nativeExternalSetMod(
   id: NativeExternalAppId,
   modId: string,
@@ -633,16 +701,40 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   };
 }
 
-/** Settings-only offers no longer shown to new users. Installed users keep management, undo and support. */
+/** Zen add-on mods cannot load in Zen without changing its signed bundle or signing checks. */
+const unavailableZenMods: ReadonlySet<string> = new Set([
+  "agent-split-view",
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "smart-history",
+  "snooze-tabs",
+  "link-scrolling",
+]);
+
+export function isUnavailableZenMod(appId: string, modId: string): boolean {
+  return appId === "zen" && unavailableZenMods.has(modId);
+}
+
+/** Offers withheld from Store discovery. Installed users keep management, undo and support. */
 const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
-  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["brave", new Set(["ask-my-tabs", "clean-toolbar", "compact-chrome", "vertical-tabs"])],
   ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
   ["compositor", new Set(["follow-system", "navigator"])],
   ["ghostty", new Set(["macos-comfort"])],
   ["lapce", new Set(["focused-defaults", "minimal-chrome", "modal-editing"])],
   ["rustyfiles", new Set(["adaptive-layout", "solid-surface"])],
   ["zed", new Set(["minimal-focus", "quiet-defaults"])],
-  ["zen", new Set(["arc-command-chrome", "compact-sidebar", "dual-toolbar", "right-sidebar"])],
+  [
+    "zen",
+    new Set([
+      ...unavailableZenMods,
+      "arc-command-chrome",
+      "compact-sidebar",
+      "dual-toolbar",
+      "right-sidebar",
+    ]),
+  ],
 ]);
 
 export function isRetiredNativeMod(appId: string, modId: string): boolean {

@@ -97,6 +97,8 @@ export interface ProviderInstance {
   readonly privateReply?: (input: {
     readonly text: string;
     readonly modelSelection: ModelSelection;
+    /** Picks the fixed server-side instructions for a mod check or fit. */
+    readonly purpose?: "mod-check" | "mod-fit" | undefined;
   }) => Effect.Effect<string, TextGenerationError>;
   /**
    * Streams a single isolated terminal command suggestion or error fix using the provider's

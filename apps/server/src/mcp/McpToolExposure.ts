@@ -70,9 +70,12 @@ const score = (
   const description = tool.description.toLowerCase();
   let total = 0;
   for (const term of terms) {
+    const singular = term.length >= 4 && term.endsWith("s") ? term.slice(0, -1) : undefined;
     if (term === name) total += 100;
     else if (name.includes(term)) total += 3;
     else if (description.includes(term)) total += 1;
+    else if (singular !== undefined && name.includes(singular)) total += 2;
+    else if (singular !== undefined && description.includes(singular)) total += 1;
   }
   return total;
 };

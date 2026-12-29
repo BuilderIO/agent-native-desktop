@@ -12,6 +12,7 @@ vi.mock("../src/components/launcher/installSession", () => {
     claimInstallMod: () => true,
     importForInstall: vi.fn(),
     pendingAppInstall: () => undefined,
+    pendingModInstall: () => undefined,
     pendingInstallThread: () => undefined,
     resolveAppInstallThread: async () => null,
     subscribeInstalls: () => () => {},

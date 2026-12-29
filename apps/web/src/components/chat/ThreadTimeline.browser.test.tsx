@@ -7,6 +7,7 @@ import { modContext } from "~/lib/appViewContext";
 import { environmentThreadDetails } from "~/state/threads";
 import { render } from "../../../test/render";
 import { rememberNativeInstall } from "../launcher/library";
+import { forgetSavedInstall, writeSavedInstall } from "../launcher/savedInstalls";
 import { ThreadTimeline } from "./ThreadTimeline";
 import "~/index.css";
 
@@ -163,4 +164,32 @@ it("says in the chat which model a Get went on with", async () => {
   await expect
     .element(screen.getByText("Beam Free isn’t available, so Get is using Big Pickle."))
     .toBeVisible();
+});
+
+it("shows a refused Get's error as soon as its saved install ends", async () => {
+  const saved = {
+    id: "refused",
+    environmentId,
+    threadId: ThreadId.make("get"),
+    appId: "figcraft",
+    name: "FigCraft",
+    messageId: MessageId.make("refused"),
+    createdAt: 0,
+    resumes: 1,
+  };
+  writeSavedInstall(saved);
+  using _saved = { [Symbol.dispose]: () => forgetSavedInstall(saved.id) };
+  using _items = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(Atom.make(failedRun("refused")) as never);
+  const container = document.createElement("div");
+  container.style.height = "600px";
+  await using screen = await render(
+    <ThreadTimeline {...props(["refused"])} activeThreadKey="environment-local:refused" />,
+    { container },
+  );
+  await expect.element(screen.getByText("Install", { exact: true }).first()).toBeVisible();
+  expect(screen.getByText(sentence).elements()).toHaveLength(0);
+  writeSavedInstall({ ...saved, ended: "expired" });
+  await expect.element(screen.getByText(sentence)).toBeVisible();
 });

@@ -82,21 +82,21 @@ function modsFor(id: string) {
   return mods;
 }
 
+// Shared listings can arrive before their login behavior is ready for Desktop.
+const listed = (id: string) => id !== "anarlog";
 const catalog = createStoreCatalog({
   liveArtcraftApps,
   liveWorkspaceApps,
-  modsFor,
+  // Exclude hidden mods before the catalog ranks and caps suggestions at three.
+  modsFor: (id) => (listed(id) ? modsFor(id) : []),
   t3Id: T3_APP_ID,
   t3Name: T3_APP_NAME,
 });
 
-// The shared catalog contains OpenWhispr, but Desktop cannot yet isolate login launches.
-const listed = (app: BaseStoreApp) => app.id !== "openwhispr";
-export const storeSearchCatalog = catalog.storeSearchCatalog.filter(listed);
+export const storeSearchCatalog = catalog.storeSearchCatalog.filter((app) => listed(app.id));
 export const searchStoreApps: typeof catalog.searchStoreApps = (query, category) =>
-  catalog.searchStoreApps(query, category).filter(listed);
-export const suggestStoreMods: typeof catalog.suggestStoreMods = (query, category) =>
-  catalog.suggestStoreMods(query, category).filter(listed);
+  catalog.searchStoreApps(query, category).filter((app) => listed(app.id));
+export const suggestStoreMods = catalog.suggestStoreMods;
 
 function storeModTitle(appId: string, modId: string) {
   const listed = storeSearchCatalog

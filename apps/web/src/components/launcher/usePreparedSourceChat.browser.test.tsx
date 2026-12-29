@@ -5,7 +5,14 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore, readComposerDraftPrompt } from "~/composerDraftStore";
-import { activeEditorChat, activeCraftChat, activeSourceChat, setEditor } from "./library";
+import {
+  activeEditorChat,
+  activeCraftChat,
+  activeSourceChat,
+  setEditor,
+  showModListing,
+  useLibrary,
+} from "./library";
 import { editorFeatureTarget, startEditorFeature } from "./editorFeatureRequest";
 import { preparedSourceCheckout, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 import { useAdaptationHost } from "./useAdaptationHost";
@@ -210,6 +217,15 @@ it("keeps the publish request and screenshot refinement in the same app chat", a
       ],
     });
     expect(input.message.context).toMatchObject({
+      records: [
+        {
+          payload: {
+            note: expect.stringContaining("no fake images"),
+          },
+        },
+      ],
+    });
+    expect(input.message.context).toMatchObject({
       records: [{ payload: { note: expect.stringContaining(".agent-native-mod-guide.md") } }],
     });
     expect(JSON.stringify(input.message.context)).not.toContain("agent_native_apply_source");
@@ -278,7 +294,7 @@ it("keeps a scoped PhotoCraft customization and follow-up in the same Auto chat"
     });
   }
   expect(source.mock.calls.filter(([input]) => input.action === "editorPrepare")).toEqual([
-    [{ action: "editorPrepare", id: "photocraft" }],
+    [{ action: "editorPrepare", id: "photocraft", authorized: true }],
   ]);
   const messageIds = f.start.mock.calls.map(([call]) => call.input.message.messageId);
   expect(new Set(messageIds).size).toBe(2);
@@ -312,6 +328,35 @@ it("refuses stale routing and changed accounts, then skips focus if the user lea
   expect(f.start).toHaveBeenCalledOnce();
   expect(activeSourceChat(request.workspace)).toBeFalsy();
   expect(screen.router?.state.location.pathname).toBe("/");
+});
+
+it("refreshes the mod listing preview when re-validated with the same message id", async () => {
+  setEditor("figcraft", true);
+  function Probe() {
+    const { proposalMessage, proposalWorkspace, proposalRevision } = useLibrary();
+    return (
+      <output data-testid="listing">
+        {proposalMessage ?? ""}|{proposalWorkspace ?? ""}|{proposalRevision}
+      </output>
+    );
+  }
+  await using screen = await render(<Probe />);
+  try {
+    const listing = screen.getByTestId("listing");
+    const initial = Number(listing.element().textContent?.split("|")[2]);
+    showModListing("/tmp/managed/figcraft", "message:edit", "figcraft");
+    await expect
+      .element(listing)
+      .toHaveTextContent(`message:edit|/tmp/managed/figcraft|${initial + 1}`);
+    showModListing("/tmp/managed/figcraft", "message:edit", "figcraft");
+    await expect
+      .element(listing)
+      .toHaveTextContent(`message:edit|/tmp/managed/figcraft|${initial + 2}`);
+    showModListing("/tmp/managed/figcraft");
+    await expect.element(listing).toHaveTextContent(`||${initial + 3}`);
+  } finally {
+    setEditor(null);
+  }
 });
 
 it("keeps an explicitly opened source workspace attached after a follow-up", async () => {

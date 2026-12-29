@@ -534,6 +534,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
       // Register open tabs before replacing the project's otherwise disposable blank draft.
       options?.onFreshDraft?.(threadId);
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
+        deferCleanup: true,
         threadId,
         createdAt,
         branch: options?.branch ?? null,
@@ -568,6 +569,14 @@ function createRawNewThreadHandler(router: AnyRouter) {
         params: { draftId },
         replace: options?.replace ?? false,
       });
+      // The old route can still render during navigation. Removing its draft sends it to Home.
+      const visible = getCurrentRouteTarget();
+      if (
+        storedDraftThread &&
+        !(visible?.kind === "draft" && visible.draftId === storedDraftThread.draftId)
+      ) {
+        useComposerDraftStore.getState().discardReplacedDraft(storedDraftThread.draftId, originApp);
+      }
       return { draftId, threadId };
     })();
   };
