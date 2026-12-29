@@ -704,6 +704,47 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
   expect(desktop.apply).not.toHaveBeenCalled();
 });
 
+it.each([false, true])(
+  "only reloads a restored browser mailbox if it never opened (served=%s)",
+  async (served) => {
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    const id = "mailcraft";
+    const sha = "f".repeat(64);
+    let web: string | undefined = "browser";
+    editorHooks.wrap = (editions) => {
+      if (editorHooks.options?.resolveSpec) return editions;
+      return {
+        ...editions,
+        modVersion: async () => web,
+        activeDist: async () => ({ id: "browser", dir: "fixture", preview: false }),
+        ensureTools: async () => {},
+        restoreCheckpoint: async () => {
+          web = undefined;
+          return editions.status(id);
+        },
+      };
+    };
+    await using app = await fixture();
+    if (served) await app.editorEdition(id);
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        installed: [{ app: "mailcraft-browser", sha, title: "Layout", edition: web }],
+        lastRevoked: [sha],
+      }),
+    );
+    await expect(app.editorEdition(id)).rejects.toThrow("blocked");
+    const result = await app.handle({
+      action: "editorRollback",
+      id,
+      reviewedDigest: sha,
+      checkpointId: "original",
+    });
+    expect(web).toBeUndefined();
+    expect("blockedBeforeOpen" in result && result.blockedBeforeOpen).toBe(!served);
+  },
+);
+
 it("keeps browser MailCraft protected when the Mac edition rolls back", async () => {
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   const id = "mailcraft";
