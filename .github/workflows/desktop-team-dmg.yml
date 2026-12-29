@@ -236,6 +236,7 @@ jobs:
           retention-days: 7
 
   arm64:
+    if: ${{ false }}
     name: dmg (arm64)
     needs: editors
     permissions: &build-permissions
@@ -594,7 +595,7 @@ jobs:
 
   intel:
     name: dmg (x64)
-    if: ${{ !inputs.background_proof }}
+    if: ${{ false }}
     needs: editors
     permissions: *build-permissions
     outputs: *build-outputs
@@ -889,7 +890,7 @@ jobs:
           cp "${appimages[0]}" "linux-release/Agent-Native-$ARCH.AppImage"
 
       - name: Stage the verified AppImage
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
+        if: github.event_name == 'workflow_dispatch' && !inputs.background_proof
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: linux-appimage-${{ env.ARCH }}
@@ -991,7 +992,7 @@ jobs:
 
   windows:
     name: Windows installer (x64)
-    if: ${{ !inputs.background_proof }}
+    if: ${{ false }}
     needs: editors
     permissions: *build-permissions
     runs-on: windows-2025
