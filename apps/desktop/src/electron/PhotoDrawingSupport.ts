@@ -140,7 +140,7 @@ export const PHOTO_DRAWING_MANIFESTS: Readonly<Record<PhotoDrawingAppId, NativeE
       executableName: "Material Maker",
       teamId: "79HXNZ6Y77",
       systemAppNames: [],
-      stripCopyMetadataPreserveQuarantine: true,
+      // Its signature covers data files through extended attributes, so the copy must keep them.
       verifyGatekeeper: true,
       guardWhileRunning: true,
       mods: [],

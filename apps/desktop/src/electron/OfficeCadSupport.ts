@@ -119,7 +119,7 @@ const FREECAD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   executableName: "FreeCAD",
   teamId: "289DJRF23X",
   systemAppNames: [],
-  stripCopyMetadataPreserveQuarantine: true,
+  // Its signature covers data files through extended attributes, so the copy must keep them.
   verifyGatekeeper: true,
   guardWhileRunning: true,
   mods: [],
