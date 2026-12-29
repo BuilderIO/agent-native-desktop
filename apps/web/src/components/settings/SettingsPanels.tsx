@@ -5,7 +5,7 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
 import { useAtomValue } from "@effect/atom-react";
 import { ConnectAgentSettingsSection } from "./ConnectAgentSettingsSection";
 import { NotificationSettings } from "./NotificationSettings";
-import { desktopTelemetryAllowedAtom } from "../../lib/telemetryFleet";
+import { desktopSendingTierAtom } from "../../lib/telemetryFleet";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -2758,7 +2758,7 @@ function SessionReplaySettingsRow({ telemetryOff }: { telemetryOff: string | und
   const gt = useGT();
   const optedIn = usePrimarySettings((settings) => settings.sessionReplayOptIn);
   const updateSettings = useUpdatePrimarySettings();
-  const allowed = useAtomValue(desktopTelemetryAllowedAtom);
+  const allowed = useAtomValue(desktopSendingTierAtom) === "full";
   const blocked = !allowed || telemetryOff !== undefined;
   return (
     <SettingsRow

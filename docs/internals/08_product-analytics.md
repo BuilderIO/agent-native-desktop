@@ -7,7 +7,7 @@ visiting hosted web without an authenticated connection does not count as produc
 
 ## Consent
 
-Apply the host policy, environment opt-outs and saved telemetry level before delivery. A cached shell environment cannot establish consent while shell discovery is pending. Keep event fields within the selected tier and check the active choice before flushing queued events. Recording requires Full on the client and primary host, plus a separate opt-in.
+Apply the host policy, environment opt-outs and saved telemetry level before delivery. A cached shell environment cannot establish consent while shell discovery is pending. Keep event fields within the selected tier and check the active choice before flushing queued events. The Desktop window sends client events at the lower of its own and the primary host's level: Minimal carries every one except `desktop.error`, which needs Full. Recording requires Full on the client and primary host, plus a separate opt-in.
 
 ## Identity
 

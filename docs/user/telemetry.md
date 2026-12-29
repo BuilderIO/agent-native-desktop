@@ -4,7 +4,7 @@ This fork sends no telemetry to upstream T3 or Axiom. It sends usage analytics t
 
 ## Telemetry levels
 
-**Off** stops usage events. **Minimal** is the default and uses a limited set of fields for each event. **Full** allows additional diagnostic fields. An environment or administrator setting that disables telemetry takes precedence over your choice. Session replay has a separate control.
+**Off** stops usage events. **Minimal** is the default and sends usage events, such as screens viewed, setup steps and apps installed or opened, with a limited set of fields for each. **Full** also sends error reports and additional diagnostic fields. An environment or administrator setting that disables telemetry takes precedence over your choice. Session replay has a separate control.
 
 ## Product usage events
 

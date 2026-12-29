@@ -28,11 +28,13 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
 import { type AtomCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
-export function allowsDesktopTelemetry(
+/** The level this window may send at: the lower of the device's and its host's. */
+export function desktopSendingTier(
   device: TelemetryTier | null,
   host: ServerTelemetryStatus | undefined,
-) {
-  return device === "full" && host !== undefined && sendingTelemetryTier(host) === "full";
+): TelemetryTier {
+  if (device === null || host === undefined) return "off";
+  return lowerTelemetryTier(device, sendingTelemetryTier(host));
 }
 
 export const TIERS = ["off", "minimal", "full"] as const satisfies ReadonlyArray<TelemetryTier>;
@@ -45,7 +47,7 @@ export const TIER_LABELS = {
 
 export const TIER_DESCRIPTIONS = {
   off: msg("Sends no usage data, error reports or diagnostics."),
-  minimal: msg("Sends basic usage data, such as the providers and models you use."),
+  minimal: msg("Sends basic usage data, such as the screens, apps and models you use."),
   full: msg("Also sends error reports, performance data and custom model names."),
 } satisfies Record<TelemetryTier, string>;
 

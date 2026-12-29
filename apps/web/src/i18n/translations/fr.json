@@ -1083,7 +1083,7 @@
   "990b6a78dc878559": "Minimale",
   "d4c47b2921ebb786": "Complète",
   "928306326d4ebe04": "N’envoie aucune donnée d’utilisation, aucun rapport d’erreur ni diagnostic.",
-  "e2975947d89f00fb": "Envoie des données d’utilisation de base, comme les fournisseurs et les modèles que vous utilisez.",
+  "55caac759b1360e7": "Envoie des données d’utilisation de base, comme les écrans, les applications et les modèles que vous utilisez.",
   "22f223ff60f70712": "Envoie aussi des rapports d’erreur, des données de performance et les noms des modèles personnalisés.",
   "69a777fb4b361423": "Agent-Native est open source. La télémétrie nous indique combien de personnes l’utilisent et quels fournisseurs et modèles elles utilisent.",
   "f5655e9e3559a718": "En cours",
