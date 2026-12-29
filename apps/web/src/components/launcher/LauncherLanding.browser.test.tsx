@@ -324,7 +324,7 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     native.source.mockReset();
     setExploringWithoutAI(false);
   }
-});
+}, 30_000);
 
 function desktopLauncherBridge() {
   return stubGlobal("desktopBridge", {

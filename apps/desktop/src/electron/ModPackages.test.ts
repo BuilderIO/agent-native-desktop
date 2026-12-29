@@ -184,6 +184,7 @@ it("does not turn a submitted folder into a reviewed mod or bypass allowed file 
   expect(store.list().map((row) => row.name)).toEqual([
     "New Chat in Last Project",
     "Thread Compaction Mode",
+    "Thread Notifications",
   ]);
 });
 

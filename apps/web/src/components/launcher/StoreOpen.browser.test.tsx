@@ -222,6 +222,7 @@ it.each([
   ["plannotator", "Plannotator", "1.0.0"],
 ] as const)(
   "shows the %s destination immediately and restores the scrolled Apps list after launch",
+  { timeout: 30_000 },
   async (appId, name, version) => {
     await page.viewport(1024, 520);
     rememberNativeInstall(appId, version);

@@ -27,6 +27,7 @@ it("round-trips all starter diffs via chosen files without publishing or replaci
   expect(starters.map((item) => item.name)).toEqual([
     "New Chat in Last Project",
     "Thread Compaction Mode",
+    "Thread Notifications",
   ]);
   for (const starter of starters) {
     expect(starter.base).toEqual(mod.base);

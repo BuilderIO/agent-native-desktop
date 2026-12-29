@@ -378,6 +378,8 @@ export type EditorSourceSpec = (
       readonly description: string;
       readonly sha256: string;
       readonly previousPatchIds?: readonly string[];
+      /** True once the bundled base patches replace this retired mod and should drop it on upgrade. */
+      readonly supersededByBase?: true;
     }[];
   };
 
@@ -1325,6 +1327,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Export grid",
         description: sourcePackages["excalidraw-export-grid"].manifest.description,
         sha256: sourcePackages["excalidraw-export-grid"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-export-grid"].previousPatchIds,
       },
       {
         name: "Highlight words",
@@ -1363,6 +1366,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
           "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
           "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
         ],
+        supersededByBase: true,
       },
     ],
     webDir: "excalidraw-app",

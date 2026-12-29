@@ -9746,3 +9746,392 @@ it.each(["v1", "v2", "v3"] as const)(
     expect(await NodeFSP.readFile(boardPath, "utf8")).toBe(savedBoardContent);
   },
 );
+
+it.each(["v1", "v2", "v3"] as const)(
+  "strips unchanged superseded retired mod (%s) during a conflicting base upgrade while keeping sibling mods and saved board",
+  async (version) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), `excalidraw-base-upgrade-${version}-`),
+    );
+    const root = tmp.path;
+    const upstream = NodePath.join(root, "upstream");
+    const patchesDir = NodePath.join(root, "patches");
+    const reviewedDir = NodePath.join(patchesDir, "reviewed");
+    const storeRoot = NodePath.join(root, "editions");
+    const binDir = NodePath.join(root, "bin");
+    const boardPath = NodePath.join(storeRoot, "saved-board.excalidraw");
+    const savedBoardContent = JSON.stringify({ type: "excalidraw", elements: [{ id: "board-1" }] });
+    await NodeFSP.mkdir(NodePath.join(upstream, "excalidraw-app"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(upstream, "packages/excalidraw"), { recursive: true });
+    await NodeFSP.mkdir(reviewedDir, { recursive: true });
+    await NodeFSP.mkdir(storeRoot, { recursive: true });
+    await NodeFSP.mkdir(binDir, { recursive: true });
+    await writeFixtureGit(binDir);
+    await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+      mode: 0o755,
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(binDir, "yarn"),
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "1.22.22"; else echo "v22.24.0"; fi\n`,
+      { mode: 0o755 },
+    );
+
+    const runGit = (args: string[], cwd = upstream) =>
+      NodeChildProcess.execFileSync("git", args, {
+        cwd,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+        encoding: "utf8",
+      });
+
+    runGit(["init", "-q"]);
+    await NodeFSP.writeFile(NodePath.join(upstream, "package.json"), `{"name":"excalidraw"}\n`);
+    await NodeFSP.writeFile(
+      NodePath.join(upstream, "excalidraw-app/index.html"),
+      `<!doctype html><title>excalidraw</title>\n`,
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(upstream, "excalidraw-app/useHandleAppTheme.ts"),
+      `export const themeMode = "stock";\n`,
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(upstream, "packages/excalidraw/siblingA.ts"),
+      `export const siblingA = "stock";\n`,
+    );
+    runGit(["add", "."]);
+    runGit(["commit", "-q", "-m", "initial"]);
+    const rev = runGit(["rev-parse", "HEAD"]).trim();
+
+    const makePatch = async (file: string, next: string) => {
+      const full = NodePath.join(upstream, file);
+      const original = await NodeFSP.readFile(full, "utf8");
+      await NodeFSP.writeFile(full, next);
+      const diff = runGit(["diff"]);
+      await NodeFSP.writeFile(full, original);
+      return diff;
+    };
+
+    const darkPatches = {
+      v1: await makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "dark-v1";\n`,
+      ),
+      v2: await makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "dark-v2";\n`,
+      ),
+      v3: await makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "dark-v3";\n`,
+      ),
+    };
+    const darkSha = {
+      v1: NodeCrypto.hash("sha256", darkPatches.v1),
+      v2: NodeCrypto.hash("sha256", darkPatches.v2),
+      v3: NodeCrypto.hash("sha256", darkPatches.v3),
+    };
+    const baseDarkPatch = await makePatch(
+      "excalidraw-app/useHandleAppTheme.ts",
+      `export const themeMode = "base-008-system";\n`,
+    );
+    const siblingAV1 = await makePatch(
+      "packages/excalidraw/siblingA.ts",
+      `export const siblingA = "v1";\n`,
+    );
+    const siblingAV2 = await makePatch(
+      "packages/excalidraw/siblingA.ts",
+      `export const siblingA = "v2-for-base-008";\n`,
+    );
+    const sibAShaV1 = NodeCrypto.hash("sha256", siblingAV1);
+    const sibAShaV2 = NodeCrypto.hash("sha256", siblingAV2);
+
+    for (const [sha, text] of [
+      [darkSha.v1, darkPatches.v1],
+      [darkSha.v2, darkPatches.v2],
+      [darkSha.v3, darkPatches.v3],
+      [sibAShaV1, siblingAV1],
+      [sibAShaV2, siblingAV2],
+    ] as const) {
+      await NodeFSP.writeFile(NodePath.join(reviewedDir, `${sha}.patch`), text);
+    }
+
+    const baseSpec: EditorSourceSpec = {
+      kind: "node-vite",
+      id: "excalidraw",
+      name: "Excalidraw",
+      source: upstream,
+      version: "0.18.1",
+      revision: rev,
+      webDir: "excalidraw-app",
+      nodeMajor: 22,
+      yarnVersion: "1.22.22",
+      entryMarker: "excalidraw",
+      editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
+    };
+
+    const preUpgradeSpec: EditorSourceSpec = {
+      ...baseSpec,
+      additionalReviewedPatches: [
+        {
+          name: "Sibling A",
+          description: "Sibling mod",
+          sha256: sibAShaV1,
+        },
+        {
+          name: "Fixed Dark Mode",
+          description: "Dark canvas",
+          sha256: darkSha[version],
+        },
+      ],
+    };
+
+    const postBaseUpgradeSpec: EditorSourceSpec = {
+      ...baseSpec,
+      additionalReviewedPatches: [
+        {
+          name: "Sibling A",
+          description: "Sibling mod",
+          sha256: sibAShaV2,
+          previousPatchIds: [sibAShaV1],
+        },
+      ],
+      retiredReviewedPatches: [
+        {
+          name: "Fixed Dark Mode",
+          description: "No longer offered in the Store. You can keep using it or remove it.",
+          sha256: darkSha.v3,
+          previousPatchIds: [darkSha.v1, darkSha.v2],
+          supersededByBase: true,
+        },
+      ],
+    };
+
+    const makeManager = (spec: EditorSourceSpec) =>
+      createEditorSourceEditions(storeRoot, {
+        resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+        basePatchesDir: () => patchesDir,
+        env: { PATH: binDir },
+        buildCommand: async ({ workspace, distDir }) => {
+          await NodeFSP.mkdir(distDir, { recursive: true });
+          const theme = await NodeFSP.readFile(
+            NodePath.join(workspace, "excalidraw-app/useHandleAppTheme.ts"),
+            "utf8",
+          );
+          const a = await NodeFSP.readFile(
+            NodePath.join(workspace, "packages/excalidraw/siblingA.ts"),
+            "utf8",
+          );
+          await NodeFSP.writeFile(
+            NodePath.join(distDir, "index.html"),
+            `<!doctype html><title>excalidraw</title><!-- ${theme.trim()} | ${a.trim()} -->`,
+          );
+        },
+      });
+
+    const readDist = async (mgr: ReturnType<typeof makeManager>) => {
+      const dist = await mgr.activeDist("excalidraw");
+      expect(dist).toBeDefined();
+      return NodeFSP.readFile(NodePath.join(dist!.dir, "index.html"), "utf8");
+    };
+
+    const ac = new AbortController();
+
+    // 1. Pre-upgrade install: retired dark mod (v1/v2/v3) + Sibling A v1 + saved board.
+    const before = makeManager(preUpgradeSpec);
+    await before.ensureTools("excalidraw", async () => true);
+    await before.prepare("excalidraw");
+    await NodeFSP.writeFile(boardPath, savedBoardContent);
+    await before.applyReviewed("excalidraw", {
+      operation: "install",
+      patches: [
+        { id: `excalidraw:${sibAShaV1}`, name: "Sibling A", patch: siblingAV1 },
+        {
+          id: `excalidraw:${darkSha[version]}`,
+          name: "Fixed Dark Mode",
+          patch: darkPatches[version],
+        },
+      ],
+      signal: ac.signal,
+    });
+    expect(await readDist(before)).toContain(`dark-${version}`);
+    expect(await readDist(before)).toContain(`siblingA = "v1"`);
+
+    // 2. Ship the new base patch touching the same line as Fixed Dark Mode and upgrade.
+    await NodeFSP.writeFile(NodePath.join(patchesDir, "008-dark-mode-base.patch"), baseDarkPatch);
+    const after = makeManager(postBaseUpgradeSpec);
+    await after.upgrade("excalidraw");
+
+    // Retired mod is stripped cleanly, new base patch + upgraded sibling A v2 are live, saved board intact.
+    const upgradedHtml = await readDist(after);
+    expect(upgradedHtml).toContain(`base-008-system`);
+    expect(upgradedHtml).not.toContain(`dark-${version}`);
+    expect(upgradedHtml).toContain(`siblingA = "v2-for-base-008"`);
+    expect(await NodeFSP.readFile(boardPath, "utf8")).toBe(savedBoardContent);
+
+    const rows = await sourceModRows(
+      [
+        ...(postBaseUpgradeSpec.additionalReviewedPatches ?? []).map((p) => ({
+          ...p,
+          mod: undefined,
+        })),
+        ...(postBaseUpgradeSpec.retiredReviewedPatches ?? []).map((p) => ({
+          ...p,
+          retired: true as const,
+          mod: undefined,
+        })),
+      ],
+      [],
+      (digest, listed, earlier) => after.batchPatch("excalidraw", digest, listed, earlier),
+    );
+    expect(rows.find((r) => r.patch.name === "Fixed Dark Mode")).toBeUndefined();
+    expect(rows.find((r) => r.patch.name === "Sibling A")?.entry.installed).toBe(true);
+  },
+);
+
+it("keeps the current working edition if a superseded retired mod has conflicting hand edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "excalidraw-base-upgrade-conflict-"),
+  );
+  const root = tmp.path;
+  const upstream = NodePath.join(root, "upstream");
+  const patchesDir = NodePath.join(root, "patches");
+  const reviewedDir = NodePath.join(patchesDir, "reviewed");
+  const storeRoot = NodePath.join(root, "editions");
+  const binDir = NodePath.join(root, "bin");
+  await NodeFSP.mkdir(NodePath.join(upstream, "excalidraw-app"), { recursive: true });
+  await NodeFSP.mkdir(reviewedDir, { recursive: true });
+  await NodeFSP.mkdir(storeRoot, { recursive: true });
+  await NodeFSP.mkdir(binDir, { recursive: true });
+  await writeFixtureGit(binDir);
+  await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+    mode: 0o755,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(binDir, "yarn"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "1.22.22"; else echo "v22.24.0"; fi\n`,
+    { mode: 0o755 },
+  );
+
+  const runGit = (args: string[], cwd = upstream) =>
+    NodeChildProcess.execFileSync("git", args, {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+      encoding: "utf8",
+    });
+
+  runGit(["init", "-q"]);
+  await NodeFSP.writeFile(NodePath.join(upstream, "package.json"), `{"name":"excalidraw"}\n`);
+  await NodeFSP.writeFile(
+    NodePath.join(upstream, "excalidraw-app/index.html"),
+    `<!doctype html><title>excalidraw</title>\n`,
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(upstream, "excalidraw-app/useHandleAppTheme.ts"),
+    `export const themeMode = "stock";\n`,
+  );
+  runGit(["add", "."]);
+  runGit(["commit", "-q", "-m", "initial"]);
+  const rev = runGit(["rev-parse", "HEAD"]).trim();
+
+  const makePatch = async (next: string) => {
+    const full = NodePath.join(upstream, "excalidraw-app/useHandleAppTheme.ts");
+    const original = await NodeFSP.readFile(full, "utf8");
+    await NodeFSP.writeFile(full, next);
+    const diff = runGit(["diff"]);
+    await NodeFSP.writeFile(full, original);
+    return diff;
+  };
+
+  const darkV3 = await makePatch(`export const themeMode = "dark-v3";\n`);
+  const darkShaV3 = NodeCrypto.hash("sha256", darkV3);
+  const baseDarkPatch = await makePatch(`export const themeMode = "base-008-system";\n`);
+  await NodeFSP.writeFile(NodePath.join(reviewedDir, `${darkShaV3}.patch`), darkV3);
+
+  const baseSpec: EditorSourceSpec = {
+    kind: "node-vite",
+    id: "excalidraw",
+    name: "Excalidraw",
+    source: upstream,
+    version: "0.18.1",
+    revision: rev,
+    webDir: "excalidraw-app",
+    nodeMajor: 22,
+    yarnVersion: "1.22.22",
+    entryMarker: "excalidraw",
+    editableRoots: ["excalidraw-app/"],
+  };
+
+  const preSpec: EditorSourceSpec = {
+    ...baseSpec,
+    additionalReviewedPatches: [
+      { name: "Fixed Dark Mode", description: "Dark", sha256: darkShaV3 },
+    ],
+  };
+  const postSpec: EditorSourceSpec = {
+    ...baseSpec,
+    retiredReviewedPatches: [
+      {
+        name: "Fixed Dark Mode",
+        description: "No longer offered in the Store. You can keep using it or remove it.",
+        sha256: darkShaV3,
+        supersededByBase: true,
+      },
+    ],
+  };
+
+  const makeManager = (spec: EditorSourceSpec) =>
+    createEditorSourceEditions(storeRoot, {
+      resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      env: { PATH: binDir },
+      buildCommand: async ({ workspace, distDir }) => {
+        await NodeFSP.mkdir(distDir, { recursive: true });
+        const theme = await NodeFSP.readFile(
+          NodePath.join(workspace, "excalidraw-app/useHandleAppTheme.ts"),
+          "utf8",
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(distDir, "index.html"),
+          `<!doctype html><title>excalidraw</title><!-- ${theme.trim()} -->`,
+        );
+      },
+    });
+
+  const before = makeManager(preSpec);
+  await before.ensureTools("excalidraw", async () => true);
+  const cwd = await before.prepare("excalidraw");
+  await before.applyReviewed("excalidraw", {
+    operation: "install",
+    patches: [{ id: `excalidraw:${darkShaV3}`, name: "Fixed Dark Mode", patch: darkV3 }],
+    signal: new AbortController().signal,
+  });
+  // User edits the exact line touched by Fixed Dark Mode and publishes a custom build.
+  await NodeFSP.writeFile(
+    NodePath.join(cwd, "excalidraw-app/useHandleAppTheme.ts"),
+    `export const themeMode = "dark-v3-hand-customized";\n`,
+  );
+  await before.preview("excalidraw", await before.diff("excalidraw"));
+  await before.save("excalidraw");
+
+  // Base upgrade fails safely instead of silently dropping edits or double-converting.
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "008-dark-mode-base.patch"), baseDarkPatch);
+  const after = makeManager(postSpec);
+  await expect(after.upgrade("excalidraw")).rejects.toThrow();
+
+  const stillActive = await after.activeDist("excalidraw");
+  expect(stillActive).toBeDefined();
+  expect(await NodeFSP.readFile(NodePath.join(stillActive!.dir, "index.html"), "utf8")).toContain(
+    "dark-v3-hand-customized",
+  );
+});

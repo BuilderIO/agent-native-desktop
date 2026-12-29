@@ -220,6 +220,59 @@ it("finds a mod from a natural request in the existing Store without starting a 
   ).toBe(true);
 });
 
+it("hides an installed retired mod from global Store search and discovery", async () => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { base: "0".repeat(40), mods: [], editorPatches: ["excalidraw"] };
+    if (action === "reviewedList")
+      return {
+        reviewedStatus: {
+          items: [
+            {
+              id: "excalidraw:b41138a4398e7904fe046198081206ef8bf283778857c623873f660c69b6bc05",
+              appId: "excalidraw",
+              name: "Fixed Dark Mode",
+              description: "No longer offered in the Store. You can keep using it or remove it.",
+              installed: true,
+              retired: true,
+              submitting: false,
+              reopenRequired: false,
+              canUndo: false,
+              phase: "installed",
+            },
+            {
+              id: "excalidraw:" + sourcePackages["excalidraw-paste-table"].patchId,
+              appId: "excalidraw",
+              name: "Paste table",
+              description:
+                "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+              installed: false,
+              submitting: false,
+              reopenRequired: false,
+              canUndo: false,
+              phase: "idle",
+            },
+          ],
+          busy: false,
+          canRetry: false,
+        },
+      };
+    throw new Error("Unexpected catalog request");
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="Fixed Dark Mode" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  await vi.waitFor(() =>
+    expect(source.mock.calls.some(([r]) => r.action === "reviewedList")).toBe(true),
+  );
+  await expect.element(screen.getByText("Fixed Dark Mode")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Fixed Dark Mode" }))
+    .not.toBeInTheDocument();
+});
+
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
   const sync = vi
     .fn()
