@@ -737,6 +737,12 @@ const picks = [
 ] as const;
 
 // Mods that can run on this device and have a real screenshot to show.
+const pickOrder = new Map<string, number>(picks.map(({ id }, index) => [id, index]));
+
+export function storeModRank(id: string) {
+  return pickOrder.get(id) ?? picks.length;
+}
+
 export function featuredMods(
   resolve: MessageResolver,
   items: readonly ReviewedMod[],

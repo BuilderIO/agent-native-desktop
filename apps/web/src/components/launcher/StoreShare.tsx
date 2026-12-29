@@ -1,5 +1,13 @@
 import { T, useGT } from "gt-react";
-import { ChevronLeftIcon, ShareIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  EllipsisIcon,
+  ShareIcon,
+  PinIcon,
+  PinOffIcon,
+  Trash2Icon,
+  LinkIcon,
+} from "lucide-react";
 import {
   createContext,
   useContext,
@@ -11,6 +19,7 @@ import {
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { collectionLink, modLink } from "./storeLinks";
 
@@ -26,25 +35,70 @@ export function StoreDetailHeader({
   link,
   back,
   modBack,
+  appActions,
 }: {
   link: string | undefined;
   back: () => void;
+  appActions?: {
+    pin?: { pinned: boolean; toggle: () => void } | undefined;
+    uninstall?: (() => void) | undefined;
+    busy?: boolean;
+  };
   modBack?: Ref<HTMLButtonElement>;
 }) {
   const store = useContext(StoreShare);
   const gt = useGT();
+  const copy = link && store ? () => store.copy(link) : undefined;
+  const pin = appActions?.pin;
   return (
     <div className="flex items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onClick={back} ref={modBack}>
         <ChevronLeftIcon />
         {modBack ? gt`Back to mods` : <T>Back</T>}
       </Button>
-      {link && store && (
-        <Button size="sm" variant="outline" title={gt`Copy link`} onClick={() => store.copy(link)}>
-          <ShareIcon />
-          <T>Share</T>
-        </Button>
-      )}
+      {appActions
+        ? (pin || copy || appActions.uninstall) && (
+            <Menu>
+              <MenuTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label={gt`More actions`} />}
+              >
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="end" width="content">
+                {pin && (
+                  <MenuItem onClick={pin.toggle}>
+                    {pin.pinned ? <PinOffIcon /> : <PinIcon />}
+                    {pin.pinned ? gt`Unpin` : gt`Pin`}
+                  </MenuItem>
+                )}
+                {copy && (
+                  <MenuItem onClick={copy}>
+                    <LinkIcon />
+                    {gt`Copy link`}
+                  </MenuItem>
+                )}
+                {appActions.uninstall && (
+                  <>
+                    {(pin || copy) && <MenuSeparator />}
+                    <MenuItem
+                      variant="destructive"
+                      disabled={!!appActions.busy}
+                      onClick={appActions.uninstall}
+                    >
+                      <Trash2Icon />
+                      {gt`Uninstall`}
+                    </MenuItem>
+                  </>
+                )}
+              </MenuPopup>
+            </Menu>
+          )
+        : copy && (
+            <Button size="sm" variant="outline" title={gt`Copy link`} onClick={copy}>
+              <ShareIcon />
+              <T>Share</T>
+            </Button>
+          )}
     </div>
   );
 }

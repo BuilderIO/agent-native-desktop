@@ -48,7 +48,6 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   LayoutGridIcon,
-  PinIcon,
   RefreshCwIcon,
   SearchIcon,
   PlusIcon,
@@ -594,7 +593,15 @@ function Detail({
           : gt`Hosted app`;
   return (
     <div role="region" aria-label={app.name} className="@container space-y-5">
-      <StoreDetailHeader back={back} link={appLink(app.id)} />
+      <StoreDetailHeader
+        back={back}
+        link={appLink(app.id)}
+        appActions={{
+          pin: installed ? { pinned, toggle: () => togglePin(app.id) } : undefined,
+          uninstall: canUninstall(app, !!installed) ? () => void uninstallApp(app) : undefined,
+          busy: !!busy,
+        }}
+      />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
         <div
           data-store-morph="icon"
@@ -618,18 +625,6 @@ function Detail({
             </div>
           ) : null}
         </div>
-        {installed ? (
-          <Button
-            className="justify-self-start"
-            variant="outline"
-            size="sm"
-            aria-pressed={pinned}
-            onClick={() => togglePin(app.id)}
-          >
-            <PinIcon />
-            {pinned ? <T>Unpin</T> : <T>Pin</T>}
-          </Button>
-        ) : null}
       </div>
       <RequiresAccount app={app} />
       {app.id === "genoffice" && !installed && canLaunch(app) ? (
@@ -718,16 +713,6 @@ function Detail({
         {localPackage(app) && <EditorPackageDetails app={app} reviewed={reviewed} />}
         <AppPreview app={app} />
         <ProjectLinks app={app} />
-        {canUninstall(app, !!installed) ? (
-          <Button
-            variant="destructive-outline"
-            size="sm"
-            disabled={!!busy}
-            onClick={() => void uninstallApp(app)}
-          >
-            <T>Uninstall</T>
-          </Button>
-        ) : null}
         {related}
       </AppDetailTabs>
     </div>

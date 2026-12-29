@@ -298,8 +298,8 @@ it("copies the public listing by button or shortcut and leaves editable text alo
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   requestStoreDetail({ tab: "apps", app: "calendar" });
   await using screen = await render(store(entries));
-  const share = screen.getByRole("button", { name: "Share", exact: true });
-  await share.click();
+  await screen.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy link" }).click();
   expect(write).toHaveBeenCalledExactlyOnceWith(
     "https://www.agent-native.com/apps/store/calendar/",
   );
