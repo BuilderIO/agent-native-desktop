@@ -1,2 +1,15 @@
-// The team build replaces this empty override with immutable release URLs and digests.
-export const editorDownloads = {};
+export const editorDownloads = {
+  cadcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/cadcraft.zip", sha256: "ad91fb95526f04f9e2c616d794b37717def45e3d18930fd45251b5acb96c5567" },
+  deckcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/deckcraft.zip", sha256: "ccc4d72c01db009f77ed90eefc9442cc07e70688f796f14de8f520114430519f" },
+  designcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/designcraft.zip", sha256: "13353af627e46d44496650d63aece52c2c36dec72a19421c17af46798419c55c" },
+  effectcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/effectcraft.zip", sha256: "e19267e51d3121a8ec91c15e7e184e4a7869f42316b8a79a8f2e529ce331c4bf" },
+  figcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/figcraft.zip", sha256: "ba7b7486f8062c568c7c6b71d41e80bc869990156460e48778aa8144b9759872" },
+  filmcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/filmcraft.zip", sha256: "f6c96946f6d30750cafd22504e8c2d6fd7b64e12b41fc62af415089c72e5a703" },
+  gridcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/gridcraft.zip", sha256: "9e2dfa71ff3f0510372cdd688f8b0d91d06a3b418fdade9b4600833c42105733" },
+  lightcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/lightcraft.zip", sha256: "2a2a17ba5ed0bf00c7749e835e2dcd5ef39069c3b95710208cd929f9cb81b16c" },
+  mailcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/mailcraft.zip", sha256: "65270708f839f6c21ff5003838540e46dbbe9289cec76b6f9ac53fd2d3d8e7b5" },
+  notecraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/notecraft.zip", sha256: "4f71d5edb96cdce7bec70fa67ed8de55cf084c04e2c8935d0b391cb22f982824" },
+  pdfcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/pdfcraft.zip", sha256: "09022e76e7171489300324f009deafb50d05133c245738a626dadbd82f24a29c" },
+  photocraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/photocraft.zip", sha256: "91727e628f8d69b6a9ededee58897ca031cb9d7d28be8c0f9fee7f54903f3516" },
+  wordcraft: { url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2572/wordcraft.zip", sha256: "0dd087fc749beb99ebdeb4bf78a2c59f2b5dabf8f03b4df166f79702b7b55e4d" },
+};
