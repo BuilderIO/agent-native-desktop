@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron requires a private staged download path synchronously during will-download, and the focus wait runs outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private staged download path synchronously during will-download.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

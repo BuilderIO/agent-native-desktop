@@ -118,7 +118,10 @@ export async function openSaveWindow<Result>(
   owner: SaveWindowOwner | undefined,
   contents: SaveWindowContents,
   show: () => Promise<Result>,
-  options: { readonly discarded?: AbortSignal; readonly hold?: typeof holdOpenWindows } = {},
+  options: {
+    readonly discarded?: AbortSignal | undefined;
+    readonly hold?: typeof holdOpenWindows | undefined;
+  } = {},
 ): Promise<Result | "closed"> {
   if (!owner) return show();
   const release = await (options.hold ?? holdOpenWindows)(contents);

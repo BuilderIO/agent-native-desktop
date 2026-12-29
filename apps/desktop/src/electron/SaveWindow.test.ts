@@ -1,5 +1,5 @@
 import * as NodeEvents from "node:events";
-import { JSDOM } from "jsdom";
+import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { holdOpenWindows, openSaveWindow } from "./SaveWindow.ts";
 
@@ -11,29 +11,43 @@ class FakeWindow extends NodeEvents.EventEmitter {
 }
 
 function page() {
-  const { window } = new JSDOM(`<input type="file"><input type="checkbox">`, {
-    runScripts: "outside-only",
-  });
   const opened = vi.fn();
-  // jsdom has no file window. A click nobody prevented is what makes Chromium open one.
-  window.addEventListener("click", (event) => {
-    if (!event.defaultPrevented) opened(event.target);
+  const window = new EventTarget();
+  class HTMLElement extends EventTarget {
+    connected = true;
+    type = "file";
+    // An element in the page reaches the window's listeners first. A detached one never does.
+    click() {
+      const event = new Event("click", { cancelable: true });
+      Object.defineProperty(event, "composedPath", { value: () => [this] });
+      if (this.connected) window.dispatchEvent(event);
+      if (!event.defaultPrevented) opened(this);
+    }
+  }
+  class HTMLInputElement extends HTMLElement {}
+  const context = NodeVM.createContext({
+    window,
+    HTMLElement,
+    HTMLInputElement,
+    Event,
+    queueMicrotask,
   });
-  const detached = window.document.createElement("input");
-  detached.type = "file";
-  detached.addEventListener("click", () => opened(detached));
-  const [field, checkbox] = window.document.querySelectorAll("input");
   return {
-    frame: { executeJavaScript: async (code: string) => window.eval(code) as unknown },
-    field: field!,
-    checkbox: checkbox!,
-    detached,
+    frame: {
+      executeJavaScript: async (code: string): Promise<unknown> =>
+        NodeVM.runInContext(code, context),
+    },
+    // A person's click never calls the element's own click().
+    press: (input: HTMLElement) => HTMLElement.prototype.click.call(input),
+    field: new HTMLInputElement(),
+    checkbox: Object.assign(new HTMLInputElement(), { type: "checkbox" }),
+    detached: Object.assign(new HTMLInputElement(), { connected: false }),
     opened,
   };
 }
 
 it("answers Open with a cancel while a Save window is up, and opens files again after", async () => {
-  const { frame, field, checkbox, detached, opened } = page();
+  const { frame, press, field, checkbox, detached, opened } = page();
   const cancelled = vi.fn();
   for (const input of [field, detached]) {
     input.addEventListener("cancel", () => cancelled(input));
@@ -52,21 +66,22 @@ it("answers Open with a cancel while a Save window is up, and opens files again 
   );
   await vi.waitFor(() => expect(shown).toHaveBeenCalled());
 
+  press(field);
   field.click();
   detached.click();
   await Promise.resolve();
   expect(opened).not.toHaveBeenCalled();
-  expect(cancelled.mock.calls).toEqual([[field], [detached]]);
+  expect(cancelled.mock.calls).toEqual([[field], [field], [detached]]);
   checkbox.click();
-  expect(checkbox.checked).toBe(true);
+  expect(opened.mock.calls).toEqual([[checkbox]]);
   opened.mockClear();
 
   close();
   expect(await saved).toBe("saved");
-  field.click();
+  press(field);
   detached.click();
   expect(opened.mock.calls).toEqual([[field], [detached]]);
-  expect(cancelled).toHaveBeenCalledTimes(2);
+  expect(cancelled).toHaveBeenCalledTimes(3);
 });
 
 it("keeps Open away until the last of two overlapping saves ends", async () => {
