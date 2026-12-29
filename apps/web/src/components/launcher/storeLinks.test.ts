@@ -26,7 +26,7 @@ const publicGroups = {
     "figcraft design photocraft openpencil excalidraw vectorcraft lightcraft designcraft comfyui squoosh sculta cadcraft solidcraft texturecraft materialcraft fontcraft stencilcraft pixelorama svgedit jspaint",
   media: "hyperframes filmcraft soundcraft opencut effectcraft loopcraft anicraft",
   develop: "code-server zed ghostty opencode openclaw t3 plannotator marimo",
-  data: "dbeaver posthog drawdb mermaid graphviz markmap jsoncrack",
+  data: "dbeaver posthog drawdb mermaid graphviz markmap jsoncrack dbgate",
   utilities: "zen brave syncthing open-webui worldmonitor",
 };
 const publicApps = Object.values(publicGroups).flatMap((group) => group.split(" "));
@@ -50,7 +50,7 @@ it("resolves every public group against Desktop listings without granting Get", 
     const { editors, canGet, canImportEditor } = await import("./library");
     const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
     const groups = storeCollections(editors, entries);
-    expect(new Set(publicApps).size).toBe(64);
+    expect(new Set(publicApps).size).toBe(65);
     for (const [slug, listings] of Object.entries(publicGroups)) {
       const category = slug === "develop" ? "development" : slug;
       const query = "?tab=apps&category=" + slug;
@@ -62,6 +62,7 @@ it("resolves every public group against Desktop listings without granting Get", 
     }
     const editor = (id: string) => editors.find((app) => app.id === id)!;
     expect(canGet(editor("openslide"))).toBe(true);
+    expect(canGet(editor("dbgate"))).toBe(true);
     expect(canGet(editor("mailspring"))).toBe(false);
     expect(canGet(editor("worldmonitor"))).toBe(false);
     const githubEditors = ["drawdb", "stackedit", "mermaid", "svgedit", "graphviz", "jsoncrack"];
@@ -370,6 +371,8 @@ it.each([
   ["graphviz", "trace-branch"],
   ["graphviz", "shortest-route"],
   ["jsoncrack", "create-patch"],
+  ["dbgate", "confirm-writes"],
+  ["dbgate", "explain-plan"],
   ["jsoncrack", "find-outliers"],
 ] as const)("opens the %s %s local web mod listing", (appId, id) => {
   const modId = `${appId}:${id}`;
