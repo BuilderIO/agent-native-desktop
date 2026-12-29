@@ -16,6 +16,7 @@ import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
@@ -762,6 +763,28 @@ const advertisedArgumentsOnly = (tool: Tool.Any) => {
   );
 };
 
+/** Some models send a number as text. These arguments of these tools only ever hold numbers. */
+const TEXT_NUMBER_ARGUMENTS: Record<string, ReadonlyArray<string>> = {
+  agent_native_solid_model: ["size", "diameter", "height", "position"],
+};
+
+const numberFromText = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(numberFromText);
+  return typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))
+    ? Number(value)
+    : value;
+};
+
+const withTextNumbers = (name: string, input: Readonly<Record<string, unknown>>) => {
+  const keys = TEXT_NUMBER_ARGUMENTS[name] ?? [];
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      keys.includes(key) ? numberFromText(value) : value,
+    ]),
+  );
+};
+
 /** Decode with the advertised JSON codec, which permits null for optional fields that the raw schema rejects. */
 const decodeAsAdvertised = <Tools extends Record<string, Tool.Any>>(
   toolkit: Toolkit.Toolkit<Tools>,
@@ -770,6 +793,13 @@ const decodeAsAdvertised = <Tools extends Record<string, Tool.Any>>(
     ...Object.values(toolkit.tools).map((tool) =>
       tool.setParameters(
         advertisedArgumentsOnly(tool).pipe(
+          Schema.decodeTo(
+            Schema.Record(Schema.String, Schema.Unknown),
+            SchemaTransformation.transformEffect({
+              decode: (input) => Effect.succeed(withTextNumbers(tool.name, input)),
+              encode: (input) => Effect.succeed(input),
+            }),
+          ),
           Schema.decodeTo(Schema.toCodecJson(tool.parametersSchema)),
         ),
       ),
