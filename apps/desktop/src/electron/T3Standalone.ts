@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Generating a real macOS bundle needs file copies, hashes and the system signing tools.
+import { signMacBundle } from "./MacLocalSigning.ts";
 import * as NodeTimersPromises from "node:timers/promises";
 import { guestIcon, t3Guest } from "@agent-native/shell/t3Guest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -375,44 +376,8 @@ async function quitForReplacement(
   throw new Error("Quit T3 (Custom) before updating its Mac app.");
 }
 
-async function signingArguments(bundleId: string) {
-  const override = process.env.AGENT_NATIVE_CODESIGN_IDENTITY?.trim();
-  const name = override || "Agent Native Local";
-  if (name !== "-") {
-    const identities = await execFile(
-      "/usr/bin/security",
-      ["find-identity", "-v", "-p", "codesigning"],
-      {
-        timeout: 5000,
-      },
-    ).catch(() => ({ stdout: "" }));
-    for (const line of identities.stdout.split("\n")) {
-      const match = /^\s*\d+\)\s+([\da-f]{40})\s+"([^"\\]+)"\s*$/i.exec(line);
-      const fingerprint = match?.[1];
-      const commonName = match?.[2];
-      if (
-        !fingerprint ||
-        !commonName ||
-        (commonName !== name && fingerprint.toLowerCase() !== name.toLowerCase())
-      )
-        continue;
-      // A common name alone would let an unrelated self-signed certificate claim this app's grants.
-      return [
-        fingerprint,
-        "--identifier",
-        bundleId,
-        "--requirements",
-        `=designated => identifier "${bundleId}" and certificate leaf[subject.CN] = "${commonName}" and certificate leaf = H"${fingerprint}"`,
-      ];
-    }
-    if (override) throw new Error("Configured T3 signing identity is unavailable.");
-  }
-  return ["-"];
-}
-
 export async function signT3Bundle(bundle: string, bundleId: string) {
-  const args = await signingArguments(bundleId);
-  await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", ...args, bundle]);
+  await signMacBundle(execFile, bundle, { bundleId, deep: true });
   await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
 }
 
@@ -591,7 +556,6 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     });
     await writePlist(NodePath.join(contents, "Info.plist"), plist);
 
-    // Sign only this copy, ad hoc: no Developer ID or distribution identity is involved.
     await execFile("/usr/bin/xattr", ["-cr", bundle]);
     await signT3Bundle(bundle, cfg.bundleId);
 

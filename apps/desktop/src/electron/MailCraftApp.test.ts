@@ -334,18 +334,22 @@ it("does not register mailto or file types", async () => {
   );
   for (const name of ["release/mailcraft", "assets/app-icon/mailcraft.icns"])
     await NodeFSP.writeFile(NodePath.join(dir.path, name), "file");
-  await bundleNativeApp(
-    mailCraft,
-    dir.path,
-    dir.path,
-    dir.path,
-    "0.19.0",
-    "revision",
-    async () => ({
-      stdout: "",
-      stderr: "",
-    }),
-  );
+  const cert = "B".repeat(40);
+  const exec = vi.fn(async (file: string, _args: readonly string[]) => ({
+    stdout: file === "/usr/bin/security" ? `1) ${cert} "Agent Native Local"` : "",
+    stderr: "",
+  }));
+  await bundleNativeApp(mailCraft, dir.path, dir.path, dir.path, "0.19.0", "revision", exec);
+  expect(exec).toHaveBeenCalledWith("/usr/bin/codesign", [
+    "--force",
+    "--sign",
+    cert,
+    "--identifier",
+    mailCraft.bundleId,
+    "--requirements",
+    expect.stringContaining(`certificate leaf = H"${cert}"`),
+    NodePath.join(dir.path, "MailCraft.app"),
+  ]);
   expect(
     await NodeFSP.readFile(NodePath.join(dir.path, "MailCraft.app/Contents/Info.plist"), "utf8"),
   ).toBe("<plist><dict><string>com.agentnative.mailcraft.edition</string></dict></plist>");
