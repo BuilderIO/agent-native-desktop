@@ -242,6 +242,61 @@ it("explains the local Plannotator review and how feedback leaves it", async () 
     .toHaveAttribute("href", "https://github.com/backnotprop/plannotator#readme");
 });
 
+it("opens Excalidraw from Discover and browses its gallery offline", async () => {
+  await using screen = await renderStore("store");
+  await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
+  const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 4);
+  expect(cards.map((card) => appTier(card.getAttribute("data-art")!))).toEqual([1, 1, 1, 1]);
+  await Promise.all(cards.map((card) => card.querySelector("img")!.decode()));
+  for (const card of cards) {
+    expect(getComputedStyle(card).backgroundImage).toBe("none");
+    expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
+    expect(card.textContent).not.toMatch(
+      /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
+    );
+  }
+  await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
+  const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
+  await expect.element(get.first()).toBeVisible();
+  expect(get.first().element().textContent?.trim()).toBe("Get");
+  using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await screen
+    .getByRole("button", { name: /^Excalidraw .*Sketch diagrams and whiteboards/ })
+    .click();
+  await expect
+    .element(page.getByRole("link", { name: "Project website" }))
+    .toHaveAttribute("href", "https://excalidraw.com/");
+  await expect
+    .element(page.getByRole("link", { name: "GitHub repository" }))
+    .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
+  const about = screen.container.querySelector("main section");
+  const features = [...about!.querySelectorAll("ul")];
+  expect(about?.querySelectorAll("h3")).toHaveLength(0);
+  expect(features).toHaveLength(1);
+  expect(features[0]!.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+  expect(features[0]?.textContent).toContain("Real-time shared boards");
+  expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
+  await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
+  await expect.element(screen.getByText("Website or local app")).toBeVisible();
+  const hosted = screen.getByText("Hosted app", { exact: true });
+  await expect.element(hosted).not.toBeInTheDocument();
+  await expect.element(get).toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
+  await page.getByRole("button", { name: "Excalidraw screenshot 1 of 2", exact: true }).click();
+  await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  // Arrow keys only reach the gallery once the opening dialog has taken focus.
+  await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard("{ArrowRight}");
+  await expect
+    .element(dialog.getByRole("img"))
+    .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
 it("gets Excalidraw by building its local edition, then labels it by its live edition", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
   ensure.mockClear();
@@ -255,65 +310,11 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
         : { apps: [] },
   );
   try {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
-    const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 4);
-    expect(cards.map((card) => appTier(card.getAttribute("data-art")!))).toEqual([1, 1, 1, 1]);
-    for (const card of cards) await card.querySelector("img")!.decode();
-    for (const card of cards) {
-      expect(getComputedStyle(card).backgroundImage).toBe("none");
-      expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
-      expect(card.textContent).not.toMatch(
-        /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
-      );
-    }
-    await expect.element(screen.getByRole("button", { name: /Orca/ })).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("link", { name: /website/i })).not.toBeInTheDocument();
+    requestStoreDetail(app.id);
+    await using screen = await renderStore("store");
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
-    await expect.element(get.first()).toBeVisible();
-    expect(get.first().element().textContent?.trim()).toBe("Get");
-    using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await screen
-      .getByRole("button", { name: /^Excalidraw .*Sketch diagrams and whiteboards/ })
-      .click();
-    await expect
-      .element(page.getByRole("link", { name: "Project website" }))
-      .toHaveAttribute("href", "https://excalidraw.com/");
-    await expect
-      .element(page.getByRole("link", { name: "GitHub repository" }))
-      .toHaveAttribute("href", "https://github.com/excalidraw/excalidraw");
-    const about = screen.container.querySelector("main section");
-    const features = [...about!.querySelectorAll("ul")];
-    expect(about?.querySelectorAll("h3")).toHaveLength(0);
-    expect(features).toHaveLength(1);
-    expect(features[0]!.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
-    expect(features[0]?.textContent).toContain("Real-time shared boards");
-    expect(about?.nextElementSibling?.querySelectorAll("a")).toHaveLength(2);
-    await expect.element(screen.getByText(/Save your file before switching/)).toBeVisible();
-    await expect.element(screen.getByText("Website or local app")).toBeVisible();
     const hosted = screen.getByText("Hosted app", { exact: true });
-    await expect.element(hosted).not.toBeInTheDocument();
-    await expect.element(get).toBeVisible();
-    await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
-    await page.getByRole("button", { name: "Excalidraw screenshot 1 of 2", exact: true }).click();
-    await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-    // Arrow keys only reach the gallery once the opening dialog has taken focus.
-    await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
-    await userEvent.keyboard("{ArrowRight}");
-    await expect
-      .element(dialog.getByRole("img"))
-      .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
-    await userEvent.keyboard("{Escape}");
-    await expect.element(dialog).not.toBeInTheDocument();
-    _offline.mockRestore();
+    await expect.element(screen.getByRole("heading", { name: app.name })).toBeVisible();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(source).toHaveBeenCalledWith({
@@ -1159,6 +1160,29 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await expect
       .element(sidebar.getByRole("button", { name: "Manage Simple Sidebar" }))
       .toBeVisible();
+    expect(commands.slice(2)).toEqual([
+      ["reviewedCancel", photo],
+      ["reviewedInstall", first],
+    ]);
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+    await removeEditor(t3App);
+    await removeEditor(editors.find((entry) => entry.id === "photocraft")!);
+  }
+});
+
+it("keeps an installed mod manageable except during a sibling install", async () => {
+  const { first, second, phases, commands } = mockReviewedStore();
+  phases.set(first, "installed");
+  try {
+    await page.viewport(1120, 800);
+    requestStoreDetail("t3");
+    await using screen = await renderStore("store");
+    await expect.element(screen.getByRole("heading", { name: "T3 Code" })).toBeVisible();
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    const tab = screen.getByRole("tab", { name: "Mods" });
+    await tab.click();
+    const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     // A mod receipt alone cannot authorize opening a missing parent.
     await expect.element(button("Get T3 Code")).toBeEnabled();
     await expect.element(button("Open T3 Code")).not.toBeInTheDocument();
@@ -1181,9 +1205,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     await button("Manage Simple Sidebar").click();
     await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(button("Get Simple Sidebar")).toBeVisible();
-    expect(commands.slice(2)).toEqual([
-      ["reviewedCancel", photo],
-      ["reviewedInstall", first],
+    expect(commands).toEqual([
       ["reviewedInstall", second],
       ["reviewedCancel", second],
       ["reviewedRemove", first],
@@ -1191,7 +1213,6 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
   } finally {
     source.mockResolvedValue({ apps: [] });
     await removeEditor(t3App);
-    await removeEditor(editors.find((entry) => entry.id === "photocraft")!);
   }
 });
 
@@ -1214,7 +1235,7 @@ it("keeps first-party apps searchable and out of category highlights", async () 
   await vi.waitFor(() => expect(featuredIds().map(appTier)).toEqual([1, 1]));
   const opening = featuredIds();
   expect(new Set(opening).size).toBe(2);
-  for (const card of featured()) await card.querySelector("img")!.decode();
+  await Promise.all(featured().map((card) => card.querySelector("img")!.decode()));
   expect(screen.getByRole("button", { name: "View all Communication apps" }).query()).toBeNull();
   await screen.getByRole("tab", { name: "Apps" }).click();
   await screen.getByRole("searchbox").fill("Gmail");
