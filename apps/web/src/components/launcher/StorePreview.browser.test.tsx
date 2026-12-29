@@ -71,16 +71,22 @@ it("shows the Store's featured apps, opens an app's page and opens Discover with
   const [left, right] = Array.from(tiles, (el) => el.getBoundingClientRect());
   expect(left!.y).toEqual(right!.y);
   expect(left!.right).toBeLessThan(right!.left);
-  const rows = rail.element().querySelectorAll("[data-app-summary]");
+  const rows = rail.element().querySelectorAll('[data-store-row="compact"] [data-store-summary]');
   expect(rows).toHaveLength(6);
+  for (const index of [0, 1]) {
+    const promo = tiles[index]!.querySelector("[data-store-summary]")!;
+    expect(promo.getBoundingClientRect().left).toBeCloseTo(
+      rows[index]!.getBoundingClientRect().left,
+      0,
+    );
+    expect(getComputedStyle(promo).fontSize).toBe(getComputedStyle(rows[index]!).fontSize);
+  }
   expect(rail.element().textContent).toContain("Open source Figma alternative");
   const photo = rail.element().querySelector('[data-art="photocraft"]');
   expect(photo?.textContent).toContain("Open source Adobe Photoshop alternative");
   expect(rows[0]!.getBoundingClientRect().y).toBeGreaterThan(left!.bottom);
   const names = [...tiles, ...rows].map(
-    (item) =>
-      item.closest("button")?.querySelector("span")?.textContent ??
-      item.querySelector("button span")?.textContent,
+    (item) => (item.closest("button") ?? item).querySelector('[id$="-name"]')?.textContent,
   );
   expect(new Set(names).size).toBe(14);
   expect(rail.element().textContent).not.toContain("Agent-Native");

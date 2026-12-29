@@ -1,7 +1,7 @@
-import { StoreTitle } from "./StoreTitle";
-import { useGT } from "gt-react";
+import { StoreTile } from "./FeaturedRail";
+import type { StoreClip } from "./StoreVideo";
+import { useGT, T } from "gt-react";
 import type { ReactNode, Ref } from "react";
-import { cn } from "~/lib/utils";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModManageMenu } from "./ModManageMenu";
 
@@ -57,6 +57,21 @@ export function ModAppLabel({ app }: { app: string }) {
   return <span className="font-medium text-foreground/70">{gt`for ${{ app }}`}</span>;
 }
 
+function modListingSummary(
+  app: string | undefined,
+  summary: string | undefined,
+  setupNote?: ReactNode,
+) {
+  if (setupNote) return <span role="status">{setupNote}</span>;
+  if (!app) return summary;
+  return (
+    <>
+      <ModAppLabel app={app} />
+      {summary && <> · {summary}</>}
+    </>
+  );
+}
+
 export function ModListing({
   name,
   summary,
@@ -67,6 +82,8 @@ export function ModListing({
   action,
   onSelect,
   triggerRef,
+  poster,
+  promoted,
 }: {
   name: string;
   summary: string | undefined;
@@ -75,46 +92,37 @@ export function ModListing({
   setupNote?: ReactNode;
   icon: ReactNode;
   action: ReactNode;
-  onSelect: () => void;
+  promoted?: boolean;
+  onSelect: (trigger: HTMLElement) => void;
   triggerRef?: Ref<HTMLButtonElement>;
+  poster?:
+    | { id: string; image: string; video?: StoreClip | undefined; badge: ReactNode }
+    | undefined;
 }) {
   return (
     <article
-      aria-label={name}
-      className={cn(
-        "flex min-w-0 flex-wrap items-center gap-2",
-        summary === undefined && !app ? "py-1" : "@container/listing py-3.5",
-      )}
+      aria-label={promoted ? undefined : name}
+      data-mod-card={poster?.id}
+      className="min-w-0"
     >
-      <button
-        type="button"
-        ref={triggerRef}
-        aria-label={name}
-        onClick={onSelect}
-        className="group flex min-w-0 flex-1 basis-36 @max-3xs/listing:basis-full items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
-      >
-        {icon}
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <StoreTitle className="min-w-0 text-sm leading-tight font-semibold tracking-tight group-hover:text-foreground/80">
-              {name}
-            </StoreTitle>
-            {creator && (
-              <span className="max-w-[44%] truncate text-xs font-normal text-muted-foreground">
-                @{creator}
-              </span>
-            )}
-          </span>
-          {(app || summary) && (
-            <span className="mt-1 block truncate text-xs leading-4 text-muted-foreground">
-              {!setupNote && app && <ModAppLabel app={app} />}
-              {!setupNote && app && summary ? " · " : null}
-              {setupNote ? <span role="status">{setupNote}</span> : summary}
+      <StoreTile
+        {...poster}
+        cta={promoted ? <T>View mod</T> : undefined}
+        mod
+        name={name}
+        icon={icon}
+        titleBadge={
+          creator && (
+            <span className="max-w-[44%] truncate text-xs font-normal text-muted-foreground">
+              @{creator}
             </span>
-          )}
-        </span>
-      </button>
-      {action}
+          )
+        }
+        pitch={modListingSummary(app, summary, setupNote)}
+        triggerRef={triggerRef}
+        onSelect={onSelect}
+        action={action}
+      />
     </article>
   );
 }

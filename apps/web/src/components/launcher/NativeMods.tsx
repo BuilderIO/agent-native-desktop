@@ -6,7 +6,7 @@ import { pendingAppSetup, waitForAppSetup } from "./library";
 import { useModInstallProgress } from "./useModInstallProgress";
 import { useModInstall } from "./ModGetProgress";
 import { runModInstall } from "./modInstall";
-import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
+import { type ModPromotion, isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativeReloadBar, canReloadNativeApp } from "./NativeReloadBar";
 
@@ -78,6 +78,7 @@ function update(id: string, queue: Queue) {
   for (const listener of listeners) listener();
 }
 export function NativeModCard({
+  promotion,
   appId,
   mod,
   busy = false,
@@ -87,6 +88,7 @@ export function NativeModCard({
   installedStatus,
   error,
 }: {
+  promotion?: ModPromotion | undefined;
   appId: string;
   mod: NativeMod;
   busy?: boolean;
@@ -208,6 +210,7 @@ export function NativeModCard({
   return (
     <ModCard
       {...common}
+      promotion={promotion}
       modId={mod.id}
       appName={appName}
       compact={compact}
