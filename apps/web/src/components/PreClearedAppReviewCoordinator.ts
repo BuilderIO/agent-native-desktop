@@ -1,7 +1,7 @@
 import { startAppReviewSubscriptions } from "@t3tools/client-runtime/state/appReviewSubscriptions";
 import { decideWorkspaceAppApproval } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { serverEnvironment } from "../state/server";

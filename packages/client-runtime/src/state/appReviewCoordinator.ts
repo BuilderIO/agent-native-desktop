@@ -1,6 +1,9 @@
-import { isPreClearedAppReview } from "@t3tools/contracts";
-import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
-import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  isPreClearedAppReview,
+  type AppActionApprovalDecisionInput,
+  type PendingAppActionApproval,
+} from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AtomCommandResult } from "./runtime.ts";
 import { squashAtomCommandFailure } from "./runtime.ts";
 import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer.ts";

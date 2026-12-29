@@ -7,12 +7,15 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import {
   SpeechMeetingStreamEvent,
   SpeechStreamEvent,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import type { MeetingSpeechStream, SpeechService, SpeechStream } from "./SpeechService.ts";
 import { MeetingAudioBacklog, runMeetingSpeechSocket, runSpeechSocket } from "./stream.ts";
 import type * as NetAddress from "effect/net/NetAddress";

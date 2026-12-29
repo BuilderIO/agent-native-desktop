@@ -31,7 +31,7 @@ export function readStoreLink(value: string) {
   const id = params.get(filter);
   const query = params.get("q") ?? "";
   if ((id !== null && !slug.test(id)) || query.length > 256 || /\p{Cc}/u.test(query)) return null;
-  return { tab, query, filter: id };
+  return { tab, query, filter: id } as const;
 }
 
 export type StoreLink = NonNullable<ReturnType<typeof readStoreLink>>;

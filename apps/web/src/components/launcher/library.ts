@@ -1,12 +1,9 @@
 import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ClientTelemetryProperties, DownloadReason } from "@t3tools/contracts/telemetry";
 import { connectionFailure, downloadErrors } from "@agent-native/shell/storeDownload";
-import type {
-  AppManageResult,
-  ClientTelemetryProperties,
-  DownloadReason,
-} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {
@@ -551,14 +548,13 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+/** Apps withheld from the Store on purpose. Their links don't resolve either. */
+export function isUnlistedApp(id: string) {
+  return id === skylineApp.id || (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id));
+}
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (
-    app.id === mailspringApp.id ||
-    app.id === skylineApp.id ||
-    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
-  )
-    return false;
+  if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
@@ -2239,6 +2235,7 @@ export async function acquireById(
   id: string,
   action: AppAcquireAction,
   visible: () => boolean = () => true,
+  front = false,
 ) {
   if ([...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)) {
     const { workspaceAppEntries, openWorkspaceApp } = await import("@agent-native/shell");
@@ -2315,7 +2312,7 @@ export async function acquireById(
       : { status: "declined" as const, detail: project.name };
   }
   const app = editors.find((entry) => entry.id === id);
-  return acquireCatalogApp(app, action, visible);
+  return acquireCatalogApp(app, action, visible, undefined, false, undefined, front);
 }
 
 async function acquireCatalogApp(
@@ -2325,6 +2322,7 @@ async function acquireCatalogApp(
   signal?: AbortSignal,
   direct = false,
   atCatalogOrigin?: () => boolean,
+  front = false,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -2356,6 +2354,7 @@ async function acquireCatalogApp(
     signal,
     direct,
     atCatalogOrigin,
+    front,
     reportIssue: (message, canRepair = false, reason) => {
       downloadReason = reason;
       issue = message;
@@ -2805,6 +2804,8 @@ export async function acquire(
         atCatalogOrigin?: (() => boolean) | undefined;
         current: () => boolean;
         signal?: AbortSignal | undefined;
+        /** Someone pressed Open, so a Mac app comes to the front. */
+        front?: boolean;
       },
   modId?: string,
   retryStartup = false,
@@ -3134,7 +3135,12 @@ export async function acquire(
         return;
       }
       setGetStage(app.id, "opening");
-      let launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      const open = {
+        action: "nativeExternalLaunch",
+        id: app.id,
+        ...((request === "storeOpen" || chatRequest?.front) && { front: true }),
+      } as const;
+      let launched = await source(open);
       if (app.id === "meetily" && launched.meetilyRepairRequired) {
         const { requestConfirmDialog } = await import("~/confirmDialog");
         if (!stillHere()) return "superseded" as const;
@@ -3188,7 +3194,7 @@ export async function acquire(
           }
         }
         setGetStage(app.id, "opening");
-        launched = await source({ action: "nativeExternalLaunch", id: app.id });
+        launched = await source(open);
       }
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));

@@ -1,6 +1,6 @@
 import { visibleConnectAi, registerConnectAiPane, subscribeConnectAi } from "~/lib/connectAi";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import { canOpenTabMods, hasLocalWebMods } from "./LocalWebMods";

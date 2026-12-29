@@ -1,4 +1,4 @@
-import { NOT_APPLIED_OUTCOME, NotAppliedReason } from "@t3tools/contracts";
+import { NOT_APPLIED_OUTCOME, NotAppliedReason } from "@t3tools/contracts/agentNativeApps";
 import * as Schema from "effect/Schema";
 
 // What a tool call tried to do, and what the app observed afterwards. Only closed enums leave
@@ -55,6 +55,7 @@ const INTENT_BY_TOOL: Readonly<Record<string, TaskIntent | "by_action">> = {
   agent_native_create_content: "app_interaction",
   agent_native_edit_selection: "app_interaction",
   agent_native_update_elements: "app_interaction",
+  agent_native_solid_model: "app_interaction",
   agent_native_set_canvas_background: "app_interaction",
 };
 
@@ -63,6 +64,7 @@ const APPLIED_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_create_content",
   "agent_native_edit_selection",
   "agent_native_update_elements",
+  "agent_native_solid_model",
   "agent_native_set_canvas_background",
 ]);
 

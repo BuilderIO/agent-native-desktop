@@ -22,22 +22,26 @@ import {
   CanvasCreateReason,
   EditorChartReadResult,
   type EditorBackgroundRequest,
+  type EditorCadRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
   type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   AppUpdateSuggestion,
-  isRuntimeModeAbove,
-  resolveWorkspaceAppPath,
-  workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
   type WorkspaceAppTabClaimResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
+import {
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts/workspaceAppPath";
 import * as NodeUtil from "node:util";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { isAbsolutePath } from "@t3tools/shared/path";
-import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -309,9 +313,9 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((invocation) => invocation.thread?.originApp),
 );
 
-/** FigCraft, Excalidraw and the like are not workspace apps, so these are the tools that reach them. */
+/** FigCraft, draw.io and the like are not workspace apps, so these are the tools that reach them. */
 const localAppTools =
-  "Use app_get_state for its status, agent_native_app_get to open it, and agent_native_read_elements, agent_native_create_content or agent_native_update_elements for content in the app beside this chat.";
+  "Use app_get_state for its status and agent_native_app_get to open it. Only an editor that opens inside Agent-Native, such as FigCraft or SolidCraft, has content tools in the side chat (start with agent_native_read_elements). An app in its own window, such as draw.io, shares no contents with chat.";
 
 const localAppNamed = (named: string) => {
   const key = named.trim().toLowerCase();
@@ -991,6 +995,7 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
     | Omit<typeof EditorContentRequest.Type, "confirm">
     | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
     | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | Omit<typeof EditorCadRequest.Type, "confirm">
     | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
@@ -2138,6 +2143,21 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
               : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       );
+    }),
+  ),
+  agent_native_solid_model: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ ...input, operation: "cadEdit" });
+      const detail = typeof result?.detail === "string" ? result.detail : undefined;
+      const outcome = canvasEditResult(
+        result,
+        detail ?? "Done.",
+        "Not confirmed. Read the design and check the visible model and approval before trying again.",
+      );
+      // The guest says why a step was refused and whether it was undone.
+      return result?.applied !== true && detail && outcome.reason === "legacy"
+        ? { applied: false, message: detail }
+        : outcome;
     }),
   ),
   agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>

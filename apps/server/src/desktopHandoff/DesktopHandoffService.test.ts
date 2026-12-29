@@ -3,13 +3,13 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
-  AuthEnvironmentMaintainScope,
-  WS_METHODS,
   type DesktopHandoffReviewReport,
   type DesktopHandoffSnapshot,
   type DesktopHandoffStatusReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopHandoff";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";

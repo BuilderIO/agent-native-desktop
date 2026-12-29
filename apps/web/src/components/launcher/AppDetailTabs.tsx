@@ -10,7 +10,7 @@ const tabStyle =
   "inline-flex min-h-10 items-center rounded-lg px-5 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-background data-active:text-foreground data-active:shadow-sm";
 
 // An open mod fills the Mods section, so the page's own navigation steps aside.
-const whileModOpen = "group-has-[[data-mod-detail]:not(:empty)]/detail:hidden";
+const whileModOpen = "group-has-[[data-mod-detail]>*]/detail:hidden";
 // How long a programmatic scroll may keep the pill from following the scroll position.
 const SETTLE_MS = 900;
 

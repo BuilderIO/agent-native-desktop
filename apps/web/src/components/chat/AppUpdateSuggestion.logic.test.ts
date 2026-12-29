@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { MessageId, RunId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { MessageId, RunId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { TimelineEntry } from "../../session-logic";
 import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 

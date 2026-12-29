@@ -1,5 +1,5 @@
 import type { StoreMod } from "../launcher/storeModCatalog";
-import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { requestMentionedMod } from "../chat/composerMods";
 import { requestStoreGet } from "../launcher/storeGet";
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
@@ -70,6 +70,7 @@ import {
   editorScene,
   readSelectedChart,
   readVisibleScene,
+  editVisibleModel,
   setVisibleBackground,
   updateVisibleScene,
 } from "../launcher/editorBridge";
@@ -88,22 +89,22 @@ import {
   DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
-  ThreadId,
   EditorBackgroundRequest,
+  EditorCadRequest,
   EditorChartReadRequest,
   EditorContentRequest,
   EditorSceneReadRequest,
   EditorSceneUpdateRequest,
   EditorSelectionRequest,
   WorkspaceAppPaneInput,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runChatTabAction } from "../chat/chatTabControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
@@ -125,6 +126,7 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
     EditorBackgroundRequest,
+    EditorCadRequest,
     EditorSceneReadRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
@@ -149,6 +151,7 @@ const CANVAS_OPERATIONS = new Set<string | undefined>([
   "updateElements",
   "setBackground",
   "readElements",
+  "cadEdit",
 ]);
 
 function previousUser(messages: readonly OrchestrationV2ConversationMessage[] | undefined) {
@@ -298,7 +301,9 @@ export function WorkspaceAppAutomation({
               // A request that gave up is refused below as hidden, even if the chat is back.
               if (held) {
                 const editing =
-                  input.operation === "updateElements" || input.operation === "setBackground";
+                  input.operation === "updateElements" ||
+                  input.operation === "setBackground" ||
+                  input.operation === "cadEdit";
                 if (editing) scene = chats.whenLeft(installThread)?.scene;
                 gaveUp = !(await held) || (editing && !scene);
               }
@@ -371,6 +376,8 @@ export function WorkspaceAppAutomation({
               response = await editVisibleSelection(input, onScreen);
             } else if (input.operation === "updateElements") {
               response = await updateVisibleScene(input, onScreen);
+            } else if (input.operation === "cadEdit") {
+              response = await editVisibleModel(input, onScreen);
             } else if (input.operation === "setBackground") {
               response = await setVisibleBackground(input, onScreen);
             } else if (input.operation === "appControl") {

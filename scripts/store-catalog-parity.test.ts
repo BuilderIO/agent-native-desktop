@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import sharp from "sharp";
 
 import { storeSearchCatalog } from "../apps/server/src/agentNativeApps/storeSearch.ts";
@@ -165,7 +166,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           expect.objectContaining({
             id,
             publicSlug: id,
-            directLink: false,
+            directLink: true,
             screenshots: expect.arrayContaining([expect.stringMatching(/\.webp$/)]),
           }),
         );
@@ -175,6 +176,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       expect(modIds).toEqual(
         expect.arrayContaining([
           "figcraft-explode-layers",
+          "brave-ask-my-tabs",
           "compositor-compare-edits",
           "rustyfiles-compare-folders",
           "codeedit-review-changes",
@@ -193,7 +195,6 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         "zen-snooze-tabs",
         "zen-link-scrolling",
         "zen-smart-history",
-        "brave-ask-my-tabs",
         "zen-little-browser",
         "zen-command-center",
         "brave-command-center",

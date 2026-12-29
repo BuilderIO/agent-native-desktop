@@ -1,10 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
-import {
-  ProviderDriverKind,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import type { CustomModelSetting } from "@t3tools/contracts/model";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import type { PiSettings } from "../settings.ts";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -39,7 +36,6 @@ import {
   piRecordString as recordString,
 } from "./rpc.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import { createModelCapabilities } from "@t3tools/shared/model";
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
@@ -87,7 +83,8 @@ const PI_DEFAULT_MODEL: ServerProviderModel = {
 
 interface PiDiscovery extends PiDiscoveredCommands {
   readonly models: ReadonlyArray<ServerProviderModel>;
-  readonly defaultSupportsImages?: boolean | undefined;
+  /** Pi default runs Pi's active model, so it offers that model's options. */
+  readonly defaultModelCapabilities: ServerProviderModel["capabilities"];
   readonly authenticated: boolean;
   /** Pi's active model when Pi lists no model of its provider, so it cannot start a turn. */
   readonly unavailableActiveModel: { readonly provider: string; readonly id: string } | undefined;
@@ -98,20 +95,10 @@ interface PiDiscovery extends PiDiscoveredCommands {
 function piModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting> | undefined,
   discovered: ReadonlyArray<ServerProviderModel> = [],
-  defaultSupportsImages?: boolean,
+  defaultModelCapabilities: ServerProviderModel["capabilities"] = PI_DEFAULT_MODEL.capabilities,
 ): ReadonlyArray<ServerProviderModel> {
-  const defaultModel: ServerProviderModel =
-    typeof defaultSupportsImages === "boolean"
-      ? {
-          ...PI_DEFAULT_MODEL,
-          capabilities: createModelCapabilities({
-            optionDescriptors: [],
-            supportsImages: defaultSupportsImages,
-          }),
-        }
-      : PI_DEFAULT_MODEL;
   return providerModelsFromSettings(
-    [defaultModel, ...discovered],
+    [{ ...PI_DEFAULT_MODEL, capabilities: defaultModelCapabilities }, ...discovered],
     customModels ?? [],
     EMPTY_PI_MODEL_CAPABILITIES,
   );
@@ -299,11 +286,10 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     activeProvider !== undefined && activeModelId !== undefined
       ? `${activeProvider}/${activeModelId}`
       : undefined;
-  const defaultSupportsImages =
-    piModelCapabilities(activeModel, undefined).supportsImages ??
-    (activeSlug
-      ? discoveredModels.find((model) => model.slug === activeSlug)?.capabilities?.supportsImages
-      : undefined);
+  const activeCapabilities =
+    discoveredModels.find((model) => model.slug === activeSlug)?.capabilities ??
+    PI_DEFAULT_MODEL.capabilities;
+  const supportsImages = piModelCapabilities(activeModel, undefined).supportsImages;
   return {
     models:
       textGenerationModelSlugs === undefined
@@ -313,7 +299,8 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
               ? model
               : { ...model, supportsTextGeneration: false },
           ),
-    ...(defaultSupportsImages !== undefined ? { defaultSupportsImages } : {}),
+    defaultModelCapabilities:
+      supportsImages === undefined ? activeCapabilities : { ...activeCapabilities, supportsImages },
     slashCommands: withPiBuiltinSlashCommands(slashCommands),
     skills,
     authenticated: discoveredModels.length > 0,
@@ -664,7 +651,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   const models = piModelsFromSettings(
     piSettings.customModels,
     discovery.models,
-    discovery.defaultSupportsImages,
+    discovery.defaultModelCapabilities,
   );
   const message = !discovery.authenticated
     ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."

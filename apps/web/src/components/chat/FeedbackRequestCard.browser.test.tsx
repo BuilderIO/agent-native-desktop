@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { FeedbackRequestItem } from "@t3tools/client-runtime/feedback-request";
 import { render } from "../../../test/render";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
