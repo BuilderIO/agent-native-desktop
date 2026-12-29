@@ -214,7 +214,6 @@ export const CATALOG_NATIVE_MANIFESTS: Readonly<
     async syncProfile(profileDir, _enabledMods, state) {
       await prepareProfileDirs(profileDir, "InvokeAI", [
         "data",
-        "home",
         "xdg",
         "xdg-data",
         "cache",
@@ -223,11 +222,11 @@ export const CATALOG_NATIVE_MANIFESTS: Readonly<
       ]);
       return state;
     },
+    // HOME stays the person's own: without its keychain, macOS shows a “Keychain Not Found” dialog.
     buildLaunch: (profileDir, baseEnv) => ({
       args: [`--user-data-dir=${NodePath.join(profileDir, "data")}`],
       env: {
         ...baseEnv,
-        HOME: NodePath.join(profileDir, "home"),
         XDG_CONFIG_HOME: NodePath.join(profileDir, "xdg"),
         XDG_DATA_HOME: NodePath.join(profileDir, "xdg-data"),
         XDG_CACHE_HOME: NodePath.join(profileDir, "cache"),
