@@ -2,7 +2,8 @@ import "../../../test/storeAgent";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import "~/index.css";
-import { GTProvider } from "gt-react";
+import { getMessages, GTProvider, setLocale } from "gt-react";
+import { toastManager } from "../ui/toast";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { CommunityMods } from "./CommunityMods";
@@ -359,19 +360,31 @@ it("adapts a same-version mod that conflicts with edits already in the app, afte
   await screen.getByRole("button", { name: "Cancel" }).click();
 });
 
-it("shows a staging refusal without the native error prefix", async () => {
+it("shows a translated withdrawal outside the install chat after Get closes the dialog", async () => {
   reset();
+  await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
+  using toast = vi.spyOn(toastManager, "add");
   source.mockImplementation(async ({ action }: { action: string }) => {
     if (action === "modUrlPreview") return { modUrl: preview() };
-    if (action === "editorStageUrl")
+    if (action === "editorStageUrl") {
+      await setLocale("fr");
+      await getMessages();
       throw new Error(
-        "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked.",
+        "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked and can’t be installed.",
       );
+    }
     return {};
   });
-  await using screen = await mount();
+  await using screen = await render(
+    <>
+      <GitHubModImport />
+      <ModChatStatus environmentId="local" threadId="install" />
+    </>,
+  );
   await importClicked(screen);
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("This mod was blocked.");
+  const title = "Ce mod a été bloqué et ne peut pas être installé.";
+  await expect.element(screen.getByRole("alert")).toHaveTextContent(title);
+  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title }));
   expect(document.body.textContent).not.toContain("LauncherPackageError");
 });
 
@@ -611,6 +624,66 @@ it("restores an app opened by hand after Try", async () => {
   await screen.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 });
+
+it.each(["focus", "Keep", "decline reopen"])(
+  "restores a withdrawn trial on %s without a restart",
+  async (route) => {
+    reset();
+    const patch = "-a\n+b\n";
+    let blocked = false;
+    source.mockImplementation(async ({ action }) => {
+      switch (action) {
+        case "modUrlPreview":
+          return { modUrl: preview() };
+        case "editorStageUrl":
+        case "editorReview":
+          return { patch };
+        case "modCheck":
+          return { safety };
+        case "editorPreview":
+          return { previewing: true };
+        case "modTrialBlocked":
+          return { blocked };
+        case "editorSave":
+          throw new Error("This mod was blocked and can’t be installed.");
+        default:
+          return {};
+      }
+    });
+    reload
+      .mockResolvedValueOnce("reopened")
+      .mockResolvedValueOnce(route === "decline reopen" ? "declined" : "reopened");
+    await using screen = await mount();
+    await importClicked(screen);
+    await screen.getByRole("button", { name: "Try in app" }).click();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    await expect.element(keep).toBeVisible();
+    blocked = true;
+    if (route === "focus") window.dispatchEvent(new Event("focus"));
+    else await keep.click();
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        action: "editorDiscard",
+        id: "squoosh",
+        reviewedPatch: patch,
+      }),
+    );
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    if (route === "decline reopen") {
+      expect(notifyReopen).toHaveBeenCalled();
+      await expect
+        .element(screen.getByText(/The cancelled mod may still be running/))
+        .toBeVisible();
+    }
+    if (route === "focus")
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorSave" }));
+    await expect.element(screen.getByRole("alert").filter({ hasText: /blocked/ })).toBeVisible();
+    await screen.getByRole("button", { name: "Close" }).click();
+    source.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modTrialBlocked" }));
+  },
+);
 
 it("reports the exact mod from the chat when two folders share a commit", async () => {
   reset();

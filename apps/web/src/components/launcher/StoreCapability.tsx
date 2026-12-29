@@ -39,6 +39,7 @@ function scope(app: Listing) {
     if (app.id === "meetily") return "meetily";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
+    if (app.id === "kdenlive") return "kdenlive";
     if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
     if (app.id === "dbeaver") return "sql";
@@ -120,8 +121,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
+      case "kdenlive":
+        return gt`Kdenlive opens in its own window with its own settings. macOS Open and Save windows still share their last folder and size with any other Kdenlive. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Kdenlive asks about unsaved changes, choose Cancel to keep them on screen.`;
       case "handy":
-        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native.`;
+        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":
@@ -134,13 +137,13 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if (id === "immich")
           return resolve(
             msg(
-              "This unofficial edition requires Linux and a running local Docker Engine with Docker Compose 2.23.1 or later. Create an Immich account when you first open it.",
+              "This unofficial edition is for x64 Linux only and needs a running local Docker Engine with Docker Compose 2.23.1 or later. It downloads about 1.7 GB, uses about 7 GB of disk space plus your photos, and needs a computer with at least 6 GB of memory. The map background loads from Immich's tile server, so the map needs the internet. Other devices cannot connect, so it does not back up your phone. Create an Immich account when you first open it.",
             ),
           );
         if ("id" in app && app.id === "code-server")
           return gt`Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.`;
         if ("id" in app && app.id === "openclaw")
-          return gt`OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.`;
+          return gt`OpenClaw runs in a private folder on this Mac. Scheduled tasks, chat app connections, and network discovery are unavailable in this version.`;
         if (id === "comfyui")
           return gt`Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.`;
         if (id === "open-webui")

@@ -71,6 +71,7 @@ const collections = [
       "openwhispr",
       "helio",
       "audacity",
+      "kdenlive",
       "hyperframes",
       "pireel",
       "filmcraft",

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Release stock is verified, unpacked and activated on disk before Electron serves it.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -116,6 +117,36 @@ export function checkBundledStock(dir: string, pin: Pin) {
   return names.length;
 }
 
+// Compare the installed archive with the app's own list and every generated
+// asset, including UI, configuration, chunks and translations. stock.json
+// alone cannot detect files that were missing before it was written.
+export function checkBundledPlugins(workspace: string, installed: BundledStock) {
+  // The service also discovers plugins that aren't in BUNDLED_PLUGIN_PATHS.
+  const catalog = ["bundled-plugins.const.ts", "plugin.service.ts"]
+    .map((name) => NodeFS.readFileSync(NodePath.join(workspace, "src/app/plugins", name), "utf8"))
+    .join("\n");
+  const paths = Array.from(
+    catalog.matchAll(/['"](assets\/bundled-plugins\/[\w-]+)['"]/g),
+    (m) => m[1]!,
+  );
+  if (!paths.length) throw new Error("No bundled plugins found in the app catalog.");
+  for (const path of paths) {
+    const folder = NodePath.join(workspace, "src", path);
+    const files = NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true });
+    const required = new Set(["manifest.json", "plugin.js"]);
+    for (const file of files) {
+      if (file.isFile())
+        required.add(NodePath.relative(folder, NodePath.join(file.parentPath, file.name)));
+    }
+    for (const file of required) {
+      const name = path + "/" + file;
+      const bytes = NodeFS.readFileSync(NodePath.join(installed.dir, name));
+      if (!installed.verifyAsset(name, bytes)) throw new Error(`Missing plugin file: ${name}`);
+    }
+  }
+  return paths;
+}
+
 const maxEntries = 100_000;
 const maxUnpacked = 2 * 1024 ** 3;
 
@@ -167,11 +198,7 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 // Release stock fetched on Get. root/<id>/<archive sha256>/ holds each verified copy and
 // root/<id>/active.json names the one in use. A new copy is published only after every
 // check passes; the copy in use and the one before it stay on disk.
-export function createStockDownloads(
-  root: string,
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-  fetchStock: Fetch = (url, init) => fetch(url, init),
-) {
+export function createStockDownloads(root: string, fetchStock: Fetch = fetchStoreDownload) {
   const running = new Map<string, Promise<BundledStock>>();
   const appDir = (id: string) => NodePath.join(root, id);
   const pointer = (id: string) => NodePath.join(appDir(id), "active.json");

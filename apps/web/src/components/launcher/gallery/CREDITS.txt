@@ -3,6 +3,10 @@ App Store screenshot credits
 These WebP files show product interfaces. Names and third-party marks belong to
 their respective owners and identify the pictured software. No endorsement is implied.
 
+Kdenlive screenshots show the unmodified official Kdenlive 26.12.0 macOS release (GPL-3.0),
+captured by us with drawings and speech we generated for the purpose. Kdenlive is a KDE project.
+https://kdenlive.org/
+
 AppFlowy: the project's welcome document, from its desktop listing on Flathub.
 https://flathub.org/apps/io.appflowy.AppFlowy
 https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png

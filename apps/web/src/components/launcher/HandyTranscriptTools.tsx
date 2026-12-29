@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   applyChange,
   FORMAT,
@@ -15,7 +15,12 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { nativeExternalStatus, type NativeExternalAppStatus } from "./nativeExternalClient";
+import {
+  nativeExternalHandySnippets,
+  nativeExternalStatus,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
+import { nativeInstallRefusal, nativeInstallRefusalMessage } from "./launcherError";
 
 function ownsHandy(status: NativeExternalAppStatus) {
   return (
@@ -44,6 +49,71 @@ export function HandyTranscriptTools({ status }: { status: NativeExternalAppStat
   );
 }
 
+function LiveSnippets({
+  state,
+  problem,
+  busy,
+  unread,
+  empty,
+  onChange,
+}: {
+  state: string;
+  problem: string;
+  busy: boolean;
+  unread: boolean;
+  empty: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const gt = useGT();
+  const refusal = nativeInstallRefusal("handy", problem);
+  const messages: Record<string, string> = {
+    on: gt`On. Say only a saved phrase and Handy types its replacement.`,
+    broken: gt`Snippets aren’t running, so dictation is typed unchanged.`,
+    "other-hook": gt`Handy already runs its own transcription script, so it was left unchanged.`,
+    "edited-snippets": gt`The saved snippet file was edited, so it was left unchanged.`,
+    "off-edited": gt`Snippets are off. The edited snippet file was left as it is.`,
+    running: gt`Quit Handy, then try again.`,
+    personal: gt`You also have your own copy of Handy, so snippets were left unchanged.`,
+    "no-data": gt`Open Handy once, then try again.`,
+    none: gt`Save a phrase first.`,
+    "too-many": gt`Only 100 phrases can run while you dictate. Remove some, then try again.`,
+    duplicate: gt`Two saved phrases are the same. Remove one, then try again.`,
+    phrase: gt`A phrase or its replacement is empty or too long. Remove it and save it again.`,
+    value: gt`A phrase or its replacement is empty or too long. Remove it and save it again.`,
+    multiline: gt`Snippets used while dictating must be one line.`,
+    unread: gt`Couldn’t read your saved snippets.`,
+    damaged: gt`Your saved snippets were damaged. A copy was kept and the list starts empty.`,
+    unsaved: gt`That change wasn’t saved. Try again.`,
+    failed: gt`Couldn’t change snippets. Try again.`,
+  };
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <h4 className="font-medium">{gt`While you dictate`}</h4>
+      <p role="status" className="text-muted-foreground">
+        {refusal
+          ? nativeInstallRefusalMessage(refusal)
+          : (messages[problem || state] ??
+            gt`Say only a saved phrase to type its replacement. Phrases stay on this Mac.`)}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || unread || empty}
+          onClick={() => onChange(true)}
+        >
+          {state === "on" ? gt`Update phrases` : gt`Turn on`}
+        </Button>
+        {(state === "on" || state === "broken") && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange(false)}>
+            {gt`Turn off`}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TranscriptSession({
   status,
   format,
@@ -65,6 +135,45 @@ function TranscriptSession({
   const [phrase, setPhrase] = useState("");
   const [value, setValue] = useState("");
   const [tools, setTools] = useState({ format, snippets });
+  // The saved list is read before it can be edited, so an edit never overwrites it unseen.
+  const [live, setLive] = useState({ state: "", problem: "", read: false, busy: true });
+
+  /** Resolves false when the change did not reach the stored list. */
+  async function sync(change: { snippets?: Snippet[]; on?: boolean }) {
+    setLive((current) => ({ ...current, busy: true }));
+    const reply = await nativeExternalHandySnippets(change).catch(() => null);
+    // A save that failed goes back to the list as it is stored.
+    if (!reply && change.on === undefined) setPhrases(phrases);
+    setLive((current) =>
+      reply
+        ? {
+            state: reply.state,
+            problem: reply.problem ?? "",
+            read: reply.snippets !== null,
+            busy: false,
+          }
+        : { ...current, problem: change.on === undefined ? "unsaved" : "failed", busy: false },
+    );
+    return !!reply;
+  }
+  async function keep(next: Snippet[]) {
+    setPhrases(next);
+    if (live.read) return sync({ snippets: next });
+    setLive((current) => ({ ...current, problem: "unsaved" }));
+    return true;
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads files on disk, which no atom holds.
+  useEffect(() => {
+    if (!snippets) return;
+    void nativeExternalHandySnippets().then(
+      (reply) => {
+        if (reply.snippets) setPhrases([...reply.snippets]);
+        const read = reply.snippets !== null;
+        setLive({ state: reply.state, problem: reply.problem ?? "", read, busy: false });
+      },
+      () => setLive({ state: "", problem: "unread", read: false, busy: false }),
+    );
+  }, [snippets]);
   const active = useRef<typeof tools | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -118,6 +227,8 @@ function TranscriptSession({
       !next.enabledMods.some((id) => id === FORMAT || id === SNIPPETS)
     ) {
       clear();
+      // Unread again, so nothing typed into this stale panel can overwrite the saved list.
+      setLive((current) => ({ ...current, problem: "", read: false }));
       setPhrases([]);
       setPhrase("");
       setValue("");
@@ -343,16 +454,17 @@ function TranscriptSession({
       )}
       {snippets && (
         <div className="space-y-2 border-t pt-3">
-          <h4 className="font-medium">{gt`Snippets for this session`}</h4>
+          <h4 className="font-medium">{gt`Snippets`}</h4>
           {phrases.map((s) => (
             <div key={triggerKey(s.phrase)} className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate">{s.phrase}</span>
               <Button
                 size="sm"
                 variant="ghost"
+                disabled={live.busy}
                 onClick={() => {
                   cancel();
-                  setPhrases(phrases.filter((item) => item !== s));
+                  void keep(phrases.filter((item) => item !== s));
                 }}
               >{gt`Remove phrase`}</Button>
             </div>
@@ -385,14 +497,28 @@ function TranscriptSession({
           <Button
             size="sm"
             variant="outline"
-            disabled={!key || duplicate || !value.trim()}
+            disabled={live.busy || !key || duplicate || !value.trim()}
             onClick={() => {
               cancel();
-              setPhrases([...phrases, { phrase: phrase.trim(), value }]);
+              const added = { phrase: phrase.trim(), value };
+              void keep([...phrases, added]).then((kept) => {
+                if (kept) return;
+                // Give the typing back, unless something new has been typed since.
+                setPhrase((current) => current || added.phrase);
+                setValue((current) => current || added.value);
+              });
               setPhrase("");
               setValue("");
             }}
           >{gt`Save phrase`}</Button>
+          <LiveSnippets
+            state={live.state}
+            problem={live.problem}
+            busy={live.busy}
+            unread={!live.read}
+            empty={!phrases.length}
+            onChange={(on) => void sync(on ? { snippets: phrases, on } : { on })}
+          />
         </div>
       )}
     </section>

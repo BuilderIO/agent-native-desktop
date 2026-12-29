@@ -99,20 +99,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   let updateState = checkResult.state;
   while (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
-    const { response } = yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update ready")),
-      message:
-        version === null
-          ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
-          : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
-      detail: m(
-        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
-      ),
-      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
-      defaultId: 0,
-      cancelId: 1,
-    });
+    const { response } = yield* DesktopUpdates.promptRestart(
+      electronDialog,
+      environment.displayName,
+      version,
+    );
     if (response !== 0) return false;
     if (version === null) {
       yield* updates.install;

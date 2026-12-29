@@ -1,3 +1,4 @@
+import { connectionFailure } from "@agent-native/shell/storeDownload";
 import * as Electron from "electron";
 import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
@@ -604,6 +605,7 @@ function appTabDisplayName(app: TabApp): string {
 }
 
 function appTabFailureMessage(app: TabApp, cause: unknown): string {
+  if (cause instanceof Error && connectionFailure(cause.message)) return cause.message;
   const kind = classifyAppTabFailure(cause);
   const label = appTabDisplayName(app);
   if (kind === "space")
@@ -901,6 +903,13 @@ export function createAppTab(app: TabApp) {
       current.placed = true;
       if (separate) current.popup.show();
       else current.popup.dock();
+    },
+    // Safety decisions target the exact running session, independent of which
+    // window requested a restore. Never transfer ownership or close unsaved work.
+    hideSession(token: symbol) {
+      if (current?.token !== token) return;
+      current.rect = null;
+      layout(current);
     },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null, separate = false) {
       if (!current || current.owner !== owner) {

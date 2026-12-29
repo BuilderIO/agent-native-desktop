@@ -12,12 +12,16 @@ import type {
 } from "@t3tools/contracts";
 import {
   latestExecutedRun,
+  latestBuildRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import {
+  manualContinuationRunId,
+  unsentManualContinuationSource,
+} from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { isListedThreadLineage, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -4724,6 +4728,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
+      ...(command.compactionMode === undefined ? {} : { compactionMode: command.compactionMode }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests: [],
@@ -6037,6 +6042,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.compactionMode === undefined
+              ? {}
+              : { compactionMode: command.compactionMode }),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -8360,7 +8368,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Idle compaction looks for old delegated results. Manual continuation needs delivery evidence
     // from earlier attempts in its chain.
     const needsHistory =
-      command.idleCompaction !== undefined || command.manualContinuationOfRunId !== undefined;
+      command.idleCompaction !== undefined ||
+      command.manualContinuationOfRunId !== undefined ||
+      command.expectedStoppedRunId !== undefined;
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
@@ -8378,6 +8388,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (command.expectedStoppedRunId !== undefined) {
+      const latest = latestBuildRun(projection);
+      if (
+        command.dispatchMode.type !== "start_immediately" ||
+        (latest?.id ?? null) !== command.expectedStoppedRunId ||
+        (latest &&
+          latest.status !== "cancelled" &&
+          latest.status !== "failed" &&
+          latest.status !== "interrupted") ||
+        projection.runs.some(
+          (run) => isActiveRun(run) || (run.status === "queued" && !run.queueHeld),
+        ) ||
+        projection.runtimeRequests.some((request) => request.status === "pending") ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "This thread can no longer be resumed from that run.",
+        });
+      }
+    }
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       if (
@@ -8452,6 +8485,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    // A build can stop before prompt acceptance. Let provider startup replay the original
+    // message and attachments, including across retries that also stopped before delivery.
+    const manualContinuationOfRunId =
+      command.manualContinuationOfRunId ??
+      (command.expectedStoppedRunId &&
+      unsentManualContinuationSource(
+        { manualContinuationOfRunId: command.expectedStoppedRunId },
+        projection,
+      )
+        ? command.expectedStoppedRunId
+        : undefined);
     if (command.usageLimitContinuationOfRunId !== undefined) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const failure = latestRootProviderFailure(run, projection.turnItems);
@@ -8828,13 +8872,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    const freshContext = command.freshContext === true;
+    let freshContext = command.freshContext === true;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
+      manualContinuationOfRunId;
     const outputSchema =
       command.outputSchema ??
       (continuedRunId === undefined
@@ -9055,7 +9099,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     const notification =
-      command.manualContinuationOfRunId === undefined
+      manualContinuationOfRunId === undefined
         ? command.notification
         : {
             source: { kind: "system" as const },
@@ -9063,7 +9107,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             summary: "Resumed thread",
           };
     const dispatchText =
-      command.manualContinuationOfRunId !== undefined
+      manualContinuationOfRunId !== undefined
         ? ""
         : delegatedCompletion === undefined
           ? command.text
@@ -9183,6 +9227,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         forceRestart: dispatchMode.type === "restart_active",
       });
       return;
+    }
+
+    // A stateless thread starts each new turn clean. Messages that carry on earlier work keep
+    // its session, as do steers (returned above) and the first turn, which holds launch context.
+    if (
+      projection.thread.compactionMode === "stateless" &&
+      projection.runs.length > 0 &&
+      goalCommand === null &&
+      !isSlashCommand(command) &&
+      command.notification === undefined &&
+      delegatedCompletion === undefined &&
+      command.idleCompaction === undefined &&
+      continuedRunId === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      // A pending fork or merge still has context to deliver, which a fresh session refuses.
+      pendingForkTransferForThread(projection) === undefined &&
+      pendingMergeBackTransfersForThread(projection).length === 0
+    ) {
+      freshContext = true;
     }
 
     const activeProviderThread = dispatchProviderThread(
@@ -9464,9 +9527,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.restartContinuationOfRunId === undefined
           ? {}
           : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-        ...(command.manualContinuationOfRunId === undefined
-          ? {}
-          : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -9882,9 +9943,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.restartContinuationOfRunId === undefined
           ? {}
           : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-        ...(command.manualContinuationOfRunId === undefined
-          ? {}
-          : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -10750,9 +10809,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.restartContinuationOfRunId === undefined
         ? {}
         : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-      ...(command.manualContinuationOfRunId === undefined
-        ? {}
-        : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+      ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -18733,15 +18790,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const projection = { thread, runs, messages };
         const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
         const selectedRun = queued.find((run) => run.id === selectedRunId);
+        const selection = command.type === "queued-run.start" ? command.modelSelection : undefined;
+        const selectedMessage =
+          selectedRun && messages.find((message) => message.id === selectedRun.userMessageId);
         if (selectedRunId !== undefined) {
-          const selectedMessage = projection.messages.find(
-            (message) => message.id === selectedRun?.userMessageId,
-          );
           if (
             selectedRun === undefined ||
             selectedMessage === undefined ||
             selectedMessage.delegatedCompletion !== undefined ||
             selectedMessage.notification !== undefined ||
+            (selection &&
+              (!selectedRun.queueHeld ||
+                isStoreInstallContext(selectedMessage.context) ||
+                selectedMessage.context?.guest !== undefined)) ||
             projection.runs.some(isActiveRun)
           ) {
             return yield* new OrchestratorDispatchError({
@@ -18753,9 +18814,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         const nextRun = selectedRun ?? queuedRunsInDeliveryOrder(projection)[0];
         const nextInstanceId =
-          nextRun === undefined
+          selection?.instanceId ??
+          (nextRun === undefined
             ? projection.thread.providerInstanceId
-            : queuedRunModelSelection(projection, nextRun).instanceId;
+            : queuedRunModelSelection(projection, nextRun).instanceId);
         // A manual start only honors a usage limit on the latest executed run.
         const latest = latestExecutedRun(runs);
         if (latest?.status === "failed" && latest.providerInstanceId === nextInstanceId) {
@@ -18806,6 +18868,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const now = yield* DateTime.now;
+        if (selection && selectedRun && selectedMessage) {
+          yield* ensureGoalCommandSupported(command, selectedMessage, selection.instanceId);
+          if (selectedMessage.followsThreadSelection) {
+            const { followsThreadSelection: _, ...pinned } = selectedMessage;
+            yield* emit(
+              events,
+              command,
+            )({
+              type: "message.updated",
+              threadId: command.threadId,
+              runId: selectedRun.id,
+              providerInstanceId: selection.instanceId,
+              occurredAt: now,
+              payload: { ...pinned, updatedAt: now },
+            });
+          }
+        }
         // A turn-end capture can defer the start; the selected message stays next in line.
         const messageOrder =
           selectedRun === undefined
@@ -18818,6 +18897,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ];
         for (const run of queued) {
           const position = messageOrder.indexOf(run);
+          const updated =
+            selection && run === selectedRun
+              ? { ...run, modelSelection: selection, providerInstanceId: selection.instanceId }
+              : run;
           yield* emit(
             events,
             command,
@@ -18825,10 +18908,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "run.updated",
             threadId: command.threadId,
             runId: run.id,
-            providerInstanceId: run.providerInstanceId,
+            providerInstanceId: updated.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...run,
+              ...updated,
               queueHeld: false,
               ...(position === -1 ? {} : { queuePosition: position + 1 }),
             },

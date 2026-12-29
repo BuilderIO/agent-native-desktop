@@ -10,7 +10,7 @@ import { isElectron } from "../../env";
 import { localWebModListings } from "../launcher/developerToolsCatalog";
 import { editors, useLibrary, type LocalApp } from "../launcher/library";
 import { useInstalledHostMods } from "../launcher/LocalWebMods";
-import { nativeExternalListing } from "../launcher/nativeExternalClient";
+import { isUnavailableZenMod, nativeExternalListing } from "../launcher/nativeExternalClient";
 import { ModBatchNotice, ModReopenNotice, type ModBatchEntry } from "../launcher/ModReopenNotice";
 import { removeWithRecovery } from "../launcher/removalRecovery";
 import { ReviewedAction, ReviewedGroupUndo } from "../launcher/ReviewedAction";
@@ -388,24 +388,39 @@ function InstalledModsList({
                 )}
             </li>
           ))}
-          {hostRows.map((mod) => (
-            <li key={mod.appId + ":" + mod.id} className="px-4">
-              <ModCard
-                name={mod.title}
-                appId={mod.appId}
-                appName={apps.get(mod.appId) ?? mod.appId}
-                summary={mod.summary}
-                promoId={mod.appId + ":" + mod.id}
-                compact
-                action={
-                  <InstalledModMenu
-                    name={mod.title}
-                    remove={() => host.remove(mod.appId, mod.id)}
-                  />
-                }
-              />
-            </li>
-          ))}
+          {hostRows.map((mod) => {
+            const unavailable =
+              mod.appId === "zen" &&
+              (Boolean(mod.unavailable) || isUnavailableZenMod(mod.appId, mod.id))
+                ? gt`Not working. This mod isn’t available in Zen yet.`
+                : mod.unavailable;
+            return (
+              <li key={mod.appId + ":" + mod.id} className="px-4">
+                <ModCard
+                  name={mod.title}
+                  appId={mod.appId}
+                  appName={apps.get(mod.appId) ?? mod.appId}
+                  summary={mod.summary}
+                  promoId={mod.appId + ":" + mod.id}
+                  compact
+                  feedback={
+                    unavailable ? (
+                      <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
+                        {unavailable}
+                      </p>
+                    ) : undefined
+                  }
+                  action={
+                    <InstalledModMenu
+                      name={mod.title}
+                      installed={!unavailable}
+                      remove={() => host.remove(mod.appId, mod.id)}
+                    />
+                  }
+                />
+              </li>
+            );
+          })}
           {installed.map((mod) => (
             <li key={mod.id} className="px-4">
               {starterCard(mod)}
@@ -427,7 +442,15 @@ function InstalledModsList({
   );
 }
 
-function InstalledModMenu({ name, remove }: { name: string; remove: () => Promise<unknown> }) {
+function InstalledModMenu({
+  name,
+  installed = true,
+  remove,
+}: {
+  name: string;
+  installed?: boolean;
+  remove: () => Promise<unknown>;
+}) {
   const gt = useGT();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -445,7 +468,7 @@ function InstalledModMenu({ name, remove }: { name: string; remove: () => Promis
         </span>
       )}
       <ModManageMenu
-        installed
+        installed={installed}
         name={name}
         disabled={pending}
         items={[{ label: gt`Uninstall mod`, onSelect: () => void uninstall() }]}

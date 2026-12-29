@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  DownloadReason,
   InstallAttempts,
   InstallRecovery,
   ReviewedFailure,
@@ -152,6 +153,7 @@ const workspaceAppIds = new Set(
 );
 
 const isInstallRecovery = Schema.is(InstallRecovery);
+const isDownloadReason = Schema.is(DownloadReason);
 const isInstallAttempts = Schema.is(InstallAttempts);
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
@@ -200,6 +202,11 @@ function sanitizeProperties(
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
+    if (key === "downloadReason") {
+      if (event === "desktop.app.install_failed" && isDownloadReason(value))
+        cleaned.downloadReason = value;
+      continue;
+    }
     if (key === "installAttempts" || key === "installRecovery") {
       if (
         properties.source === "store" &&

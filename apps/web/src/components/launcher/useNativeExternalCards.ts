@@ -3,6 +3,7 @@ import { hostModActions } from "./hostMods";
 import type { NativeMod } from "./NativeMods";
 import {
   isRetiredNativeMod,
+  isUnavailableZenMod,
   nativeExternalListing,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
@@ -29,6 +30,15 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
     const toggleTabs = appId === "ghostty" && mod.id === "toggle-tabs";
     const ghosttySuggest = appId === "ghostty" && mod.id === "natural-language-terminal";
     const ghosttyFix = appId === "ghostty" && mod.id === "fix-this-error";
+    const zenUnavailable =
+      appId === "zen" && (Boolean(mod.unavailable) || isUnavailableZenMod(appId, mod.id));
+    const unavailable = !state?.supported
+      ? gt`Requires Agent-Native on an Apple silicon Mac.`
+      : untestedVersion
+        ? gt`Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.`
+        : zenUnavailable
+          ? gt`Not working. This mod isn’t available in Zen yet.`
+          : mod.unavailable;
     const activeStatus = toggleTabs
       ? gt`Press ⌘B in Ghostty to switch between your last two tabs.`
       : ghosttySuggest
@@ -46,12 +56,14 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
       summary,
       installed: mod.enabled,
       requiresApp: !state?.installed ? appName : undefined,
-      status: !mod.enabled || !state?.running ? undefined : activeStatus,
-      unavailable: !state?.supported
-        ? gt`Requires Agent-Native on an Apple silicon Mac.`
-        : untestedVersion
-          ? gt`Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.`
-          : undefined,
+      status: !mod.enabled
+        ? undefined
+        : unavailable
+          ? unavailable
+          : !state?.running
+            ? undefined
+            : activeStatus,
+      unavailable,
       ...hostModActions(appId, mod.id),
     };
   });

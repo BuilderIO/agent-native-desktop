@@ -123,9 +123,6 @@ export function NativePaneAction({
                       : gt`Open ${{ name: app.name }}`}
               </Button>
             )}
-            {!preparing && running && (
-              <span className="hidden text-xs text-muted-foreground @2xl/native:inline">{gt`${{ name: app.name }} is open in a separate window`}</span>
-            )}
             {status?.running && !preparing && managed && !manualNativeReload(app.id, status) && (
               <AutoReload checked={status.autoReload} onChange={setAutoReload} />
             )}
@@ -228,11 +225,7 @@ export function NativeReloadBar({
         <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
         {busy ? gt`Reloading…` : gt`Reload ${{ name }}`}
         {pending && !busy ? (
-          <span
-            aria-hidden
-
-            className="size-1.5 rounded-full bg-primary"
-          />
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
         ) : null}
       </Button>
       {pending ? (

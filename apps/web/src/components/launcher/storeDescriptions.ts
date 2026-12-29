@@ -255,6 +255,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "figcraft-check-tap-zones": msg(
     "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
   ),
+  "figcraft-explode-layers": msg(
+    "Tilt the current frame in 3D on the canvas and spread its layers with soft shadows to inspect and select buried layers without changing the document. Shift+U does the same as Shift+3, for Mac keyboard layouts where Shift+3 already has another job (Hungarian, Bulgarian – Standard, Canadian – PC, Thai – Pattachote, Polish – QWERTZ and Dvorak – Left-Handed).",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -575,7 +578,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
   ),
   immich: msg(
-    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
+    "Immich is an open-source alternative to Google Photos. Search photos by what is in them, group them by face, see where they were taken on a map and share albums, in a library that stays on this computer.",
   ),
   hex: msg(
     "Hex turns speech into text on your Mac. Hold your shortcut to dictate, then release it to insert the text at the cursor.",
@@ -597,6 +600,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   helio: msg(
     "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
+  ),
+  kdenlive: msg(
+    "Kdenlive is a free, open-source multitrack video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
   ),
   audacity: msg(
     "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
@@ -623,7 +629,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Open-source VS Code editor powered by code-server. Work in a local folder, run commands in the terminal and review Git changes in a private profile with Open VSX extensions.",
   ),
   openclaw: msg(
-    "OpenClaw is an open-source AI agent gateway and control interface for chatting with agents, inspecting tool runs and managing local sessions. It runs in a private folder on your Mac with external channels, cron jobs and discovery off by default.",
+    "Chat with agents, inspect tool runs, and manage local sessions in OpenClaw. Scheduled tasks, chat app connections, and network discovery are unavailable in this version.",
   ),
   orca: msg(
     "Orca is a desktop workspace for running multiple coding agents in parallel, each with its own Git branch, terminal and conversation. Coordinate work across isolated Git worktrees locally or on remote machines and review every branch diff before merging.",
@@ -1093,8 +1099,10 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
   ],
   immich: [
     msg("Upload photos and videos from your computer"),
-    msg("Browse your timeline, albums and favorites"),
-    msg("Sign in with a local Immich account"),
+    msg("Search for what is in a photo, such as a dog or a lighthouse"),
+    msg("Group photos by face"),
+    msg("See where your photos were taken on a map"),
+    msg("Share albums with other accounts you create here"),
     msg("Keep your library when you remove and reinstall the app"),
   ],
   syncthing: [
@@ -1240,7 +1248,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Local session management in the Control UI"),
     msg("Bring-your-own model provider configuration"),
     msg("Private profile folder separate from global settings"),
-    msg("Channels, cron jobs and discovery disabled by default"),
+    msg("Local gateway with network discovery disabled"),
   ],
   orca: [
     msg("Parallel agent workspaces backed by isolated Git worktrees"),
@@ -1426,6 +1434,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
       "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns",
     ),
   ],
+  kdenlive: [
+    msg("Edit video and audio on a multitrack timeline"),
+    msg("Optional mods cut silent pauses or make a vertical copy"),
+    msg("Keep your open timeline unchanged while the mods work on a copy"),
+    msg("Open the new project with File > Open to review the changes"),
+  ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
@@ -1537,6 +1551,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   helio: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or extra sound packs. Not endorsed by Helio.",
+  ),
+  kdenlive: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
   ),
   audacity: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",
