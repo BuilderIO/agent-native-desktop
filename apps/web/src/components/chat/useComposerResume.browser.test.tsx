@@ -16,8 +16,10 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
   }) as never,
 }));
 
+import { closeConnectAi, completeConnectAi, readConnectAi } from "../../lib/connectAi";
 import { render } from "../../../test/render";
 import type { ComposerHandleRef } from "../../composerHandleContext";
+import { ThreadErrorBanner } from "./ThreadErrorBanner";
 import { useComposerResume } from "./useComposerResume";
 
 function deferred<T>() {
@@ -43,6 +45,7 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 }
 
 function ResumeButton(props: {
+  readonly reconnect?: boolean;
   readonly build?: Parameters<typeof useComposerResume>[0]["build"];
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
@@ -52,8 +55,11 @@ function ResumeButton(props: {
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
     activeThread: { id: threadA, interactionMode: "plan" } as never,
+    reconnect: props.reconnect
+      ? { plan: "chatgpt", instanceId: threadAModel.instanceId }
+      : undefined,
     build: props.build,
-    transportRetry: !props.build,
+    transportRetry: !props.build && !props.reconnect,
     resumableRunId: props.build ? null : RunId.make("run:disconnected"),
     canResume: true,
     isSendBusy: false,
@@ -68,12 +74,43 @@ function ResumeButton(props: {
     scrollToEnd: () => undefined,
     setThreadError: () => undefined,
   });
+  if (props.reconnect)
+    return <ThreadErrorBanner error="invalid_grant" errorCode="api_error_401" onRetry={onResume} />;
   return (
     <button type="button" onClick={() => void onResume()}>
       Resume
     </button>
   );
 }
+
+it("resumes the waiting run once after reconnect and forgets a dismissed attempt", async () => {
+  const { startedTurn } = setup();
+  const persistSettings = vi.fn(async () => AsyncResult.success(undefined));
+  await using screen = await render(
+    <ResumeButton
+      reconnect
+      composerRef={{ current: composerShowing(threadAModel) }}
+      persistSettings={persistSettings}
+    />,
+  );
+  await expect.element(screen.getByText("Sign in again")).toBeVisible();
+  const button = screen.getByRole("button", { name: "Reconnect" });
+  await button.click();
+  const dismissed = readConnectAi();
+  closeConnectAi();
+  await button.click();
+  const current = readConnectAi();
+  completeConnectAi("chatgpt", threadAModel, dismissed);
+  expect(persistSettings).not.toHaveBeenCalled();
+  completeConnectAi("chatgpt", null, current, threadAModel.instanceId);
+  completeConnectAi("chatgpt", threadAModel, current);
+  expect(await startedTurn.promise).toMatchObject({
+    threadId: threadA,
+    manualContinuationOfRunId: "run:disconnected",
+    modelSelection: threadAModel,
+  });
+  expect(persistSettings).toHaveBeenCalledTimes(1);
+});
 
 it("continues on the resumed thread's model after the composer moves to another thread", async () => {
   const { startedTurn } = setup();

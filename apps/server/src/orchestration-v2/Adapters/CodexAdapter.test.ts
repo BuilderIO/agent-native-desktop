@@ -5213,7 +5213,8 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  const refusedDetails = "unexpected status 401 Unauthorized: Sign in again.";
+  // Only the structured retry status identifies the cause here, so a later turn has no evidence.
+  const refusedDetails = "The request was rejected.";
   it.effect.each([
     {
       name: "other repeats the retry",
@@ -5467,6 +5468,15 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
       expectedCode: "invalid_encrypted_content",
       expectedMessage: "encrypted conversation history",
+    },
+    {
+      name: "windows-refresh-rejected",
+      error: {
+        message: "C:\\Users\\Test\\.codex\\auth.json\r\nOAuth error: invalid_grant",
+        codexErrorInfo: "other",
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
     },
     {
       name: "unauthorized",
