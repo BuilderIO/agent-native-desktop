@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { safeFeatureConfig, SettingsError, type Cookie, type Session } from "./SettingsBackend.ts";
 import type { SettingsSnapshot, SignInSnapshot } from "./ui/settings/bridge-protocol.ts";
 

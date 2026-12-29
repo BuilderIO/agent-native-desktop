@@ -3,15 +3,13 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   type DesktopAppActivationPlatform,
-  type ScopedThreadRef,
-  type ScopedProjectRef,
-  type ThreadId,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ModelSelection,
-  type RuntimeMode,
-  type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopAppActivation";
+import { type ScopedThreadRef, type ScopedProjectRef } from "@t3tools/contracts/environment";
+import { type ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { type OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { newThreadId, newMessageId, randomUUID } from "~/lib/utils";
 import {
   providerInstanceEntriesFor,

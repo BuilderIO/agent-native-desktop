@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { selectedWorkspaceAppKey } from "@agent-native/shell";
 import { activeEditorChat, setEditor } from "./library";

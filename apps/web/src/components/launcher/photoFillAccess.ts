@@ -1,4 +1,4 @@
-import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts";
+import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts/environmentHttp";
 
 const revokeKey = "agent-native:photocraft:revoke-fill";
 export const offline: ImageEditResponse = {

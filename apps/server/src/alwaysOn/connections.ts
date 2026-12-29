@@ -1,4 +1,7 @@
-import type { AlwaysOnConnectionsResult, AlwaysOnServiceConnection } from "@t3tools/contracts";
+import type {
+  AlwaysOnConnectionsResult,
+  AlwaysOnServiceConnection,
+} from "@t3tools/contracts/alwaysOn";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

@@ -4,7 +4,7 @@ import {
   type NeedsYouRow,
 } from "@t3tools/client-runtime/state/needs-you";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import { workspaceConnections } from "./workspace";

@@ -1,5 +1,6 @@
 import { formatAppTag, workspaceAppEntries } from "@agent-native/shell";
-import { EnvironmentId, MessageId, RunId, type UnknownContextRecord } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import { type UnknownContextRecord } from "@t3tools/contracts/composerContext";
 import {
   formatComposerContextReference,
   toKindScopedComposerContextId,

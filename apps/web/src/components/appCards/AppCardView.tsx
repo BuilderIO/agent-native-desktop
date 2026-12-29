@@ -1,5 +1,5 @@
 import { appCardPayloadText, slackCardAvatarUrl } from "@t3tools/client-runtime/app-card-feed";
-import type { AppCardSpec } from "@t3tools/contracts";
+import type { AppCardSpec } from "@t3tools/contracts/appCard";
 import {
   IconArrowUpRight,
   IconBrandSlack,

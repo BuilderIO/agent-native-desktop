@@ -1,4 +1,4 @@
-import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts";
+import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts/environmentHttp";
 import { expect, it, vi } from "vite-plus/test";
 import { createPhotoFillAccess, isPhotoFillCommand, offline } from "./photoFillAccess";
 import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";

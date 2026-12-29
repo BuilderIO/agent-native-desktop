@@ -1,5 +1,6 @@
 import { webApps } from "./launcherEditors";
-import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PhoneApp } from "@t3tools/contracts/desktopHandoff";
 
 export type EditorTarget = {
   readonly id: string;
