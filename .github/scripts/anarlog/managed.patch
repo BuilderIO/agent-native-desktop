@@ -1,0 +1,273 @@
+diff --git a/apps/desktop/src/launch.rs b/apps/desktop/src/launch.rs
+index dab02dc..5c721b5 100644
+--- a/apps/desktop/src/launch.rs
++++ b/apps/desktop/src/launch.rs
+@@ -9,7 +9,7 @@ use anlg_desktop_identity::{
+
+ use crate::platform::deeplinks::SCHEMES;
+
+-pub const COMPILED_CHANNEL: Option<&str> = option_env!("ANARLOG_CHANNEL");
++pub const COMPILED_CHANNEL: Option<&str> = None;
+
+ const SANDBOX_DIRECTORY: &str = ".anarlog-gpui-sandbox";
+ const CRASH_REPORTER_SERVER_ARG: &str = "--crash-reporter-server";
+diff --git a/apps/desktop/src/main.rs b/apps/desktop/src/main.rs
+index 993b8f0..44efee4 100644
+--- a/apps/desktop/src/main.rs
++++ b/apps/desktop/src/main.rs
+@@ -1,9 +1,8 @@
+ #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+-use std::path::PathBuf;
++mod managed;
+
+-use anlg_desktop_identity::Locations;
+-use desktop_gpui::launch::{self, Launch, Mode, Storage};
++use desktop_gpui::launch::Storage;
+ use desktop_gpui::{application::ApplicationView, workspace::assets::Assets};
+ use desktop_gpui::{
+     native_events::{MenuState, NativeEvents},
+@@ -18,62 +17,18 @@ use gpui::AppContext;
+ use tracing_subscriber::prelude::*;
+
+ fn main() -> anyhow::Result<()> {
++    let Some(login_profile) = managed::private_profile() else {
++        anyhow::bail!("Open Anarlog from Agent-Native.");
++    };
+     desktop_gpui::startup_timing::mark("main");
+     desktop_gpui::telemetry::mark_process_start();
+-    let (mode, urls) = match launch::parse(
+-        std::env::args_os().skip(1),
+-        launch::COMPILED_CHANNEL,
+-        cfg!(debug_assertions),
+-        std::env::var_os("HOME")
+-            .or_else(|| std::env::var_os("USERPROFILE"))
+-            .map(PathBuf::from),
+-    )? {
+-        Launch::Help => {
+-            desktop_gpui::platform::windows::attach_parent_console();
+-            println!("{}", launch::HELP);
+-            return Ok(());
+-        }
+-        Launch::CrashReporter => return Ok(()),
+-        Launch::Package => {
+-            desktop_gpui::platform::windows::attach_parent_console();
+-            println!("{}", package::report());
+-            return Ok(());
+-        }
+-        Launch::Run { mode, urls } => (mode, urls),
+-    };
+-    desktop_gpui::platform::windows::remember_launch(
+-        package::launch_executable().ok(),
+-        launch::relaunch_args(std::env::args_os().skip(1)),
+-    );
+-    let (storage, database, login_profile) = match mode {
+-        Mode::Sandbox(launch_profile) => {
+-            let pointer = launch_profile.with_extension("storage.json");
+-            let profile = if pointer.exists() {
+-                let path: PathBuf = serde_json::from_slice(&std::fs::read(&pointer)?)?;
+-                anyhow::ensure!(
+-                    path.is_absolute() && path.is_dir(),
+-                    "Stored native profile location is not available"
+-                );
+-                path
+-            } else {
+-                launch_profile.clone()
+-            };
+-            let database = profile.join("library.sqlite");
+-            let storage = Storage {
+-                channel: None,
+-                root: profile.clone(),
+-                database_dir: profile,
+-                pointer: Some(pointer),
+-            };
+-            (storage, database, launch_profile)
+-        }
+-        Mode::Channel(channel) => {
+-            let locations = Locations::resolve(channel.identifier())
+-                .ok_or_else(|| anyhow::anyhow!("The application data directory is unavailable"))?;
+-            let storage = Storage::channel(channel, &locations);
+-            let root = storage.root.clone();
+-            (storage, locations.database(), root)
+-        }
++    let urls = Vec::new();
++    let database = login_profile.join("library.sqlite");
++    let storage = Storage {
++        channel: None,
++        root: login_profile.clone(),
++        database_dir: login_profile.clone(),
++        pointer: None,
+     };
+     #[cfg(target_os = "macos")]
+     let Some(_instance) =
+diff --git a/apps/desktop/src/managed.rs b/apps/desktop/src/managed.rs
+new file mode 100644
+index 0000000..0a11eb6
+--- /dev/null
++++ b/apps/desktop/src/managed.rs
+@@ -0,0 +1,57 @@
++use std::env;
++use std::fs::{self, File};
++use std::io::ErrorKind;
++use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
++use std::os::unix::fs::MetadataExt;
++use std::path::PathBuf;
++use std::time::Duration;
++
++// This build has no shipping channel and no independent launch mode.
++// Fail before GPUI, telemetry, singleton handoff, or any storage lookup.
++pub fn private_profile() -> Option<PathBuf> {
++    let executable = env::current_exe().ok()?.canonicalize().ok()?;
++    let base = executable.ancestors().nth(4)?;
++    if executable != base.join("Anarlog.app/Contents/MacOS/anarlog") {
++        return None;
++    }
++    let profile = base.join("profile");
++    let mut args = env::args_os().skip(1);
++    if args.next()? != "--profile"
++        || args.next()? != profile.as_os_str()
++        || args.next().is_some()
++        || env::var_os("HOME")? != profile.as_os_str()
++        || env::var_os("CFFIXED_USER_HOME")? != profile.as_os_str()
++        || profile.canonicalize().ok()? != profile
++        || !profile.is_dir()
++    {
++        return None;
++    }
++    // Replaying a login item's argv or environment does not inherit the
++    // sandbox. Check for kernel policy denials before opening the library.
++    const EPERM: i32 = 1; // Darwin Operation not permitted
++    let local = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
++    if File::open("/bin/sh").err()?.raw_os_error() != Some(EPERM)
++        || TcpListener::bind(local).err()?.raw_os_error() != Some(EPERM)
++        || TcpStream::connect_timeout(&local.into(), Duration::from_millis(100))
++            .err()?
++            .raw_os_error()
++            != Some(EPERM)
++    {
++        return None;
++    }
++    for name in [
++        "library.sqlite",
++        "library.sqlite-shm",
++        "library.sqlite-wal",
++        "library.sqlite-journal",
++        "vault",
++    ] {
++        match fs::symlink_metadata(profile.join(name)) {
++            Err(e) if e.kind() == ErrorKind::NotFound => (),
++            Ok(m) if name == "vault" && m.is_dir() => (),
++            Ok(m) if name != "vault" && m.is_file() && m.nlink() == 1 => (),
++            _ => return None,
++        }
++    }
++    Some(profile)
++}
+diff --git a/apps/desktop/src/native_events.rs b/apps/desktop/src/native_events.rs
+index 41dd478..5d4c5da 100644
+--- a/apps/desktop/src/native_events.rs
++++ b/apps/desktop/src/native_events.rs
+@@ -365,10 +365,6 @@ impl NativeEvents {
+     }
+
+     pub fn install(&self, application: &Application) {
+-        let links = self.clone();
+-        application.on_open_urls(move |urls| {
+-            links.open_urls(urls);
+-        });
+         let reopen = self.clone();
+         application.on_reopen(move |_| reopen.send(NativeEvent::Action(TrayAction::Open)));
+     }
+diff --git a/apps/desktop/src/platform/package.rs b/apps/desktop/src/platform/package.rs
+index b9c0424..6a06a5d 100644
+--- a/apps/desktop/src/platform/package.rs
++++ b/apps/desktop/src/platform/package.rs
+@@ -15,7 +15,7 @@ pub fn channel() -> Option<Channel> {
+     crate::launch::COMPILED_CHANNEL.and_then(Channel::from_name)
+ }
+
+-const SANDBOX_ID: &str = "com.anarlog.gpui.sandbox";
++const SANDBOX_ID: &str = "com.builder.agentnative.anarlog";
+
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct AppIds {
+diff --git a/apps/desktop/src/platform/system_settings.rs b/apps/desktop/src/platform/system_settings.rs
+index bb79fdd..a345d1f 100644
+--- a/apps/desktop/src/platform/system_settings.rs
++++ b/apps/desktop/src/platform/system_settings.rs
+@@ -100,7 +100,8 @@ impl NativeSettings {
+ impl SystemSettings for NativeSettings {
+     fn apply(&self, effect: Effect) -> Result<()> {
+         match effect {
+-            Effect::LaunchAtLogin(on) => self.login_item.set(on),
++            Effect::LaunchAtLogin(true) => Err(failure("Open Anarlog from Agent-Native.")),
++            Effect::LaunchAtLogin(false) => Ok(()),
+             Effect::ShowInDock(on) => set_show_in_dock(on),
+             #[cfg(target_os = "macos")]
+             Effect::RequestScreenRecording => super::permissions::enable_screen_recording(),
+diff --git a/apps/desktop/src/platform/updater.rs b/apps/desktop/src/platform/updater.rs
+index 961b752..443388f 100644
+--- a/apps/desktop/src/platform/updater.rs
++++ b/apps/desktop/src/platform/updater.rs
+@@ -295,10 +295,7 @@ pub fn config(channel_run: bool) -> Result<UpdateConfig> {
+ }
+
+ pub fn installs_automatically() -> bool {
+-    matches!(
+-        PackageKind::current(),
+-        Ok(PackageKind::MacBundle | PackageKind::AppImage | PackageKind::WindowsNsis)
+-    )
++    false
+ }
+
+ pub fn install_pending(dir: &Path, channel_run: bool, managed_settings: &Path) -> Option<Restart> {
+diff --git a/apps/desktop/src/product/pages.rs b/apps/desktop/src/product/pages.rs
+index 994d668..a8ed74c 100644
+--- a/apps/desktop/src/product/pages.rs
++++ b/apps/desktop/src/product/pages.rs
+@@ -105,44 +105,7 @@ impl PreferencesView {
+             "dark" => "dark",
+             _ => "system",
+         };
+-        let mut system = vec![
+-            self.grouped_switch_row(
+-                "autostart",
+-                i18n::t_resolved("Start Anarlog at login", cx),
+-                None,
+-                true,
+-                &colors,
+-                cx,
+-            ),
+-            self.grouped_switch_row(
+-                "automatic_updates",
+-                i18n::t_resolved("Download updates automatically", cx),
+-                crate::platform::updater::installs_automatically().then(|| {
+-                    i18n::t(
+-                        "Downloaded updates install the next time you open Anarlog.",
+-                        cx,
+-                    )
+-                }),
+-                true,
+-                &colors,
+-                cx,
+-            ),
+-            self.grouped_switch_row(
+-                "restart_for_updates",
+-                i18n::t_resolved("Restart automatically to install updates", cx),
+-                Some(i18n::t(
+-                    "When an update is ready, Anarlog restarts after a 30-second countdown you can cancel. It waits for meetings to end.",
+-                    cx,
+-                )),
+-                true,
+-                &colors,
+-                cx,
+-            ),
+-        ];
+-        system.extend(
+-            self.ready_update(&colors, cx)
+-                .map(|row| (row.into_any_element(), None)),
+-        );
++        let mut system = Vec::new();
+         if macos {
+             system.push(self.grouped_switch_row(
+                 "show_app_in_dock",
