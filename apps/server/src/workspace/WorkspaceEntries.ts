@@ -364,9 +364,7 @@ export const make = Effect.gen(function* () {
             homeDirectory,
             folder: parentPath,
           });
-          return accessDenied === null
-            ? Effect.fail(error)
-            : Effect.succeed({ accessDenied });
+          return accessDenied === null ? Effect.fail(error) : Effect.succeed({ accessDenied });
         }),
       );
       if ("accessDenied" in listing) {
