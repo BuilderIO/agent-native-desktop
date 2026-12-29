@@ -377,9 +377,10 @@ const nativeSessionMissesKeptTurns = (
   >,
   providerThread: OrchestrationV2ProviderThread,
   run: OrchestrationV2Run,
+  options?: { readonly allowPendingFreshSession?: boolean },
 ): boolean => {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
-  if (nativeId === undefined) return false;
+  if (nativeId === undefined && options?.allowPendingFreshSession !== true) return false;
   const acceptedAttemptIds = new Set(
     projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );
@@ -407,6 +408,7 @@ const nativeSessionMissesKeptTurns = (
       (newest.nativeThreadId !== undefined && newest.nativeThreadId !== nativeId)) &&
     !projection.contextHandoffs.some(
       (handoff) =>
+        nativeId !== undefined &&
         handoff.toProviderThreadId === providerThread.id &&
         handoff.delivery?.nativeThreadId === nativeId &&
         handoff.delivery.status !== "pending",
@@ -1766,13 +1768,18 @@ export const layer: Layer.Layer<
         session.injectHistory === undefined &&
         providerMessage.attachments.length === 0 &&
         providerMessage.text.trim().toLowerCase() === "/compact" &&
-        handoffs.some(
+        (handoffs.some(
           (handoff) =>
             handoff.strategy === "full_thread_summary" &&
             (providerThread.nativeThreadRef === null ||
               handoff.delivery?.nativeThreadId !== providerThread.nativeThreadRef.nativeId ||
               handoff.delivery.status === "pending"),
-        )
+        ) ||
+          (providerThread.nativeThreadRef === null &&
+            !session.providerSession.capabilities.checkpointing.providerCanRollbackConversation &&
+            nativeSessionMissesKeptTurns(projection, providerThread, run, {
+              allowPendingFreshSession: true,
+            })))
       ) {
         const now = yield* DateTime.now;
         yield* writeBeforeStart({
@@ -2765,7 +2772,7 @@ export const layer: Layer.Layer<
         }
         if (providerThread.nativeThreadRef === null) {
           // Pass the stored provider row for adoption; adapter-minted duplicates make activeProviderThreadId flap.
-          return yield* loadFromProvider(
+          const loaded = yield* loadFromProvider(
             session.ensureThread({
               threadId: projection.thread.id,
               title: projection.thread.title,
@@ -2775,6 +2782,31 @@ export const layer: Layer.Layer<
               existingProviderThread: providerThread,
             }),
           );
+          if (loaded === undefined) return undefined;
+          // Non-truncating providers clear nativeThreadRef on rollback; replay kept turns into the fresh session.
+          const nativeSessionLacksKeptTurns =
+            rewoundHandoff === undefined &&
+            !session.providerSession.capabilities.checkpointing.providerCanRollbackConversation &&
+            nativeSessionMissesKeptTurns(projection, loaded, run);
+          if (nativeSessionLacksKeptTurns) {
+            const {
+              handoff,
+              turnItem: handoffTurnItem,
+              events: recoveryEventList,
+            } = yield* recoveryRecords();
+            const recoveryWrite = yield* eventSink.writeIfRunCurrent({
+              threadId: projection.thread.id,
+              runId: run.id,
+              activeAttemptId: attempt.id,
+              expectedStatus: "starting",
+              events: recoveryEventList,
+            });
+            if (!recoveryWrite.committed) return undefined;
+            effectiveHandoffs = withRecoveryHandoff(handoff);
+            resumeFellBack = true;
+            recoveryTurnItem = handoffTurnItem;
+          }
+          return loaded;
         }
         const uncertainDelivery = projection.contextHandoffs.some(
           (handoff) =>
