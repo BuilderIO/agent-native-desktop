@@ -13,7 +13,7 @@ import {
   watchUnsavedEditors,
 } from "../window/UnsavedEditors.ts";
 import {
-  attachEditorDownloadBridge,
+  attachEditorDownloadBridge as attach,
   formatEditorDownloadDispatchScript,
   parseEditorBlobOriginKey,
   type EditorDownloadFrameLike,
@@ -23,6 +23,10 @@ import {
   type EditorDownloadWebContentsLike,
   type EditorDownloadWindowLike,
 } from "./EditorDownloadBridge.ts";
+
+// SaveWindow.test.ts covers what frames are sent, so the scripts here are only save results.
+const attachEditorDownloadBridge = (...[session, windowFor, deps]: Parameters<typeof attach>) =>
+  attach(session, windowFor, { holdOpenWindows: async () => () => {}, ...deps });
 
 class FakeSession extends NodeEvents.EventEmitter implements EditorDownloadSessionLike {
   readonly storagePath: string | null;
