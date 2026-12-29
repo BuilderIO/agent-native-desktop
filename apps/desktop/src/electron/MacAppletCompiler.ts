@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Applet compilation uses macOS tools and stages a local app bundle.
+import { signMacBundle } from "./MacLocalSigning.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -53,7 +54,7 @@ export async function compileMacApplet(applet: string, script: string, icon?: Ap
     for (const key of ["CFBundleName", "CFBundleDisplayName"])
       await execFile("/usr/bin/plutil", ["-replace", key, "-string", icon.displayName, plist]);
   }
-  await execFile("/usr/bin/codesign", ["--force", "--sign", "-", applet]);
+  await signMacBundle(execFile, applet);
   await verifyMacApplet(applet);
 }
 

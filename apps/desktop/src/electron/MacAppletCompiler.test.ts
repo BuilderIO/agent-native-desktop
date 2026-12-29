@@ -27,6 +27,8 @@ it("renders the fallback icon and signs the bundle after updating its plist", as
   const iconset = NodePath.join(stage.path, "App.iconset");
   const png = NodePath.join(iconset, "icon_512x512@2x.png");
   exec.mockReset().mockImplementation(async (tool, args) => {
+    if (tool === "/usr/bin/security")
+      return { stdout: "1) " + "A".repeat(40) + ' "Agent Native Local"', stderr: "" };
     if (tool === "/usr/bin/sips" && args.includes(source)) throw new Error("Invalid icon");
     return { stdout: "", stderr: "" };
   });
@@ -53,7 +55,8 @@ it("renders the fallback icon and signs the bundle after updating its plist", as
     ["/usr/bin/plutil", ["-replace", "CFBundleIconName", "-string", "App", plist]],
     ["/usr/bin/plutil", ["-replace", "CFBundleName", "-string", "Example", plist]],
     ["/usr/bin/plutil", ["-replace", "CFBundleDisplayName", "-string", "Example", plist]],
-    ["/usr/bin/codesign", ["--force", "--sign", "-", applet]],
+    ["/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"]],
+    ["/usr/bin/codesign", ["--force", "--sign", "A".repeat(40), applet]],
     ["/usr/bin/codesign", ["--verify", "--strict", applet]],
   ]);
 });

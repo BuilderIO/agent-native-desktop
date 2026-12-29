@@ -120,7 +120,17 @@ async function fixture(onVerify?: () => void, prepareTools?: () => Promise<void>
         await NodeFSP.writeFile(plist, text.replace(pattern, `$1${value.join(" ")}$2`));
         return { stdout: "", stderr: "" };
       }
+      if (file === "/usr/bin/security") return { stdout: "", stderr: "" };
       if (file === "/usr/bin/codesign") {
+        if (args.includes("--sign"))
+          expect(args.slice(0, 6)).toEqual([
+            "--force",
+            "--deep",
+            "--sign",
+            "-",
+            "--identifier",
+            APPFLOWY_EDITION_BUNDLE_ID,
+          ]);
         if (args.includes("--verify")) onVerify?.();
         signed.push(args.at(-1)!);
         return { stdout: "", stderr: "" };
