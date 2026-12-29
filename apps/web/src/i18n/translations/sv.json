@@ -15795,6 +15795,7 @@
   "874052b0956dd86b": "Communitykod kan ändra vilken del av appen som helst. Den kan läsa dina filer, köra kommandon eller skicka data över internet.",
   "0d63e71a531e7250": ["Installera bara om du litar på", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, ". Den här koden har inte granskats oberoende."],
   "0c00c8462677abeb": ["Tysta inspelningar? Slå på ", ["name"], " i Systeminställningar > Integritet och säkerhet > Mikrofon."],
+  "094d417fe93a8b7a": "Om Anarlog fortfarande ber om åtkomst till systemljudet efter att du har tillåtit det, avsluta Anarlog (⌘Q) och öppna appen här igen.",
   "c1268f138b078fac": "Från en ZIP",
   "f317888a3f9126d4": ["Källkoden för ", ["title"], " är klar"],
   "20bb56515f5e334a": "Det är en mapp med filer, inte en installerad app.",

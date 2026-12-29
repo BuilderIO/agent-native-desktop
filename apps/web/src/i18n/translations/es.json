@@ -16055,6 +16055,7 @@
   "874052b0956dd86b": "El código de la comunidad puede modificar cualquier parte de la app. Podría leer tus archivos, ejecutar comandos o enviar datos por internet.",
   "0d63e71a531e7250": ["Instálalo solo si confías en", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, ". Este código no ha sido revisado de forma independiente."],
   "0c00c8462677abeb": ["¿Grabaciones en silencio? Activa ", ["name"], " en Ajustes del Sistema > Privacidad y seguridad > Micrófono."],
+  "094d417fe93a8b7a": "Si Anarlog vuelve a pedir acceso al audio del sistema después de que se lo concedas, cierra Anarlog (⌘Q) y vuelve a abrirlo aquí.",
   "c1268f138b078fac": "Desde un ZIP",
   "f317888a3f9126d4": ["El código fuente de ", ["title"], " está listo"],
   "20bb56515f5e334a": "Es una carpeta de archivos, no una app instalada.",

@@ -15521,6 +15521,7 @@
   "874052b0956dd86b": "Community code can change any part of the app. It could read your files, run commands or send data over the internet.",
   "0d63e71a531e7250": ["Only install if you trust", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, ". This code hasn’t been independently reviewed."],
   "0c00c8462677abeb": ["Recordings silent? Turn on ", ["name"], " in System Settings > Privacy & Security > Microphone."],
+  "094d417fe93a8b7a": "If Anarlog still asks for system audio after you allow it, quit Anarlog (⌘Q) and reopen it here.",
   "c1268f138b078fac": "From a ZIP",
   "f317888a3f9126d4": ["The source of ", ["title"], " is ready"],
   "20bb56515f5e334a": "It is a folder of files, not an installed app.",
