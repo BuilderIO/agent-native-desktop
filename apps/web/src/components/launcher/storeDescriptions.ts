@@ -568,6 +568,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
   ),
+  affine: msg(
+    "AFFiNE is an open-source, privacy-focused workspace for docs, whiteboards and databases. This edition keeps a local workspace on your device.",
+  ),
   "actual-budget": msg(
     "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
   ),
@@ -1348,6 +1351,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
   ],
+  affine: [
+    msg("Write block-based docs with links, tags and folders"),
+    msg("Turn any doc into an edgeless whiteboard"),
+    msg("Organize rows in table and Kanban databases"),
+    msg("Import Markdown, Notion and Obsidian files"),
+  ],
   "actual-budget": [
     msg("Monthly envelopes with balances that carry forward"),
     msg("Split purchases across categories and track transfers between accounts"),
@@ -1468,6 +1477,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   pireel: msg(
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
+  ),
+  affine: msg(
+    "Unofficial local build of AFFiNE’s web edition. AI, sync, sharing and sign-in are unavailable. Your docs stay on this computer if you remove the app.",
   ),
   "actual-budget": msg(
     "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",

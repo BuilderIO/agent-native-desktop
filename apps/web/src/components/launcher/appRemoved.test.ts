@@ -105,3 +105,14 @@ it("keeps custom and private app IDs out of removal events", async () => {
   ]);
   expect(JSON.stringify(sent)).not.toMatch(/private|secret/);
 });
+
+it("removes an app that is built from source and opens in its own tab", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "affine")!;
+  library.rememberNativeInstall(app.id, "1");
+  expect(await library.removeEditor(app)).toBe(true);
+  expect(
+    (globalThis as unknown as { launcherPackages: { remove: unknown } }).launcherPackages.remove,
+  ).toHaveBeenCalledWith("affine");
+});
