@@ -378,7 +378,7 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
   );
 
 const fullAccessRequired =
-  "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
+  "Changing projects, custom apps or environment settings needs a live chat with Full access and Plan mode off, or a full-access client. Nothing changed; do not retry in this chat as it is. Tell the user to leave Plan mode if it is on, then choose [Permissions](#an-permissions) (model picker, bottom right) → Full access if offered (commands/edits run without prompts), and ask again.";
 const changesEnvironment = "change projects or environment settings";
 
 /** Recheck after waits before writing; caller modes may have changed. */
