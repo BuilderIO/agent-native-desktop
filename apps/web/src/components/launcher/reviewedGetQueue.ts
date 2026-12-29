@@ -827,7 +827,11 @@ export function enqueueGet(input: GetInput) {
       const reply = await session.claimed;
       if (session.signal.aborted) controller.abort();
       signal.throwIfAborted();
-      if (!reply) throw new RepairError({ kind: "stopped" });
+      if (!reply) {
+        // The turn ended without claiming this Get. No installer ran to verify.
+        entry.failure = "The install stopped before any changes were applied.";
+        throw new RepairError({ kind: "stopped" });
+      }
     }
     if (
       !session &&

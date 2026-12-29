@@ -2591,3 +2591,69 @@ it.each(["no run", "running", "completed without a call"])(
     );
   },
 );
+
+it("distinguishes a Get the installer never received from a failed verification", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  const { enqueueGet, getQueueSnapshot, getRow, observeGets } = await import("./reviewedGetQueue");
+  const { modFailureMessage } = await import("./modJobs");
+  const item = {
+    id: "excalidraw:dark-unclaimed",
+    appId: "excalidraw",
+    name: "Fixed Dark Mode",
+    description: "",
+    phase: "idle" as const,
+    canUndo: false,
+    installed: false,
+  };
+  let latest: import("./useReviewedMods").ReviewedMod = item;
+  const install = vi.fn(async () => {
+    latest = { ...item, installed: true, phase: "installed" };
+    observeGets({ busy: false, canRetry: false, items: [latest] });
+  });
+  setEditor(item.appId, true);
+  using _close = { [Symbol.dispose]: () => setEditor(null) };
+  source.mockResolvedValue({});
+  const start = () =>
+    enqueueGet({
+      appId: item.appId,
+      item,
+      catalog: [item],
+      router: screen.router!,
+      host: {} as Parameters<typeof enqueueGet>[0]["host"],
+      install,
+      cancelNative: vi.fn(),
+      refresh: async () => {},
+      latest: () => latest,
+    });
+  const result = start();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  end(thread.threadId);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  end(thread.threadId);
+  await result;
+  expect(install).not.toHaveBeenCalled();
+  const row = getRow(item, getQueueSnapshot());
+  expect(row.phase).toBe("failed");
+  expect(modFailureMessage(row.failure?.kind, row.error)).toBe(
+    "The install stopped before any changes were applied.",
+  );
+
+  // Only the next explicit Get may issue a new request.
+  const retry = start();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(3));
+  const owner = sendTurn.mock.calls[2]![0];
+  const reply = await claimModTool(owner, {
+    operation: "appControl",
+    action: "installMod",
+    app: item.appId,
+    mods: [item.id],
+  });
+  end(owner.threadId);
+  await retry;
+  expect(reply?.status).toBe("ok");
+  expect(install).toHaveBeenCalledOnce();
+  expect(getRow(latest, getQueueSnapshot()).installed).toBe(true);
+});

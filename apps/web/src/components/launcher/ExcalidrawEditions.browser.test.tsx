@@ -277,9 +277,10 @@ it("counts a reloaded frame's changes as loaded even when a quick Get cancels th
   );
   // The frame loads the saved edition, then the next Get starts before it reports ready.
   frame.dispatchEvent(new Event("load"));
-  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", new Set(["code", "dark"]));
+  expect(mocks.settled).not.toHaveBeenCalled();
   mocks.busy.mockReturnValue(true);
   await screen.rerender(view(new Set(["code", "dark"])));
+  expect(mocks.settled).toHaveBeenCalledExactlyOnceWith("excalidraw", new Set(["code", "dark"]));
   expect(mocks.updated).not.toHaveBeenCalled();
 });
 
