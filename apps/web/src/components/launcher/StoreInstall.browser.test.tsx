@@ -161,6 +161,9 @@ it("changes FigCraft appearance and manages its mods without downloading the edi
     await manageTabs.click();
     await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTabs).toBeEnabled();
+    await expect
+      .element(screen.getByRole("heading", { name: "Recommended", exact: true }))
+      .not.toBeInTheDocument();
 
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).not.toHaveBeenCalled();
@@ -342,19 +345,26 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await expect.element(open).toBeVisible();
     remove.mockRejectedValueOnce(new Error("Finish editing before uninstalling."));
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("button", { name: "Uninstall" }).click();
+    const actions = screen.getByRole("button", { name: "More actions", exact: true });
+    const uninstall = page.getByRole("menuitem", { name: "Uninstall", exact: true });
+    await actions.click();
+    await uninstall.click();
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(app.id));
-    await expect.element(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    await actions.click();
+    await expect.element(uninstall).toBeEnabled();
     expect(installedIds()).toContain(app.id);
     expect(activeEditor()).toBe(app.id);
 
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("button", { name: "Uninstall" }).click();
+    await uninstall.click();
+    await vi.waitFor(() => expect(installedIds()).not.toContain(app.id));
     expect(confirmRemoval).toHaveBeenCalledWith(
       expect.stringMatching(/^Uninstall Excalidraw\?\n/),
       expect.objectContaining({ variant: "destructive", confirmLabel: "Uninstall" }),
     );
-    await expect.element(screen.getByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
+    await actions.click();
+    await expect.element(uninstall).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     expect(ensure).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledTimes(2);
     expect(installedIds()).not.toContain(app.id);

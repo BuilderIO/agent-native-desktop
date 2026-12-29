@@ -1,10 +1,11 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import { EditorRecommendations } from "./EditorRecommendations";
+import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { runtimeModActions } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { useGT } from "gt-react";
+import { storeModRank } from "./storeModPromos";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { isPromoTile, ModCollection, ModGrid } from "./ModCard";
@@ -48,47 +49,65 @@ function reviewedCardsForApp(mods: ReviewedMods, app: ArtcraftApp) {
   if (app.id === t3App.id) {
     items.sort((a, b) => artworkRank(guestArt(a.id)) - artworkRank(guestArt(b.id)));
   }
+  if (app.id === "figcraft" || app.id === "photocraft") {
+    items.sort(
+      (a, b) =>
+        storeModRank(reviewedCardProps(a).promoId) - storeModRank(reviewedCardProps(b).promoId),
+    );
+  }
   return items;
 }
 
-function ReviewedCards({
-  mods,
-  app,
-  hasRecommendations,
-}: {
-  mods: ReviewedMods;
-  app: ArtcraftApp;
-  hasRecommendations: boolean;
-}) {
+function ReviewedCards({ mods, app }: { mods: ReviewedMods | undefined; app: ArtcraftApp }) {
   const gt = useGT();
-  const items = reviewedCardsForApp(mods, app);
+  const resolve = useMessages();
+  const items = mods ? reviewedCardsForApp(mods, app) : [];
+  const cards = mods
+    ? items.map((item) => ({
+        key: item.id,
+        promo: isPromoTile({ promoId: reviewedCardProps(item).promoId }),
+        node: <ReviewedCard item={item} mods={mods} />,
+      }))
+    : [];
+  if (localPackage(app) && (app.id === "figcraft" || app.id === "photocraft")) {
+    for (const choice of editorRecommendations(app.id, "", resolve)) {
+      const key = app.id + ":" + choice.mod.id;
+      if (cards.some((card) => card.key === key)) continue;
+      cards.push({
+        key,
+        promo: false,
+        node: <EditorRecommendation compact choice={choice} appId={app.id} />,
+      });
+    }
+  }
   return (
     <>
-      {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
-      <ModReopenNotice
-        appId={app.id}
-        controller={mods}
-        undo={<ReviewedGroupUndo controller={mods} appId={app.id} />}
-      />
-      <ReviewedPreviewNotice items={items} />
-      {mods.error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          <span className="min-w-0 wrap-anywhere">{gt`Could not load mods.`}</span>
-          <Button size="sm" variant="outline" onClick={() => void mods.refresh()}>
-            {gt`Refresh`}
-          </Button>
-        </div>
+      {mods && (
+        <>
+          {app.id === t3App.id && !mods.error && <T3CatalogStatus loading={!!mods.loading} />}
+          <ModReopenNotice
+            appId={app.id}
+            controller={mods}
+            undo={<ReviewedGroupUndo controller={mods} appId={app.id} />}
+          />
+          <ReviewedPreviewNotice items={items} />
+          {mods.error && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-2 text-sm text-destructive"
+            >
+              <span className="min-w-0 wrap-anywhere">{gt`Could not load mods.`}</span>
+              <Button size="sm" variant="outline" onClick={() => void mods.refresh()}>
+                {gt`Refresh`}
+              </Button>
+            </div>
+          )}
+        </>
       )}
-      {!hasRecommendations && !items.length && !mods.error && !mods.loading && (
+      {!cards.length && !mods?.error && !mods?.loading && app.id !== t3App.id && (
         <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>
       )}
-      <ModGrid
-        items={items.map((item) => ({
-          key: item.id,
-          promo: isPromoTile({ promoId: reviewedCardProps(item).promoId }),
-          node: <ReviewedCard item={item} mods={mods} />,
-        }))}
-      />
+      <ModGrid items={cards} />
     </>
   );
 }
@@ -113,7 +132,6 @@ function AppModList({ app, reviewed, customizeSlot }: DetailModsProps) {
   const { library } = useLibrary();
   const installed = library.installed[app.id];
   const t3 = app.id === t3App.id && canLaunch(app);
-  const recommended = localPackage(app) && (app.id === "figcraft" || app.id === "photocraft");
   if (
     (usesLocalWeb(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
     canLaunch(app)
@@ -132,19 +150,9 @@ function AppModList({ app, reviewed, customizeSlot }: DetailModsProps) {
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }
-  if (!reviewed && !recommended && !t3)
-    return <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>;
   return (
     <>
-      {recommended && (
-        <section>
-          <h2 className="text-sm font-medium text-muted-foreground">{gt`Recommended`}</h2>
-          <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
-            <EditorRecommendations appId={app.id} />
-          </div>
-        </section>
-      )}
-      {reviewed && <ReviewedCards mods={reviewed} app={app} hasRecommendations={recommended} />}
+      <ReviewedCards mods={reviewed} app={app} />
       {t3 && (
         <NativeModCard
           appId={app.id}

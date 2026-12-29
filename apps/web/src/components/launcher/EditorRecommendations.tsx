@@ -1,6 +1,6 @@
 import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 import { rankStore } from "@t3tools/shared/storeSearch";
-import { msg, useMessages } from "gt-react";
+import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { hasEditorRecommendations, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { runtimeModActions } from "./hostMods";
@@ -90,11 +90,4 @@ export function EditorRecommendation({
       }}
     />
   );
-}
-
-export function EditorRecommendations({ appId }: { appId: string }) {
-  const resolve = useMessages();
-  return editorRecommendations(appId, "", resolve).map((choice) => (
-    <EditorRecommendation compact key={choice.mod.id} choice={choice} appId={appId} />
-  ));
 }

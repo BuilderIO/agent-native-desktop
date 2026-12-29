@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
 import { PuzzleIcon } from "lucide-react";
 import { Button } from "../ui/button";
-import { isWorkspaceApp } from "./library";
+import { isWorkspaceApp, togglePin, useLibrary } from "./library";
 import { uninstallApp } from "./uninstall";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -79,10 +79,24 @@ export function WorkspaceAppDetail({
   readonly onOpenMods: () => void;
 }) {
   const name = workspaceAppName(detail);
+  const { library, busy } = useLibrary();
   const subtitle = useWorkspaceSubtitle();
   return (
     <div className="@container space-y-5">
-      <StoreDetailHeader back={back} link={appLink(detail.catalogId)} />
+      <StoreDetailHeader
+        back={back}
+        link={appLink(detail.catalogId)}
+        appActions={{
+          pin: installed
+            ? {
+                pinned: library.pins.includes(detail.profileId),
+                toggle: () => togglePin(detail.profileId),
+              }
+            : undefined,
+          uninstall: installed ? () => void uninstallApp(detail) : undefined,
+          busy: !!busy,
+        }}
+      />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
         <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
           <AppTile app={detail} />
@@ -114,11 +128,6 @@ export function WorkspaceAppDetail({
         <StoreInstallCount kind="app" item={officialAppInstallItem(detail.catalogId)} />
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
-        {installed && (
-          <Button variant="destructive-outline" size="sm" onClick={() => void uninstallApp(detail)}>
-            <T>Uninstall</T>
-          </Button>
-        )}
       </AppDetailTabs>
     </div>
   );
