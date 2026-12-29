@@ -1794,7 +1794,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         timeoutMs: 3_600_000,
       },
       entryFile: "src/main/index.ts",
-      notice: { downloadGB: 1, freeGB: 6, minutes: 10 },
+      notice: { downloadGB: 1, freeGB: 9, minutes: 10 },
       guide: {
         editing: "You are editing upstream TypeScript for the GenOffice Mac app.",
         keep: "- Keep the app's updater and usage analytics off.",
