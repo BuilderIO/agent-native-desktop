@@ -8,6 +8,7 @@ import { StoreTitle } from "./StoreTitle";
 import { GitHubStars } from "./ProjectLinks";
 import styles from "./launcher-art.module.css";
 import { requestStoreDetail, editors } from "./library";
+import { appPromo } from "./storeAppPromos";
 import { AppTile, featureImage } from "./StoreArt";
 import { featuredCount, featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
 import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
@@ -30,6 +31,7 @@ export function StoreAppPromo({
       name={app.name}
       icon={<AppTile app={app} />}
       image={featureImage(app.id)}
+      video={appPromo(app.id)}
       pitch={(pitch ? resolve(pitch) : editorTagline(app, resolve)) ?? ""}
       cta={gt`View app`}
       ctaVisible={!action}

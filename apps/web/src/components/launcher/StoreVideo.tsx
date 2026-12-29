@@ -10,12 +10,12 @@ import { cn } from "~/lib/utils";
 export type { StoreClip };
 
 export function StoreVideo({
-  clip: { src, width, height },
+  clip: { src, width, height, note },
   poster,
   alt,
   tile = false,
 }: {
-  clip: StoreClip;
+  clip: StoreClip & { note?: string };
   poster: string;
   alt: string;
   tile?: boolean;
@@ -37,7 +37,7 @@ export function StoreVideo({
       <img
         src={poster}
         alt={alt}
-        className="absolute inset-0 size-full rounded-[inherit] object-cover"
+        className="absolute inset-0 size-full rounded-[inherit] object-contain"
       />
       <video
         ref={video}
@@ -49,11 +49,16 @@ export function StoreVideo({
         disablePictureInPicture
         className="pointer-events-none absolute inset-0 size-full rounded-[inherit] bg-card object-contain opacity-0 data-playing:opacity-100"
       />
+      {note === "store.modDetail.spedUp" && (
+        <span className="pointer-events-none absolute start-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">
+          {gt`Sped up`}
+        </span>
+      )}
       <span
         className={cn(
           "pointer-events-auto absolute top-2 end-2 z-20",
           tile &&
-            "opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+            "opacity-0 has-[[data-limited]]:opacity-100 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
         )}
       >
         <Button
