@@ -951,6 +951,21 @@ it.effect("does not checkpoint on every commit once a pinned WAL passes the back
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("the writer checkpoints its own WAL again once the checkpoint worker stops", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const autocheckpoint = sql`PRAGMA wal_autocheckpoint`.values;
+      assert.deepEqual(yield* autocheckpoint, [[0]]);
+      const worker = checkpointWorkers.at(-1)!;
+      yield* Effect.promise(() => worker.terminate());
+      yield* Effect.promise(() => workerExits.get(worker)!);
+      assert.deepEqual(yield* autocheckpoint, [[1_000]]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps writes moving while an outside reader pins the WAL, then trims the WAL", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
