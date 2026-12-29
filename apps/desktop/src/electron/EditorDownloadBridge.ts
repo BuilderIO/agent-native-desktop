@@ -182,12 +182,9 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
- * sends no `focus` event when an attached sheet closes, so the state is polled too. It does send one
- * when the app comes back with a sheet still up. A Save window requested then never appears or
- * answers, so the event alone isn't enough. Saves stay queued while the person answers a question
- * about this window's unsaved work. The Dock icon bounces or the taskbar button flashes meanwhile,
- * since the Save window can't show yet.
+ * Waits for focus, or `"closed"` once the window closes or its work is discarded. The `focus` event
+ * alone can't be trusted: macOS skips it when an attached sheet closes, and sends it when the app
+ * comes back with a sheet still up, where a new Save window would never appear or answer.
  */
 function waitForWindowFocus(
   owner: EditorDownloadWindowLike,
