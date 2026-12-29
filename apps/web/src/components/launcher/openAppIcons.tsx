@@ -29,6 +29,7 @@ import anarlog from "./icons/hosted/anarlog.svg";
 import meetily from "./icons/hosted/meetily.svg";
 import hex from "./icons/hosted/hex.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
+import genoffice from "./icons/hosted/genoffice.png";
 import immich from "./icons/hosted/immich.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
 import dbgate from "./icons/hosted/dbgate.svg";
@@ -132,6 +133,7 @@ const artwork = new Map([
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
+  ["genoffice", genoffice],
   ["immich", immich],
   ["jsoncrack", jsoncrack],
   ["dbgate", dbgate],

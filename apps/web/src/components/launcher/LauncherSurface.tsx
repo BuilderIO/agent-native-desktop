@@ -65,6 +65,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
 import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
+import { GenOfficeSurface } from "./GenOfficeSurface";
 import { MailCraftSurface } from "./MailCraftSurface";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
@@ -962,6 +963,8 @@ export function LauncherSurface({
                           pending={pendingMods}
                           visible={show && !listing && active === app.id}
                         />
+                      ) : app.id === "genoffice" ? (
+                        <GenOfficeSurface />
                       ) : app.id === "appflowy" ? (
                         <AppFlowySurface visible={show && !listing && active === app.id} />
                       ) : app.id === "mailspring" ? (
