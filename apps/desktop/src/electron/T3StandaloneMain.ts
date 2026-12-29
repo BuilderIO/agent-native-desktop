@@ -259,7 +259,7 @@ function openWindow() {
     const external = safeExternal(url);
     if (external) void shell.openExternal(external).catch(() => {});
   });
-  (${configureGuestWrites.toString()})(contents, "http://" + host + ":" + server.port, true);
+  (${configureGuestWrites.toString()})(contents, "http://" + host + ":" + server.port);
   win.once("ready-to-show", () => win.show());
   win.on("closed", () => {
     if (window === win) window = undefined;
