@@ -16304,6 +16304,7 @@
   "874052b0956dd86b": "Community-Code kann jeden Teil der App ändern. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden.",
   "0d63e71a531e7250": ["Installiere dies nur, wenn du", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "vertraust. Dieser Code wurde nicht unabhängig geprüft."],
   "0c00c8462677abeb": ["Aufnahmen stumm? Aktiviere ", ["name"], " unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon."],
+  "094d417fe93a8b7a": "Wenn Anarlog trotz erteilter Freigabe erneut nach Systemaudio fragt, beende Anarlog (⌘Q) und öffne es hier wieder.",
   "c1268f138b078fac": "Aus einer ZIP-Datei",
   "f317888a3f9126d4": ["Der Quellcode von ", ["title"], " ist bereit"],
   "20bb56515f5e334a": "Es ist ein Ordner mit Dateien, keine installierte App.",
