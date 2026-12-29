@@ -13,6 +13,7 @@ git remote add origin https://github.com/fastrepl/anarlog.git
 git sparse-checkout set .cargo apps/desktop apps/api crates packages skills/anarlog assets
 git fetch --depth=1 --filter=blob:none origin "$revision"
 git checkout --quiet --detach "$revision"
+test ! -e enterprise
 cmp LICENSE "$scripts/LICENSE"
 cmp LICENSING.md "$scripts/LICENSING.md"
 git apply "$scripts/managed.patch"

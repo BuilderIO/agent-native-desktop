@@ -21,6 +21,7 @@ config["bundle"]["macOS"]["minimumSystemVersion"] = "26.0"
 config["bundle"]["resources"].update({
     "../../../LICENSE": "Anarlog-LICENSE.txt",
     "../../../LICENSING.md": "Anarlog-LICENSING.md",
+    "../../../crates/tiptap/vendor/mdast_util_to_markdown/LICENSE": "mdast-LICENSE.txt",
 })
 # The publisher's standalone CLI and browser host can open a personal library.
 bundle.EXTERNAL_BIN["macos"] = []
@@ -39,9 +40,11 @@ if (info["CFBundleIdentifier"] != config["identifier"]
         or "CFBundleURLTypes" in info
         or set((contents / "MacOS").iterdir()) != {contents / "MacOS/anarlog"}):
     raise SystemExit("Unexpected application identity or independent entry point")
-for notice in ("Anarlog-LICENSE.txt", "Anarlog-LICENSING.md", "sqlite-sync-LICENSE.txt", "GeistMono-OFL.txt"):
-    if not (contents / "Resources" / notice).is_file():
-        raise SystemExit(f"Missing notice: {notice}")
+for source, name in config["bundle"]["resources"].items():
+    if name.endswith((".txt", ".md")):
+        original = bundle.PACKAGING / source
+        if (contents / "Resources" / name).read_bytes() != original.read_bytes():
+            raise SystemExit(f"Changed notice: {name}")
 for framework in (contents / "Frameworks").glob("*.dylib"):
     bundle.codesign_target(framework, "-")
 bundle.codesign_target(app, "-")
