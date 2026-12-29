@@ -617,22 +617,30 @@ it.each([
 const openStoreLink = (path: string) =>
   act(() => requestStoreDetail(readStoreLink("agentnative-app://store/" + path)));
 
-it("opens every app in the Store from its public link", async () => {
-  await using screen = await renderStore();
-  try {
-    for (const app of editors.filter(canGet)) {
-      await openStoreLink("app/" + appLink(app.id)?.split("/").at(-2));
-      await expect
-        .poll(() => screen.container.querySelector("main h1")?.textContent, { message: app.id })
-        .toBe(app.name);
+const listedApps = editors.filter(canGet);
+const appBatches = Array.from({ length: Math.ceil(listedApps.length / 10) }, (_, index) =>
+  listedApps.slice(index * 10, index * 10 + 10),
+);
+
+it.each(appBatches)(
+  "opens $name and the apps after it from their public links",
+  async (...apps) => {
+    await using screen = await renderStore();
+    try {
+      for (const app of apps) {
+        await openStoreLink("app/" + appLink(app.id)?.split("/").at(-2));
+        await expect
+          .poll(() => screen.container.querySelector("main h1")?.textContent, { message: app.id })
+          .toBe(app.name);
+      }
+      expect(source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: expect.stringMatching(/Install$|^editorStock$/) }),
+      );
+    } finally {
+      requestStoreDetail(null);
     }
-    expect(source).not.toHaveBeenCalledWith(
-      expect.objectContaining({ action: expect.stringMatching(/Install$|^editorStock$/) }),
-    );
-  } finally {
-    requestStoreDetail(null);
-  }
-});
+  },
+);
 
 const reviewedItems = editorSourceSpecs.flatMap((spec) =>
   [
