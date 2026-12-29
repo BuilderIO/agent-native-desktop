@@ -863,7 +863,7 @@ export function createEditorBuildTools(
     // cc shim without the command line tools, which would prompt for a global install.
     const check = options.hasAppleTools ?? hasAppleTools;
     if (HostProcess.Platform.defaultValue() !== "darwin" || (await check(env, signal))) return {};
-    if (spec.kind === "rust-trunk" && spec.needsAppleTools)
+    if ((spec.kind === "rust-trunk" || spec.kind === "npm-electron") && spec.needsAppleTools)
       throw new EditorPrerequisiteError(appleToolsNeeded);
     return managedLinker(linkerDir, signal).catch(() => {
       signal?.throwIfAborted();
@@ -1177,6 +1177,60 @@ export function createEditorBuildTools(
       return;
     }
 
+    if (spec.kind === "npm-electron") {
+      // Its Rust sidecar links Apple's own libraries, so the linker check throws without them.
+      const [git, node, rust] = await Promise.all([
+        findGit("probe", signal),
+        findNode(spec.nodeMajor, true),
+        findRust(spec.minRustMinor, false),
+        macLinker(spec, signal),
+      ]);
+      signal?.throwIfAborted();
+      const releases = {
+        git: gitRelease,
+        node: { ...node22Release, title: node22Release.title + " with npm" },
+        rust: { title: rustRelease.title, bytes: rustTotalBytes },
+      };
+      const missing: Array<keyof typeof releases> = [];
+      if (!git) missing.push("git");
+      if (!node) missing.push("node");
+      if (!rust) missing.push("rust");
+      if (!missing.length && !checkout) return;
+      if (missing.length && !canAutoInstall())
+        throw new Error(
+          `Install ${missing.map((name) => releases[name].title).join(", ")} to edit ${spec.name} source on this platform.`,
+        );
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: missing.map((name) => releases[name].title),
+        downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      const timeout = AbortSignal.timeout(300_000);
+      const download = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      download.throwIfAborted();
+      const results = await Promise.allSettled(
+        missing.map((name) => {
+          switch (name) {
+            case "git":
+              return installGit(root, gitDir(), download);
+            case "node":
+              return installNode22(root, nodeNpmDir(), true, download);
+            case "rust":
+              return installRust(root, rustDir(), rustRelease, () =>
+                managedRust(spec.minRustMinor),
+              );
+          }
+        }),
+      );
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+      return;
+    }
+
     if (spec.kind === "bun-vite") {
       const [git, node, bun] = await Promise.all([findGit(), findNode(spec.nodeMajor), findBun()]);
       const missing: Array<"git" | "node" | "bun"> = [];
@@ -1368,6 +1422,48 @@ export function createEditorBuildTools(
           PATH: [NodePath.dirname(node), NodePath.dirname(git), env.PATH]
             .filter(Boolean)
             .join(NodePath.delimiter),
+        },
+      };
+    }
+    if (spec.kind === "npm-electron") {
+      const [node, rust] = await Promise.all([
+        findNode(spec.nodeMajor, true),
+        findRust(spec.minRustMinor, false),
+      ]);
+      if (!node || !rust || (program !== "node" && program !== "npm"))
+        throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      // The downloaded Node carries npm's files but no `npm` command for its scripts to call.
+      await NodeFSP.symlink(npmCli(node), NodePath.join(NodePath.dirname(node), "npm")).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+        },
+      );
+      return {
+        program: node,
+        ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
+        env: {
+          ...env,
+          // Package scripts start node and cargo by name.
+          PATH: [
+            NodePath.dirname(node),
+            NodePath.dirname(rust.rustc),
+            NodePath.dirname(git),
+            env.PATH,
+          ]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
+          RUSTC: rust.rustc,
+          CARGO: rust.cargo,
+          RUSTUP_TOOLCHAIN: undefined,
+          RUSTUP_AUTO_INSTALL: "0",
+          ELECTRON_CACHE: NodePath.join(root, "electron-cache"),
+          electron_config_cache: NodePath.join(root, "electron-cache"),
+          ELECTRON_BUILDER_CACHE: NodePath.join(root, "electron-builder-cache"),
+          DO_NOT_TRACK: "1",
+          npm_config_update_notifier: "false",
+          ...(NodePath.dirname(git) === gitDir()
+            ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+            : {}),
         },
       };
     }

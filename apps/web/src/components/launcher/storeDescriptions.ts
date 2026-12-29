@@ -496,6 +496,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   mailspring: msg(
     "Mailspring is an open-source desktop email client that syncs multiple IMAP accounts and stores your mail locally on your Mac. Read conversations as clean threads, move quickly with keyboard shortcuts and keep full control of your inbox data.",
   ),
+  genoffice: msg(
+    "GenOffice is a free, open-source office suite and an alternative to Microsoft Office for documents, spreadsheets and slides. It opens and saves .docx, .xlsx and .pptx files in its own Mac window, built on this Mac and kept apart from any GenOffice you already have.",
+  ),
   dbeaver: msg(
     "DBeaver is a free, open-source database client and an alternative to TablePlus and DataGrip for browsing tables, writing SQL and moving data. One window connects to PostgreSQL, MySQL, SQLite, DuckDB and over a hundred other databases without touching your existing DBeaver connections.",
   ),
@@ -1343,6 +1346,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Instant SQL generation for PostgreSQL and MySQL"),
     msg("Local diagram storage inside your desktop profile"),
   ],
+  genoffice: [
+    msg("Documents, spreadsheets and slides in one app"),
+    msg("Opens and saves .docx, .xlsx and .pptx files"),
+    msg("Data folder separate from any GenOffice you already have"),
+    msg("The app's own updater is switched off"),
+  ],
   dbeaver: [
     msg("Unified client for PostgreSQL, MySQL, SQLite and DuckDB"),
     msg("Table browsing, relationship exploration and SQL querying"),
@@ -1791,6 +1800,9 @@ const notes: Readonly<Record<string, string>> = {
     "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   ),
   drawdb: msg("Supports local editing without account sign-in or cloud sharing."),
+  genoffice: msg(
+    "Unofficial build of the Apache-2.0 source, not made or endorsed by GenOffice's authors. Installing needs 9 GB free. Updating needs 7 GB, because the previous version is kept. AI inside GenOffice needs your own key or a Genspark sign-in.",
+  ),
   dbeaver: msg(
     "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   ),

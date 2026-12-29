@@ -60,6 +60,7 @@ function scope(app: Listing) {
     if (app.id === "zettlr") return "zettlr";
     if (app.id === "mucommander") return "mucommander";
     if (app.id === "dbeaver") return "sql";
+    if (app.id === "genoffice") return "genoffice";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
   }
@@ -202,6 +203,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if ("id" in app && app.id === "memos")
           return gt`Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.`;
         return gt`Runs locally in a private folder on this Mac.`;
+      case "genoffice":
+        return gt`GenOffice is built on this Mac, then opens in its own window with its own data folder.`;
       case "documents":
         return gt`AppFlowy is built on this Mac, then opens separately with its own local workspace.`;
       case "mailspring":
