@@ -6,8 +6,8 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  allowsDesktopTelemetry,
   createTelemetryFleet,
+  desktopSendingTier,
   fullTelemetryTargets,
   initialRaiseSelection,
   planTelemetryChange,
@@ -18,16 +18,17 @@ import {
   type TelemetryHostState,
 } from "./telemetryFleet.logic.ts";
 
-it("allows desktop analytics only after the device and host consent at Full", () => {
-  const full = { configuredTier: "full", effectiveTier: "full" } as const;
-  expect(allowsDesktopTelemetry("full", full)).toBe(true);
-  expect(allowsDesktopTelemetry("full", undefined)).toBe(false);
-  expect(allowsDesktopTelemetry("full", { ...full, paused: true })).toBe(false);
-  expect(allowsDesktopTelemetry(null, full)).toBe(false);
-  for (const tier of ["minimal", "off"] as const) {
-    expect(allowsDesktopTelemetry(tier, full)).toBe(false);
-    expect(allowsDesktopTelemetry("full", { ...full, effectiveTier: tier })).toBe(false);
-  }
+it("sends desktop analytics at the lower of the device and host levels", () => {
+  const at = (effectiveTier: TelemetryTier) => ({ configuredTier: effectiveTier, effectiveTier });
+  expect(desktopSendingTier("minimal", at("minimal"))).toBe("minimal");
+  expect(desktopSendingTier("full", at("full"))).toBe("full");
+  expect(desktopSendingTier("full", at("minimal"))).toBe("minimal");
+  expect(desktopSendingTier("minimal", at("full"))).toBe("minimal");
+  expect(desktopSendingTier("off", at("full"))).toBe("off");
+  expect(desktopSendingTier("full", at("off"))).toBe("off");
+  expect(desktopSendingTier("full", { ...at("full"), paused: true })).toBe("off");
+  expect(desktopSendingTier(null, at("full"))).toBe("off");
+  expect(desktopSendingTier("full", undefined)).toBe("off");
 });
 
 const MARCH = "2026-03-01T00:00:00.000Z";

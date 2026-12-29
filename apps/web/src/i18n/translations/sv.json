@@ -1099,7 +1099,7 @@
   "990b6a78dc878559": "Minimal",
   "d4c47b2921ebb786": "Fullständig",
   "928306326d4ebe04": "Skickar inga användningsdata, felrapporter eller diagnostikdata.",
-  "e2975947d89f00fb": "Skickar grundläggande användningsdata, till exempel vilka leverantörer och modeller du använder.",
+  "55caac759b1360e7": "Skickar grundläggande användningsdata, till exempel vilka skärmar, appar och modeller du använder.",
   "22f223ff60f70712": "Skickar även felrapporter, prestandadata och namn på egna modeller.",
   "69a777fb4b361423": "Agent-Native är öppen källkod. Telemetrin visar oss hur många som använder det och vilka leverantörer och modeller de använder.",
   "f5655e9e3559a718": "Arbetar",

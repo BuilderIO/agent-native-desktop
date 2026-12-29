@@ -1429,7 +1429,7 @@
   "990b6a78dc878559": "Minimalna",
   "d4c47b2921ebb786": "Pełna",
   "928306326d4ebe04": "Nie wysyła danych o użyciu, raportów o błędach ani diagnostyki.",
-  "e2975947d89f00fb": "Wysyła podstawowe dane o użyciu, na przykład o używanych dostawcach i modelach.",
+  "55caac759b1360e7": "Wysyła podstawowe dane o użyciu, na przykład o używanych ekranach, aplikacjach i modelach.",
   "22f223ff60f70712": "Wysyła też raporty o błędach, dane o wydajności i nazwy modeli niestandardowych.",
   "69a777fb4b361423": "Agent-Native to projekt open source. Telemetria pokazuje nam, ile osób z niego korzysta oraz jakich dostawców i modeli używają.",
   "f5655e9e3559a718": "W toku",

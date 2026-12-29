@@ -93,7 +93,7 @@ import {
   trackScreenView,
   trackWindowError,
 } from "../lib/analytics";
-import { desktopTelemetryAllowedAtom, recordingEnvironmentAtom } from "../lib/telemetryFleet";
+import { desktopSendingTierAtom, recordingEnvironmentAtom } from "../lib/telemetryFleet";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -221,17 +221,16 @@ function RootRouteBranch() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers analytics transport and subscribes to global window error events
   useEffect(() => {
     const watchAnalytics = appAtomRegistry.subscribe(
-      desktopTelemetryAllowedAtom,
-      (allowed) => {
-        if (!allowed) return stopDesktopAnalytics();
+      desktopSendingTierAtom,
+      (sendingTier) => {
+        if (sendingTier === "off") return stopDesktopAnalytics();
         configureDesktopAnalytics({
           getPrimaryEnvironmentId: readPrimaryEnvironmentId,
           send: (environmentId, input) => {
-            if (
-              environmentId !== readPrimaryEnvironmentId() ||
-              !appAtomRegistry.get(desktopTelemetryAllowedAtom)
-            )
-              return;
+            const tier = appAtomRegistry.get(desktopSendingTierAtom);
+            if (environmentId !== readPrimaryEnvironmentId() || tier === "off") return;
+            // Error reports are part of Full.
+            if (input.event === "desktop.error" && tier !== "full") return;
             void runAtomCommand(
               appAtomRegistry,
               serverEnvironment.trackTelemetry,

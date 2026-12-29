@@ -1067,7 +1067,7 @@
   "990b6a78dc878559": "Minimal",
   "d4c47b2921ebb786": "Full",
   "928306326d4ebe04": "Sends no usage data, error reports or diagnostics.",
-  "e2975947d89f00fb": "Sends basic usage data, such as the providers and models you use.",
+  "55caac759b1360e7": "Sends basic usage data, such as the screens, apps and models you use.",
   "22f223ff60f70712": "Also sends error reports, performance data and custom model names.",
   "69a777fb4b361423": "Agent-Native is open source. Telemetry tells us how many people use it and which providers and models they use.",
   "f5655e9e3559a718": "Working",

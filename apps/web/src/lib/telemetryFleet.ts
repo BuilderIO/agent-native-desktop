@@ -27,8 +27,8 @@ import {
 import { environmentSession } from "~/state/session";
 
 import {
-  allowsDesktopTelemetry,
   createTelemetryFleet,
+  desktopSendingTier,
   type LocalTelemetryChoice,
   type TelemetryHost,
   telemetryHostsAtom,
@@ -104,16 +104,16 @@ const storeLockTier = (tier: TelemetryTier | undefined): void => {
 // person who set DO_NOT_TRACK there does not expect this device to give its IDs to other
 // computers. The cap only lowers, and it is never saved as a choice.
 const deviceTierAtom = Atom.make<TelemetryTier | null>(null).pipe(Atom.keepAlive);
-export const desktopTelemetryAllowedAtom = Atom.make(
-  (get) =>
-    get(primaryServerConfigEventAtom) !== null &&
-    allowsDesktopTelemetry(
-      get(deviceTierAtom),
-      get(primaryServerConfigAtom)?.observability.telemetry,
-    ),
+export const desktopSendingTierAtom = Atom.make((get) =>
+  desktopSendingTier(
+    get(deviceTierAtom),
+    get(primaryServerConfigEventAtom) === null
+      ? undefined
+      : get(primaryServerConfigAtom)?.observability.telemetry,
+  ),
 );
 export const recordingEnvironmentAtom = Atom.make((get) =>
-  get(desktopTelemetryAllowedAtom) &&
+  get(desktopSendingTierAtom) === "full" &&
   get(primaryServerConfigAtom)?.settings.sessionReplayOptIn === true
     ? get(primaryEnvironmentIdAtom)
     : null,
