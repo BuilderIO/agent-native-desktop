@@ -1,3 +1,4 @@
+import storeModOrder from "../../../../../agent-native/upstream/packages/mods/desktop/store/store-mod-order.json";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -8,11 +9,14 @@ import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
 import type { MessageResolver } from "~/i18n/messages";
 
+const [figcraftLead = "figcraft-explode-layers", figcraftSecond = "figcraft-classic"] =
+  storeModOrder.byApp.figcraft;
+
 export const inlineModIds = [
-  "figcraft-classic",
+  figcraftLead,
   "excalidraw-code",
   "squoosh-batch",
-  "figcraft-compare-gaps",
+  figcraftSecond,
   "comfyui-trace-inputs",
   "photocraft-darkroom",
   "pdfcraft-find-blanks",
@@ -677,13 +681,13 @@ const picks = [
     name: msg("Compress multiple images"),
     search: "compress multiple images",
   },
-  { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {
-    id: "figcraft-compare-gaps",
+    id: "figcraft-explode-layers",
     appId: "figcraft",
-    name: msg({ context: "FigCraft View menu command" })`Compare gaps`,
-    search: "compare gaps",
+    name: msg({ context: "FigCraft View menu command" })`Explode layers`,
+    search: "explode layers",
   },
+  { id: "figcraft-classic", appId: "figcraft", name: msg("Classic UI"), search: "classic ui" },
   {
     id: "figcraft-stress-test-text",
     appId: "figcraft",
@@ -691,10 +695,10 @@ const picks = [
     search: "stress test text",
   },
   {
-    id: "figcraft-pdf-page-order",
+    id: "figcraft-compare-gaps",
     appId: "figcraft",
-    name: msg("PDF page order"),
-    search: "pdf page order export selected frames",
+    name: msg({ context: "FigCraft View menu command" })`Compare gaps`,
+    search: "compare gaps",
   },
   {
     id: "figcraft-check-tap-zones",
@@ -703,10 +707,10 @@ const picks = [
     search: "check tap zones",
   },
   {
-    id: "figcraft-explode-layers",
+    id: "figcraft-pdf-page-order",
     appId: "figcraft",
-    name: msg({ context: "FigCraft View menu command" })`Explode layers`,
-    search: "explode layers",
+    name: msg("PDF page order"),
+    search: "pdf page order export selected frames",
   },
   {
     id: "excalidraw-run-diagram",
@@ -739,9 +743,18 @@ const picks = [
 
 // Mods that can run on this device and have a real screenshot to show.
 const pickOrder = new Map<string, number>(picks.map(({ id }, index) => [id, index]));
+const syncedAppOrder = new Map<string, number>();
+for (const ids of Object.values(storeModOrder.byApp)) {
+  for (const [index, id] of ids.entries()) {
+    if (!syncedAppOrder.has(id)) syncedAppOrder.set(id, index);
+  }
+}
 
 export function storeModRank(id: string) {
-  return pickOrder.get(id) ?? picks.length;
+  const synced = syncedAppOrder.get(id);
+  if (synced !== undefined) return synced;
+  const fallback = pickOrder.get(id);
+  return fallback !== undefined ? 1000 + fallback : 1000 + picks.length;
 }
 
 export function featuredMods(

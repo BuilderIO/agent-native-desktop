@@ -8,6 +8,9 @@ import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import storeModOrder from "../../../../../agent-native/upstream/packages/mods/desktop/store/store-mod-order.json";
+import { appPromo, appSlides } from "./storeAppPromos";
+import { inlineModIds, storeModRank } from "./storeModPromos";
 import pdfcraftIcon from "./icons/pdfcraft.png";
 import { modIcon, modImages, modVideo } from "./ModArtwork";
 import { isPromoTile, ModCard, ModGrid } from "./ModCard";
@@ -605,4 +608,41 @@ it("introduces Check tap zones once and keeps both screenshots accessible", asyn
     element: screen.getByRole("article").element(),
     path: "test-results/design-gallery.png",
   });
+});
+
+it("couples FigCraft ordering and video previews to synced agent-native metadata and includes Anarlog gallery", async () => {
+  const expectedTopFour = [
+    "figcraft-explode-layers",
+    "figcraft-classic",
+    "figcraft-stress-test-text",
+    "figcraft-compare-gaps",
+  ];
+  expect(storeModOrder.byApp.figcraft.slice(0, 4)).toEqual(expectedTopFour);
+  expect(inlineModIds).toContain(expectedTopFour[0]);
+  expect(inlineModIds).toContain(expectedTopFour[1]);
+  expect([...expectedTopFour].sort((a, b) => storeModRank(a) - storeModRank(b))).toEqual(
+    expectedTopFour,
+  );
+
+  for (const id of expectedTopFour) {
+    expect(modVideo(id), id).toMatchObject({ width: 1280, height: 800 });
+    const shots = modImages(id);
+    expect(shots.length, id).toBeGreaterThanOrEqual(2);
+    for (const url of shots) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth * 10, id).toBe(image.naturalHeight * 16);
+      expect(image.naturalWidth, id).toBeGreaterThanOrEqual(1280);
+    }
+  }
+
+  const anarlogPromo = appPromo("anarlog");
+  expect(anarlogPromo).toBeTruthy();
+  expect(anarlogPromo?.poster).toBeTruthy();
+  const slides = appSlides("anarlog") ?? [];
+  expect(slides).toHaveLength(3);
+  expect(slides[0]?.clip?.src).toBeTruthy();
+  expect(slides[1]?.src).toContain("anarlog-memo.webp");
+  expect(slides[2]?.src).toContain("anarlog-playback.webp");
 });
