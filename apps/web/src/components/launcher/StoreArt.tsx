@@ -6,6 +6,7 @@ import { BoxesIcon, PanelsTopLeftIcon } from "lucide-react";
 import brandArt from "../../../../../agent-native/brand/assets/icon-on-light.svg";
 import { artcraftIcons } from "./icons";
 import { cn } from "~/lib/utils";
+import { appPromo } from "./storeAppPromos";
 import { galleryImages, StoreGallery } from "./StoreGallery";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -83,5 +84,6 @@ export function AppPreview({ app }: { readonly app: ArtcraftApp }) {
 }
 
 export const featureImage = (id: string) =>
+  appPromo(id)?.poster ??
   // The stock start screen precedes the batch mod. Keep the split-photo slider in app detail.
-  id === "squoosh" ? galleryImages("squoosh-batch")?.[0] : galleryImages(id)?.[0];
+  (id === "squoosh" ? galleryImages("squoosh-batch")?.[0] : galleryImages(id)?.[0]);

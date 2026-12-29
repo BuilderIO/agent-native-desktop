@@ -78,12 +78,15 @@ import {
   type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
+import { isMltEditor } from "./MltEditors.ts";
 import {
   createNativeExternalApps,
   MeetilyModelsRequired,
   defaultNativeExternalRunner,
+  isCatalogNativeExternalAppId,
   isNativeExternalAppId,
   NATIVE_EXTERNAL_APP_MANIFESTS,
+  type NativeExternalAppId,
 } from "./NativeExternalApp.ts";
 import { copyMeetilyRecording } from "./MeetilyRecording.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
@@ -729,6 +732,7 @@ export const sourceRequest = Schema.Struct({
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   consented: Schema.optional(Schema.Boolean),
   repairOnly: Schema.optional(Schema.Boolean),
+  front: Schema.optional(Schema.Boolean),
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   expiresAt: Schema.optional(Schema.Finite),
   cancel: Schema.optional(Schema.Boolean),
@@ -1013,14 +1017,15 @@ export function createSourceLauncher(
             id !== "meetily" &&
             id !== "openwhispr" &&
             id !== "anarlog" &&
-            id !== "kdenlive",
+            !isMltEditor(id) &&
+            !isCatalogNativeExternalAppId(id),
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
-            if (pid && id !== "kdenlive")
+            // Placing a window asks to control System Events; these stay where they open.
+            if (pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id))
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -2459,15 +2464,39 @@ export function createSourceLauncher(
     tileOptions?: TileOptions,
   ) {
     if (!owner || owner.isDestroyed()) return;
-    void import("electron")
-      .then(({ BrowserWindow, screen }) => {
+    return import("electron")
+      .then(async ({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
         const window = shell as unknown as TileWindow;
-        return typeof target === "number"
+        await (typeof target === "number"
           ? nativeTiler.tileProcess(window, target, tileOptions)
-          : nativeTiler.tile(window, target);
+          : nativeTiler.tile(window, target));
+      })
+      .catch(() => {});
+  }
+  /** Runs beside an Open. It raises nothing once the person has left Agent-Native. */
+  function showOpenedApp(
+    owner: Electron.WebContents | undefined,
+    id: NativeExternalAppId,
+    placed: Promise<void> | undefined,
+  ) {
+    if (!owner || owner.isDestroyed()) return;
+    void import("electron")
+      .then(async ({ BrowserWindow }) => {
+        // Placement needs Agent-Native in front, but may sit behind a permission question.
+        if (placed) {
+          const timeout = new Promise((resolve) => {
+            // oxlint-disable-next-line effecttsgo/global-timers -- Bounds one wait; placement keeps running.
+            setTimeout(resolve, 2_000);
+          });
+          await Promise.race([placed, timeout]);
+        }
+        await nativeExternalApps.bringToFront(id, () => {
+          const shell = owner.isDestroyed() ? null : BrowserWindow.fromWebContents(owner);
+          return !!shell?.isFocused();
+        });
       })
       .catch(() => {});
   }
@@ -2548,6 +2577,7 @@ export function createSourceLauncher(
       meetingToken,
       consented,
       repairOnly,
+      front,
       windowWidth,
       mod,
       page,
@@ -3438,7 +3468,11 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
+        const placed =
+          pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id)
+            ? tileNativeApp(owner, pid, nativeExternalTile)
+            : undefined;
+        if (front === true) showOpenedApp(owner, id, placed);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {

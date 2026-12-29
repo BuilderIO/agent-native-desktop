@@ -392,6 +392,8 @@ const ALLOWED_APP_IDS = new Set([
   "drawdb",
   "stackedit",
   "mermaid",
+  "chartdb",
+  "mazanoke",
   "memos",
   "code-server",
   "syncthing",

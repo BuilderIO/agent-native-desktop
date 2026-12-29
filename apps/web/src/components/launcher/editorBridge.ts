@@ -16,6 +16,7 @@ import {
   canvasCreationTypes,
   type EditorChartReadResult,
   type EditorBackgroundRequest,
+  type EditorCadRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
   EditorSceneUpdateRequest,
@@ -57,7 +58,8 @@ type Creation = typeof EditorContentRequest.Type;
 type SceneRequest =
   | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
   | Omit<typeof EditorBackgroundRequest.Type, "confirm">
-  | typeof EditorSceneReadRequest.Type;
+  | typeof EditorSceneReadRequest.Type
+  | Omit<typeof EditorCadRequest.Type, "confirm">;
 const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
 
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
@@ -561,6 +563,7 @@ const craftNames: Record<string, string> = {
   wordcraft: "WordCraft",
   deckcraft: "DeckCraft",
   gridcraft: "GridCraft",
+  solidcraft: "SolidCraft",
 };
 
 /** Why a scene request never reached a board, apart from a guest's own refusal. */
@@ -589,11 +592,14 @@ async function sceneRequest(
   const modelRead =
     input.operation === "readElements" &&
     (id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-"));
-  if (!(
-    modelRead ||
-    id === "excalidraw" ||
-    (craftNames[id] && input.operation !== "setBackground")
-  ))
+  if (
+    !(
+      modelRead ||
+      id === "excalidraw" ||
+      (craftNames[id] && input.operation !== "setBackground")
+    ) ||
+    (input.operation === "cadEdit" && id !== "solidcraft")
+  )
     return { ok: false, reason: "unsupported" };
   if (!visible()) return { ok: false, reason: "not-visible" };
   const bridge = editors.get(id);
@@ -662,6 +668,30 @@ export async function setVisibleBackground(
   );
 }
 
+export async function editVisibleModel(
+  input: typeof EditorCadRequest.Type,
+  visible: () => boolean,
+) {
+  const { confirm, ...request } = input;
+  const sent = await sceneRequest(
+    request,
+    visible,
+    confirm,
+    request.action === "exportStep"
+      ? "Export STEP"
+      : request.action === "cut"
+        ? "Cut through " + (request.body ?? "a body")
+        : "Create a " + request.action,
+  );
+  const data = sent.data;
+  return {
+    ...editResult(sent),
+    ...(data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
+      ? { detail: data.detail.slice(0, 600) }
+      : {}),
+  };
+}
+
 /** Reading changes nothing, so it needs no approval; only the visible, current board answers. */
 export async function readVisibleScene(
   visible: () => boolean,
@@ -704,7 +734,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     ((!isEditorMentionApp(app) &&
       app !== "wordcraft" &&
       app !== "deckcraft" &&
-      app !== "gridcraft") ||
+      app !== "gridcraft" &&
+      app !== "solidcraft") ||
       url !== window.location.protocol + "//" + app + ".artcraft.invalid/")
   )
     return;
@@ -1078,6 +1109,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       ...(pinned && { pinned }),
       type: input.operation,
       target: bridge.canvas,
+      ...(input.operation === "cadEdit" && { edit: input }),
       ...(input.operation === "updateElements"
         ? { elements: input.elements }
         : input.operation === "setBackground"

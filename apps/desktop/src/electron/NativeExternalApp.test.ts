@@ -406,14 +406,21 @@ describe("createNativeExternalApps", () => {
     await createFakeBundle(app, "handy");
     const runner = makeRunner("handy");
     const requests: string[][] = [];
+    const raised: string[][] = [];
     let current = "idle";
+    let windows = "0";
     const key = process.pid + ":1798000000.123456";
     const apps = createNativeExternalApps(root, true, {
       ...runner,
       execFile: async (file, args) => {
         if (file === "/bin/ps")
           return { stdout: "S " + NodePath.join(app, "Contents/MacOS/handy"), stderr: "" };
-        if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
+        if (file === "/usr/bin/osascript") {
+          raised.push(args.slice(4));
+          const stdout = windows;
+          windows = "1";
+          return { stdout, stderr: "" };
+        }
         if (file !== "tool") return runner.execFile(file, args);
         if (args[0] === "--handy-open") {
           requests.push([...args]);
@@ -425,10 +432,21 @@ describe("createNativeExternalApps", () => {
     for (const folder of ["home", "models", "tmp"]) {
       await NodeFSP.mkdir(NodePath.join(apps.profileDir("handy"), folder), { recursive: true });
     }
+    await apps.bringToFront("handy", () => true);
     expect((await apps.launch("handy")).running).toBe(true);
+    expect(raised).toEqual([]);
+    // The process answers before its window is up, so the raise tries again.
+    await apps.bringToFront("handy", () => true);
+    const target = [String(process.pid), NodePath.join(app, "Contents/MacOS/handy")];
+    expect(raised).toEqual([target, target]);
+    await apps.bringToFront("handy", () => false);
+    expect(raised).toHaveLength(2);
     await apps.launch("handy");
     expect(requests).toEqual([["--handy-open", app, "HANDY_DISABLE_UPDATER=1"]]);
     current = process.pid + ":1798000000.123457";
+    raised.length = 0;
+    await apps.bringToFront("handy", () => true);
+    expect(raised).toEqual([]);
     expect((await apps.status("handy")).running).toBe(false);
     await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
     expect(requests).toHaveLength(1);
