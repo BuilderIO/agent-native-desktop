@@ -13,6 +13,7 @@ import type {
   PreviewAnnotationContextRecord,
   ResponseContextRecord,
   ThreadContextRecord,
+  UnknownContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -41,6 +42,7 @@ import {
 } from "../../composerDraftStore";
 import { getMessages, msg } from "gt-react";
 
+import { isDroppedAppView } from "../../lib/appViewContext";
 import { movePendingKeys } from "./pendingKeys";
 import {
   countPreparingComposerImages,
@@ -48,6 +50,7 @@ import {
 } from "./preparingComposerImages";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
+  APP_VIEW_CONTEXT_KIND,
   asKnownContextRecord,
   attachmentContextRecord,
   buildMessageContext,
@@ -129,6 +132,7 @@ export interface HydratedQueuedEditContext {
   readonly reply: ResponseContextRecord | null;
   readonly threadContexts: ThreadContextRecord[];
   readonly environmentContexts: EnvironmentContextRecord[];
+  readonly appViewContexts: UnknownContextRecord[];
   readonly terminalContexts: TerminalContextDraft[];
   readonly reviewComments: ReviewCommentContext[];
   readonly previewAnnotations: PreviewAnnotationPayload[];
@@ -147,6 +151,7 @@ export function draftContextRecords(
     | "previewAnnotations"
     | "threadContexts"
     | "environmentContexts"
+    | "appViewContexts"
   >,
 ): ReadonlyArray<ComposerContextRecord> {
   return (
@@ -156,6 +161,7 @@ export function draftContextRecords(
       previewAnnotations: draft.previewAnnotations,
       threadContexts: draft.threadContexts,
       environmentContexts: draft.environmentContexts,
+      appViews: draft.appViewContexts,
     })?.records ?? []
   );
 }
@@ -194,6 +200,8 @@ export function hydrateQueuedEditContext(input: {
   const reply = records.find(isResponseContextRecord) ?? null;
   const threadContexts: ThreadContextRecord[] = [];
   const environmentContexts: EnvironmentContextRecord[] = [];
+  const appViewContexts: UnknownContextRecord[] = [];
+  let text = input.sentText;
   const terminalContexts: TerminalContextDraft[] = [];
   const reviewComments: ReviewCommentContext[] = [];
   const previewAnnotations: PreviewAnnotationPayload[] = [];
@@ -207,6 +215,12 @@ export function hydrateQueuedEditContext(input: {
   };
 
   for (const [index, candidate] of records.entries()) {
+    // Keep explicit attachments. Saving takes a fresh snapshot of the active pane.
+    if ("payload" in candidate && candidate.kind === APP_VIEW_CONTEXT_KIND) {
+      if (isDroppedAppView(candidate)) appViewContexts.push(candidate);
+      else text = removeInlineContextReference(text, candidate.contextId).prompt;
+      continue;
+    }
     const record = asKnownContextRecord(candidate);
     switch (record?.kind) {
       case "thread":
@@ -267,9 +281,7 @@ export function hydrateQueuedEditContext(input: {
     }
   }
 
-  const withoutReply = reply
-    ? removeInlineContextReference(input.sentText, reply.contextId).prompt
-    : input.sentText;
+  const withoutReply = reply ? removeInlineContextReference(text, reply.contextId).prompt : text;
   return {
     text: restoreTrailingTokenSpace(
       rewriteChips(withoutReply, rewrittenChips),
@@ -278,6 +290,7 @@ export function hydrateQueuedEditContext(input: {
     reply,
     threadContexts,
     environmentContexts,
+    appViewContexts,
     terminalContexts,
     reviewComments,
     previewAnnotations,
@@ -311,6 +324,14 @@ export function backfillResumedQueuedEditDraft(
       (entry) => chipIds.has(contextId(entry)) && !saved.some(({ id }) => id === entry.id),
     );
 
+  const appViews = hydrated.appViewContexts.filter(
+    (record) =>
+      chipIds.has(record.contextId) &&
+      !draft.appViewContexts.some((saved) => saved.contextId === record.contextId),
+  );
+  if (appViews.length > 0) {
+    store.setAppViewContexts(target, [...draft.appViewContexts, ...appViews]);
+  }
   const terminals = missing(
     hydrated.terminalContexts,
     draft.terminalContexts,

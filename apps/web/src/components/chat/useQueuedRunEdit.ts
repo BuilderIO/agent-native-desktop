@@ -1,4 +1,3 @@
-import { UnknownContextRecord } from "@t3tools/contracts/composerContext";
 import { getMessages, useMessages, msg } from "gt-react";
 import { trimMessageText } from "@t3tools/shared/model";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -24,6 +23,7 @@ import type {
   ResponseContextRecord,
   OrchestrationMessageContext,
   ThreadContextRecord,
+  UnknownContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
@@ -52,8 +52,7 @@ import {
   releaseDraftAttachments,
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
-import * as Schema from "effect/Schema";
-import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
+import { appViewContextForSend } from "../../lib/appViewContext";
 import {
   APP_VIEW_CONTEXT_KIND,
   asKnownContextRecord,
@@ -97,8 +96,6 @@ import {
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
 import type { QueuedMessageStashMove } from "./useComposerStash";
 
-const isUnknownContextRecord = Schema.is(UnknownContextRecord);
-
 interface EditingQueuedRun {
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -140,7 +137,7 @@ const isOwnedByEditDraft = (
   record: ComposerContextRecord,
   originalReplyContextId: ResponseContextRecord["contextId"] | undefined,
 ) => {
-  if ((record.kind as string) === APP_VIEW_CONTEXT_KIND) return true;
+  if ("payload" in record && record.kind === APP_VIEW_CONTEXT_KIND) return true;
   switch (asKnownContextRecord(record)?.kind) {
     case "thread":
     case "environment":
@@ -391,25 +388,9 @@ export function useQueuedRunEdit(input: {
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
-    const referenced = new Set(collectInlineContextIds(sentText));
-    const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
-    // The automatic pane snapshot described the pane at send time; an edit drops it and saving
-    // takes a fresh one. Items the user dragged in stay with the message.
-    const appViews: UnknownContextRecord[] = [];
-    let textWithoutPaneSnapshots = sentText;
-    for (const record of records) {
-      const candidate: unknown = record;
-      if (!isUnknownContextRecord(candidate) || candidate.kind !== APP_VIEW_CONTEXT_KIND) continue;
-      if (isDroppedAppView(candidate)) appViews.push(candidate);
-      else
-        textWithoutPaneSnapshots = removeInlineContextReference(
-          textWithoutPaneSnapshots,
-          candidate.contextId,
-        ).prompt;
-    }
     const hydrated = hydrateQueuedEditContext({
       threadId: activeThreadId,
-      sentText: textWithoutPaneSnapshots,
+      sentText,
       context,
     });
     const run = serverProjection?.runs.find((run) => run.id === request.runId);
@@ -429,7 +410,7 @@ export function useQueuedRunEdit(input: {
         });
       store.setThreadContexts(target, hydrated.threadContexts);
       store.setEnvironmentContexts(target, hydrated.environmentContexts);
-      store.setAppViewContexts(target, appViews);
+      store.setAppViewContexts(target, hydrated.appViewContexts);
       store.setTerminalContexts(target, hydrated.terminalContexts);
       store.setReviewComments(target, hydrated.reviewComments);
       store.setPreviewAnnotations(target, hydrated.previewAnnotations);
@@ -442,6 +423,7 @@ export function useQueuedRunEdit(input: {
     const originalText = hydratedDraft?.prompt ?? hydrated.text;
     const originalContextRecords = draftContextRecords(hydratedDraft ?? hydrated);
     // Only the prompt was saved. As in the composer, a file goes with its last chip; an image stays.
+    const referenced = new Set(collectInlineContextIds(sentText));
     const savedChipIds = resume ? new Set(collectInlineContextIds(savedDraft?.prompt ?? "")) : null;
     const existingAttachments =
       savedChipIds === null

@@ -19,6 +19,7 @@ import {
   type ComposerImageAttachment,
 } from "../../composerDraftStore";
 import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
+import { DROPPED_APP_VIEW_NOTE } from "../../lib/appViewContext";
 import { responseContextRecord } from "../../lib/composerContextRecords";
 import {
   addPreparingComposerImages,
@@ -178,6 +179,45 @@ describe("queued message file edits", () => {
     expect(store.getComposerDraft(threadTarget)?.reviewComments.map((entry) => entry.text)).toEqual(
       result === "kept" ? [text] : undefined,
     );
+  });
+
+  it("restores only mentioned app items on resume and keeps a change to their payload", () => {
+    const store = useComposerDraftStore.getState();
+    const item = (id: string) => ({
+      version: 1 as const,
+      kind: "app-view",
+      contextId: ComposerContextId.make(id),
+      label: "Invoice",
+      payload: {
+        app: "Mail",
+        appId: "mail-2",
+        note: DROPPED_APP_VIEW_NOTE,
+        url: "https://app.test/1",
+      },
+    });
+    const kept = item("kept");
+    const deleted = item("deleted");
+    const prompt = `${formatComposerContextReference(kept)} check this`;
+    store.setPrompt(editTarget, prompt);
+    const loaded = hydrateQueuedEditContext({
+      threadId: threadTarget.threadId,
+      sentText: `${prompt} ${formatComposerContextReference(deleted)}`,
+      context: { version: 1, records: [kept, deleted] },
+    });
+    backfillResumedQueuedEditDraft(editTarget, loaded);
+    const before = store.getComposerDraft(editTarget)!;
+    expect(before.appViewContexts).toEqual([kept]);
+    const changed = { ...kept, payload: { ...kept.payload, url: "https://app.test/2" } };
+    store.setAppViewContexts(editTarget, [changed]);
+    expect(store.getComposerDraft(editTarget)?.prompt).toBe(before.prompt);
+    expect(
+      recoverQueuedMessageEdit({
+        ...originalMessage,
+        originalText: before.prompt,
+        originalContextRecords: draftContextRecords(before),
+      }),
+    ).toBe("kept");
+    expect(store.getComposerDraft(threadTarget)?.appViewContexts).toEqual([changed]);
   });
 
   it("loads the records an older saved edit lacks, except those whose chip was deleted", () => {
