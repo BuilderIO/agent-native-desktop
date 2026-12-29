@@ -18,3 +18,21 @@ export async function editionServer(clientDir: string | undefined) {
   );
   return found?.isFile() ? serverDir(clientDir) : undefined;
 }
+
+/** The pinned guest source ships T3 Connect's public build settings in its root example. */
+export async function prepareT3BuildEnv(workspace: string) {
+  const env = NodePath.join(workspace, ".env");
+  try {
+    await NodeFSP.copyFile(
+      NodePath.join(workspace, ".env.example"),
+      env,
+      NodeFSP.constants.COPYFILE_EXCL,
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return;
+    if (code !== "EEXIST") throw error;
+    if (!(await NodeFSP.lstat(env)).isFile())
+      throw new Error("Invalid T3 build environment file.", { cause: error });
+  }
+}

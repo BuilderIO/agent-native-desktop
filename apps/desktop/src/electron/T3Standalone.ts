@@ -14,7 +14,7 @@ import { stageNativeT3, nativeBuild } from "./T3Native.ts";
 import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
 
 /**
- * A standalone T3 is its own macOS app (bundle id, icon, Dock, Spotlight): a rebranded Electron copy, ad-hoc signed,
+ * A standalone T3 is its own macOS app (bundle id, icon, Dock, Spotlight): a rebranded Electron copy, signed locally,
  * running the pinned t3 server and the kept client. `root` is the stable data root, `runtimeDir` the verified pinned
  * release, `editionsRoot` the SourceEditions root that any `clientDir` must resolve inside.
  */
@@ -375,6 +375,47 @@ async function quitForReplacement(
   throw new Error("Quit T3 (Custom) before updating its Mac app.");
 }
 
+async function signingArguments(bundleId: string) {
+  const override = process.env.AGENT_NATIVE_CODESIGN_IDENTITY?.trim();
+  const name = override || "Agent Native Local";
+  if (name !== "-") {
+    const identities = await execFile(
+      "/usr/bin/security",
+      ["find-identity", "-v", "-p", "codesigning"],
+      {
+        timeout: 5000,
+      },
+    ).catch(() => ({ stdout: "" }));
+    for (const line of identities.stdout.split("\n")) {
+      const match = /^\s*\d+\)\s+([\da-f]{40})\s+"([^"\\]+)"\s*$/i.exec(line);
+      const fingerprint = match?.[1];
+      const commonName = match?.[2];
+      if (
+        !fingerprint ||
+        !commonName ||
+        (commonName !== name && fingerprint.toLowerCase() !== name.toLowerCase())
+      )
+        continue;
+      // A common name alone would let an unrelated self-signed certificate claim this app's grants.
+      return [
+        fingerprint,
+        "--identifier",
+        bundleId,
+        "--requirements",
+        `=designated => identifier "${bundleId}" and certificate leaf[subject.CN] = "${commonName}" and certificate leaf = H"${fingerprint}"`,
+      ];
+    }
+    if (override) throw new Error("Configured T3 signing identity is unavailable.");
+  }
+  return ["-"];
+}
+
+export async function signT3Bundle(bundle: string, bundleId: string) {
+  const args = await signingArguments(bundleId);
+  await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", ...args, bundle]);
+  await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+}
+
 /**
  * Builds the standalone app. Never touches the source Electron app, an existing unrelated app, or any profile.
  * Only a committed edition may request a normal quit of a verified, idle copy.
@@ -417,8 +458,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         const contents = NodePath.join(bundle, "Contents");
         await renameHelpers(NodePath.join(contents, "Frameworks"), cfg.name, cfg.bundleId);
         await writeIcon(stage, NodePath.join(contents, "Resources", "icon.icns"));
-        await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
-        await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+        await signT3Bundle(bundle, cfg.bundleId);
         return bundle;
       });
       const previous = NodePath.join(stage, "previous.app");
@@ -553,8 +593,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
 
     // Sign only this copy, ad hoc: no Developer ID or distribution identity is involved.
     await execFile("/usr/bin/xattr", ["-cr", bundle]);
-    await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle]);
-    await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+    await signT3Bundle(bundle, cfg.bundleId);
 
     if (replacing) {
       const previous = NodePath.join(stage, "previous.app");
