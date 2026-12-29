@@ -340,14 +340,16 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
       ))}
     </>,
   );
-  for (const row of screen.container.querySelectorAll("[data-app]")) {
-    expect(row.querySelectorAll("section ul")).toHaveLength(1);
-    expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
-    const images = Array.from(row.querySelectorAll("img"));
-    expect(images.length).toBeGreaterThanOrEqual(2);
-    await Promise.all(images.map((image) => image.decode()));
-    expect(images[0]!.currentSrc).toBe(images[1]!.currentSrc);
-  }
+  await Promise.all(
+    Array.from(screen.container.querySelectorAll("[data-app]"), async (row) => {
+      expect(row.querySelectorAll("section ul")).toHaveLength(1);
+      expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
+      const images = Array.from(row.querySelectorAll("img"));
+      expect(images.length).toBeGreaterThanOrEqual(2);
+      await Promise.all(images.map((image) => image.decode()));
+      expect(images[0]!.currentSrc).toBe(images[1]!.currentSrc);
+    }),
+  );
 });
 
 it.each(["Simple Sidebar", "Browser Element Picker"])(
