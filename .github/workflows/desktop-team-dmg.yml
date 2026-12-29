@@ -909,7 +909,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - id: appimages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: linux-appimage-*
           path: appimages
@@ -919,7 +920,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
+          TAG: team-latest
+        run: &publish-appimages |
           set -euo pipefail
           shopt -s nullglob
           files=(appimages/*.AppImage)
@@ -928,66 +930,79 @@ jobs:
             exit 1
           fi
           for file in "${files[@]}"; do
-            [[ "${file##*/}" =~ ^Agent-Native-(x64|arm64)\.AppImage$ ]]
+            case "${file##*/}" in
+              Agent-Native-x64.AppImage|Agent-Native-arm64.AppImage) ;;
+              *) echo "::error::Unexpected AppImage name."; exit 1 ;;
+            esac
           done
-          # A newer run may have published while this one built. Never put an older build over it.
-          latest_dir="$RUNNER_TEMP/team-latest-current"
-          mkdir -p "$latest_dir"
-          gh release download team-latest --pattern latest-mac.yml --dir "$latest_dir"
-          published_version=$(awk '$1 == "version:" { print $2; exit }' "$latest_dir/latest-mac.yml")
-          if [[ "$published_version" != "0.2.$GITHUB_RUN_NUMBER" ]]; then
-            echo "team-latest is at $published_version; run $GITHUB_RUN_NUMBER will not add its AppImage."
-            exit 0
+          if [[ "$TAG" == team-latest ]]; then
+            # A newer run may have published while this one built. Never put an older build over it.
+            latest_dir="$RUNNER_TEMP/team-latest-current"
+            mkdir -p "$latest_dir"
+            gh release download team-latest --pattern latest-mac.yml --dir "$latest_dir"
+            published_version=$(awk '$1 == "version:" { print $2; exit }' "$latest_dir/latest-mac.yml")
+            if [[ "$published_version" != "0.2.$GITHUB_RUN_NUMBER" ]]; then
+              echo "team-latest is at $published_version; run $GITHUB_RUN_NUMBER will not add its AppImage."
+              exit 0
+            fi
+          else
+            if ! release=$(gh release view "$TAG" --json isDraft); then
+              echo "$GH_REPO has no $TAG; nothing to extend."
+              exit 0
+            fi
+            if [[ "$(jq -r .isDraft <<<"$release")" != false ]]; then
+              echo "::warning::$TAG is still a draft, so its AppImages were not added."
+              exit 0
+            fi
+            # Same pair of names as the DMGs: a stable alias and the versioned file.
+            for file in "${files[@]}"; do
+              arch=${file##*/Agent-Native-}
+              arch=${arch%.AppImage}
+              cp "$file" "appimages/Agent-Native-${TAG#v}-$arch.AppImage"
+            done
+            files=(appimages/*.AppImage)
           fi
-          gh release upload team-latest "${files[@]}" --clobber
-          release=$(gh api "repos/$GH_REPO/releases/tags/team-latest")
+
+          # A stalled upload must not force another architecture to be uploaded again.
+          upload() {
+            local file=$1 attempt
+            for attempt in 1 2 3; do
+              if gh release upload "$TAG" "$file" --clobber; then return 0; fi
+              if (( attempt == 3 )); then return 1; fi
+              echo "::warning::Upload of ${file##*/} failed. Retrying in $((attempt * 20))s."
+              sleep "$((attempt * 20))"
+            done
+          }
+
+          failed=0
           for file in "${files[@]}"; do
             sha=$(sha256sum "$file" | awk '{print $1}')
-            jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
-              any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
-            ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on team-latest."; exit 1; }
-            echo "Published https://github.com/$GH_REPO/releases/download/team-latest/${file##*/}"
+            if upload "$file" && gh api "repos/$GH_REPO/releases/tags/$TAG" |
+              jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
+                any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+              ' >/dev/null; then
+              echo "Published https://github.com/$GH_REPO/releases/download/$TAG/${file##*/}"
+            else
+              echo "::error::Could not publish and verify ${file##*/} on $TAG."
+              failed=1
+            fi
           done
+          exit "$failed"
 
       - id: releases-token
+        if: ${{ !cancelled() && steps.appimages.outcome == 'success' }}
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
         with: *release-token
       # agent-native.com/download reads the newest public release. Like the Intel DMG, the AppImages
       # extend the release this run published and never create, promote or move one.
       - name: Add the AppImages to this version's public release
+        if: ${{ !cancelled() && steps.releases-token.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ steps.releases-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(appimages/*.AppImage)
-          repo=BuilderIO/agent-native-desktop-releases
-          tag="v0.2.$GITHUB_RUN_NUMBER"
-          if ! release=$(gh release view "$tag" --repo "$repo" --json isDraft); then
-            echo "$repo has no $tag; nothing to extend."
-            exit 0
-          fi
-          if [[ "$(jq -r .isDraft <<<"$release")" != false ]]; then
-            echo "::warning::$tag is still a draft, so its AppImages were not added."
-            exit 0
-          fi
-          # Same pair of names as the DMGs: a stable alias and the versioned file.
-          for file in "${files[@]}"; do
-            arch=${file##*/Agent-Native-}
-            arch=${arch%.AppImage}
-            cp "$file" "appimages/Agent-Native-${tag#v}-$arch.AppImage"
-          done
-          files=(appimages/*.AppImage)
-          gh release upload "$tag" --repo "$repo" "${files[@]}" --clobber
-          release=$(gh release view "$tag" --repo "$repo" --json assets)
-          for file in "${files[@]}"; do
-            sha=$(sha256sum "$file" | awk '{print $1}')
-            jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
-              any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
-            ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on $tag."; exit 1; }
-            echo "Published https://github.com/$repo/releases/download/$tag/${file##*/}"
-          done
+          GH_REPO: BuilderIO/agent-native-desktop-releases
+          TAG: v0.2.${{ github.run_number }}
+        run: *publish-appimages
 
   windows:
     name: Windows installer (x64)
