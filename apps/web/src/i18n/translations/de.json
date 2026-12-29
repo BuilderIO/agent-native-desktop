@@ -15613,6 +15613,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Inoffizieller Build des Apache-2.0-Quellcodes, weder von den Autoren von GenOffice erstellt noch unterstützt. Die Installation braucht 9 GB freien Speicher. Ein Update braucht 7 GB, weil die vorherige Version behalten wird. Die KI in GenOffice benötigt einen eigenen Schlüssel oder eine Genspark-Anmeldung.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -16601,7 +16602,7 @@
   "e0ade0d58e12ec50": ["Für den nächsten Versuch behaltene Build-Dateien belegen ", ["size"], "."],
   "c9a7d49d4293f344": "GenOffice wird aktualisiert. Das kann einige Minuten dauern.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " kann installiert werden."],
-  "740d4239c781cd9e": "GenOffice konnte nicht aktualisiert werden. Beende GenOffice und versuche es erneut.",
+  "226f9dc8650c9167": "GenOffice konnte nicht aktualisiert werden. Gib mindestens 7 GB frei, beende GenOffice und versuche es erneut.",
   "65e3635c2903c668": "GenOffice öffnen",
   "c770916556f593a7": "Build-Dateien löschen",
   "6b1da89bf7daab6e": "Aktualisieren",
@@ -16612,6 +16613,5 @@
   "6a0da1df30d86ebf": "Dokumente, Tabellen und Präsentationen in einer App",
   "ad55cd16660c5cb6": "Öffnet und speichert .docx-, .xlsx- und .pptx-Dateien",
   "cd3ebf7b367cc48d": "Eigener Datenordner, getrennt von einem vorhandenen GenOffice",
-  "c4d5f378056db084": "Die eigene Update-Funktion der App ist ausgeschaltet",
-  "15a606b93bf06fc3": "Inoffizieller Build des Quellcodes unter Apache-2.0, weder von den Autoren von GenOffice erstellt noch unterstützt. Zum Bauen werden etwa 6 GB freier Speicher benötigt. Die KI in GenOffice braucht deinen eigenen Schlüssel oder eine Anmeldung bei Genspark."
+  "c4d5f378056db084": "Die eigene Update-Funktion der App ist ausgeschaltet"
 }

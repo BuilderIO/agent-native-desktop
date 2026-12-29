@@ -14450,6 +14450,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "基于 Apache-2.0 源代码的非官方构建版本，并非由 GenOffice 作者制作或认可。安装需要 9 GB 可用空间。由于会保留上一版本，更新需要 7 GB。GenOffice 内的 AI 功能需要您自己的密钥或登录 Genspark。",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -15379,7 +15380,7 @@
   "e0ade0d58e12ec50": ["为下次尝试保留的构建文件占用 ", ["size"], "。"],
   "c9a7d49d4293f344": "正在更新 GenOffice。这可能需要几分钟。",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " 已可安装。"],
-  "740d4239c781cd9e": "无法更新 GenOffice。请退出 GenOffice 后重试。",
+  "226f9dc8650c9167": "无法更新 GenOffice。请释放至少 7 GB 空间，退出 GenOffice，然后重试。",
   "65e3635c2903c668": "打开 GenOffice",
   "c770916556f593a7": "删除构建文件",
   "6b1da89bf7daab6e": "更新",
@@ -15390,6 +15391,5 @@
   "6a0da1df30d86ebf": "一个应用处理文档、表格和幻灯片",
   "ad55cd16660c5cb6": "打开和保存 .docx、.xlsx 和 .pptx 文件",
   "cd3ebf7b367cc48d": "数据文件夹与您已有的 GenOffice 分开",
-  "c4d5f378056db084": "应用自带的更新程序已关闭",
-  "15a606b93bf06fc3": "基于 Apache-2.0 源代码的非官方构建，并非由 GenOffice 作者制作或认可。构建需要约 6 GB 可用空间。使用 GenOffice 内的 AI 需要您自己的密钥或登录 Genspark。"
+  "c4d5f378056db084": "应用自带的更新程序已关闭"
 }

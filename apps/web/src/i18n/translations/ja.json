@@ -15440,6 +15440,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Apache-2.0 ソースからの非公式ビルドです。GenOffice の作者が作成または推奨したものではありません。インストールには 9 GB の空き容量が必要です。以前のバージョンを保持するため、アップデートには 7 GB が必要です。GenOffice 内の AI を使うには、ご自身のキーか Genspark へのサインインが必要です。",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -16428,7 +16429,7 @@
   "e0ade0d58e12ec50": ["次回の試行用に残したビルドファイルの使用容量: ", ["size"], "。"],
   "c9a7d49d4293f344": "GenOffice をアップデートしています。数分かかることがあります。",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " をインストールできます。"],
-  "740d4239c781cd9e": "GenOffice をアップデートできませんでした。GenOffice を終了してから、もう一度お試しください。",
+  "226f9dc8650c9167": "GenOffice をアップデートできませんでした。7 GB 以上の空き容量を確保し、GenOffice を終了してから、もう一度お試しください。",
   "65e3635c2903c668": "GenOffice を開く",
   "c770916556f593a7": "ビルドファイルを削除",
   "6b1da89bf7daab6e": "アップデート",
@@ -16439,6 +16440,5 @@
   "6a0da1df30d86ebf": "文書、スプレッドシート、スライドを 1 つのアプリで",
   "ad55cd16660c5cb6": "ファイル形式 .docx、.xlsx、.pptx を開いて保存",
   "cd3ebf7b367cc48d": "すでにお使いの GenOffice とは別のデータフォルダ",
-  "c4d5f378056db084": "アプリ自体の自動アップデートはオフ",
-  "15a606b93bf06fc3": "Apache-2.0 ライセンスのソースから作る非公式ビルドです。GenOffice の作者による作成や推奨ではありません。ビルドには約 6 GB の空き容量が必要です。GenOffice 内の AI を使うには、ご自身のキーか Genspark へのサインインが必要です。"
+  "c4d5f378056db084": "アプリ自体の自動アップデートはオフ"
 }

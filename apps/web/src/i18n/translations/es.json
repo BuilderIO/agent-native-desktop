@@ -15364,6 +15364,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Compilación no oficial del código fuente Apache-2.0, no creada ni respaldada por los autores de GenOffice. La instalación necesita 9 GB libres. La actualización necesita 7 GB porque se conserva la versión anterior. La IA de GenOffice necesita tu propia clave o iniciar sesión en Genspark.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -16352,7 +16353,7 @@
   "e0ade0d58e12ec50": ["Los archivos de compilación guardados para el próximo intento ocupan ", ["size"], "."],
   "c9a7d49d4293f344": "Actualizando GenOffice. Puede tardar unos minutos.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " está listo para instalarse."],
-  "740d4239c781cd9e": "No se pudo actualizar GenOffice. Cierra GenOffice e inténtalo de nuevo.",
+  "226f9dc8650c9167": "No se pudo actualizar GenOffice. Libera al menos 7 GB, cierra GenOffice e inténtalo de nuevo.",
   "65e3635c2903c668": "Abrir GenOffice",
   "c770916556f593a7": "Eliminar archivos de compilación",
   "6b1da89bf7daab6e": "Actualizar",
@@ -16363,6 +16364,5 @@
   "6a0da1df30d86ebf": "Documentos, hojas de cálculo y presentaciones en una sola app",
   "ad55cd16660c5cb6": "Abre y guarda archivos .docx, .xlsx y .pptx",
   "cd3ebf7b367cc48d": "Carpeta de datos separada de cualquier GenOffice que ya tengas",
-  "c4d5f378056db084": "El actualizador propio de la app está desactivado",
-  "15a606b93bf06fc3": "Compilación no oficial del código con licencia Apache-2.0, ni creada ni respaldada por los autores de GenOffice. La compilación necesita unos 6 GB libres. La IA de GenOffice requiere tu propia clave o iniciar sesión en Genspark."
+  "c4d5f378056db084": "El actualizador propio de la app está desactivado"
 }

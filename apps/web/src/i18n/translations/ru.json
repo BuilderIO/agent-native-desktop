@@ -16064,6 +16064,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Неофициальная сборка исходного кода под лицензией Apache-2.0. Авторы GenOffice её не создавали и не одобряли. Для установки нужно 9 ГБ свободного места. Для обновления нужно 7 ГБ, потому что предыдущая версия сохраняется. Для ИИ в GenOffice нужен ваш собственный ключ или вход в Genspark.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -17052,7 +17053,7 @@
   "e0ade0d58e12ec50": ["Файлы сборки, сохранённые для следующей попытки, занимают ", ["size"], "."],
   "c9a7d49d4293f344": "Обновление GenOffice. Это может занять несколько минут.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " готов к установке."],
-  "740d4239c781cd9e": "Не удалось обновить GenOffice. Закройте GenOffice и повторите попытку.",
+  "226f9dc8650c9167": "Не удалось обновить GenOffice. Освободите не менее 7 ГБ, закройте GenOffice и повторите попытку.",
   "65e3635c2903c668": "Открыть GenOffice",
   "c770916556f593a7": "Удалить файлы сборки",
   "6b1da89bf7daab6e": "Обновить",
@@ -17063,6 +17064,5 @@
   "6a0da1df30d86ebf": "Документы, таблицы и слайды в одном приложении",
   "ad55cd16660c5cb6": "Открывает и сохраняет файлы .docx, .xlsx и .pptx",
   "cd3ebf7b367cc48d": "Отдельная папка данных, не связанная с уже установленным GenOffice",
-  "c4d5f378056db084": "Встроенное обновление приложения отключено",
-  "15a606b93bf06fc3": "Неофициальная сборка исходного кода под лицензией Apache-2.0, не созданная и не одобренная авторами GenOffice. Для сборки нужно около 6 ГБ свободного места. Для ИИ в GenOffice нужен свой ключ или вход в Genspark."
+  "c4d5f378056db084": "Встроенное обновление приложения отключено"
 }

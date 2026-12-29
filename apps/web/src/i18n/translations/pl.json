@@ -16140,6 +16140,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Nieoficjalna kompilacja kodu źródłowego na licencji Apache-2.0, niestworzona ani niepopierana przez autorów GenOffice. Instalacja wymaga 9 GB wolnego miejsca. Aktualizacja wymaga 7 GB, ponieważ poprzednia wersja jest zachowywana. AI w GenOffice wymaga własnego klucza lub logowania do Genspark.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -17128,7 +17129,7 @@
   "e0ade0d58e12ec50": ["Pliki kompilacji zachowane na następną próbę zajmują ", ["size"], "."],
   "c9a7d49d4293f344": "Aktualizowanie GenOffice. To może potrwać kilka minut.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " jest gotowy do instalacji."],
-  "740d4239c781cd9e": "Nie udało się zaktualizować GenOffice. Zamknij GenOffice i spróbuj ponownie.",
+  "226f9dc8650c9167": "Nie udało się zaktualizować GenOffice. Zwolnij co najmniej 7 GB, zamknij GenOffice i spróbuj ponownie.",
   "65e3635c2903c668": "Otwórz GenOffice",
   "c770916556f593a7": "Usuń pliki kompilacji",
   "6b1da89bf7daab6e": "Aktualizuj",
@@ -17139,6 +17140,5 @@
   "6a0da1df30d86ebf": "Dokumenty, arkusze i slajdy w jednej aplikacji",
   "ad55cd16660c5cb6": "Otwiera i zapisuje pliki .docx, .xlsx i .pptx",
   "cd3ebf7b367cc48d": "Folder danych oddzielny od posiadanego już GenOffice",
-  "c4d5f378056db084": "Wbudowany aktualizator aplikacji jest wyłączony",
-  "15a606b93bf06fc3": "Nieoficjalna kompilacja kodu na licencji Apache-2.0, która nie została stworzona ani zatwierdzona przez autorów GenOffice. Kompilacja wymaga około 6 GB wolnego miejsca. AI w GenOffice wymaga własnego klucza lub logowania do Genspark."
+  "c4d5f378056db084": "Wbudowany aktualizator aplikacji jest wyłączony"
 }

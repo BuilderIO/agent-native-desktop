@@ -14830,6 +14830,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Unofficial build of the Apache-2.0 source, not made or endorsed by GenOffice's authors. Installing needs 9 GB free. Updating needs 7 GB, because the previous version is kept. AI inside GenOffice needs your own key or a Genspark sign-in.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -15818,7 +15819,7 @@
   "e0ade0d58e12ec50": ["Build files kept for your next try use ", ["size"], "."],
   "c9a7d49d4293f344": "Updating GenOffice. This can take a few minutes.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " is ready to install."],
-  "740d4239c781cd9e": "Could not update GenOffice. Quit GenOffice, then try again.",
+  "226f9dc8650c9167": "Could not update GenOffice. Free at least 7 GB, quit GenOffice, then try again.",
   "65e3635c2903c668": "Open GenOffice",
   "c770916556f593a7": "Delete build files",
   "6b1da89bf7daab6e": "Update",
@@ -15829,6 +15830,5 @@
   "6a0da1df30d86ebf": "Documents, spreadsheets and slides in one app",
   "ad55cd16660c5cb6": "Opens and saves .docx, .xlsx and .pptx files",
   "cd3ebf7b367cc48d": "Data folder separate from any GenOffice you already have",
-  "c4d5f378056db084": "The app's own updater is switched off",
-  "15a606b93bf06fc3": "Unofficial build of the Apache-2.0 source, not made or endorsed by GenOffice's authors. Building needs about 6 GB free. AI inside GenOffice needs your own key or a Genspark sign-in."
+  "c4d5f378056db084": "The app's own updater is switched off"
 }

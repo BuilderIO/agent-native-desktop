@@ -2789,7 +2789,11 @@ export function createEditorSourceEditions(
       }, options.diskPollMs ?? 1000);
       try {
         if (cancel?.aborted || outer?.aborted) relay();
-        const needed = buildStartBytes(spec, cold);
+        // An update of a native npm app installs a second workspace beside the kept version.
+        // GenOffice's grew by 3.1 GiB, more than a warm rebuild budgets.
+        const needed =
+          buildStartBytes(spec, cold) +
+          (action === "upgrade" && spec.kind === "npm-electron" ? 2 * GiB : 0);
         if ((await freeSpace(paths.appDir)) < needed)
           throw new BuildDiskSpaceError(
             `Not enough free space to build ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,

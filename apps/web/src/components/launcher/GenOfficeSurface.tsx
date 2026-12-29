@@ -112,7 +112,7 @@ export function GenOfficeUpdate() {
         <T>Update</T>
       </Button>
       {failed && (
-        <p role="alert">{gt`Could not update GenOffice. Quit GenOffice, then try again.`}</p>
+        <p role="alert">{gt`Could not update GenOffice. Free at least 7 GB, quit GenOffice, then try again.`}</p>
       )}
     </div>
   );

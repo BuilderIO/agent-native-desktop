@@ -1801,7 +1801,7 @@ const notes: Readonly<Record<string, string>> = {
   ),
   drawdb: msg("Supports local editing without account sign-in or cloud sharing."),
   genoffice: msg(
-    "Unofficial build of the Apache-2.0 source, not made or endorsed by GenOffice's authors. Building needs about 6 GB free. AI inside GenOffice needs your own key or a Genspark sign-in.",
+    "Unofficial build of the Apache-2.0 source, not made or endorsed by GenOffice's authors. Installing needs 9 GB free. Updating needs 7 GB, because the previous version is kept. AI inside GenOffice needs your own key or a Genspark sign-in.",
   ),
   dbeaver: msg(
     "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",

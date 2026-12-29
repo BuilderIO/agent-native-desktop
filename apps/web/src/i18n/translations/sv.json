@@ -15104,6 +15104,7 @@
   "f21d887cbb470e72": "Works with one local plan at a time in this tab.",
   "296f832d3795167e": "Runs WebAssembly-compatible packages in a temporary session. Download your notebook before closing the tab.",
   "7c4c11d54f953fd4": "Supports local editing without account sign-in or cloud sharing.",
+  "208b53e6e57fd385": "Inofficiellt bygge av Apache-2.0-källkoden, inte skapat eller godkänt av GenOffices upphovspersoner. Installationen kräver 9 GB ledigt utrymme. En uppdatering kräver 7 GB eftersom den tidigare versionen behålls. AI i GenOffice kräver din egen nyckel eller inloggning hos Genspark.",
   "b60e058a53f2f81b": "Unofficial edition of DBeaver Community built on this Mac. Only SQL you explicitly select is sent to an assistant.",
   "1cb199008b1aee89": "Requires a PostHog Cloud account and connects to your own project. Most of PostHog’s code is open source, while its enterprise features have a separate paid license.",
   "b58bbebb6e4854ba": "Opens the live public dashboard in a fresh session each time. Closing the tab clears your panel settings.",
@@ -16092,7 +16093,7 @@
   "e0ade0d58e12ec50": ["Byggfiler som sparats till nästa försök använder ", ["size"], "."],
   "c9a7d49d4293f344": "Uppdaterar GenOffice. Det kan ta några minuter.",
   "d3a63bacfea68ac2": ["GenOffice ", ["version"], " är redo att installeras."],
-  "740d4239c781cd9e": "Det gick inte att uppdatera GenOffice. Avsluta GenOffice och försök igen.",
+  "226f9dc8650c9167": "Det gick inte att uppdatera GenOffice. Frigör minst 7 GB, avsluta GenOffice och försök igen.",
   "65e3635c2903c668": "Öppna GenOffice",
   "c770916556f593a7": "Ta bort byggfiler",
   "6b1da89bf7daab6e": "Uppdatera",
@@ -16103,6 +16104,5 @@
   "6a0da1df30d86ebf": "Dokument, kalkylblad och presentationer i en app",
   "ad55cd16660c5cb6": "Öppnar och sparar .docx-, .xlsx- och .pptx-filer",
   "cd3ebf7b367cc48d": "Datamapp åtskild från ett GenOffice du redan har",
-  "c4d5f378056db084": "Appens egen uppdaterare är avstängd",
-  "15a606b93bf06fc3": "Inofficiellt bygge av källkoden under Apache-2.0, varken gjort eller godkänt av GenOffice upphovspersoner. Bygget kräver cirka 6 GB ledigt utrymme. AI i GenOffice kräver din egen nyckel eller inloggning hos Genspark."
+  "c4d5f378056db084": "Appens egen uppdaterare är avstängd"
 }
