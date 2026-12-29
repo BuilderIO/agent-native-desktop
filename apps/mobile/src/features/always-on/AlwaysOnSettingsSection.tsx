@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import {
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type AlwaysOnCardPattern,
-  type AlwaysOnFrequency,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { type AlwaysOnCardPattern, type AlwaysOnFrequency } from "@t3tools/contracts/alwaysOn";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";

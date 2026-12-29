@@ -1,6 +1,6 @@
-import type { ChatTabsRequest } from "@t3tools/contracts";
+import type { ChatTabsRequest } from "@t3tools/contracts/agentNativeApps";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   selectThreadRightPanelState,
   useRightPanelStore,

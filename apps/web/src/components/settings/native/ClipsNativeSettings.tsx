@@ -1,4 +1,4 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Effect from "effect/Effect";
 import { useGT } from "gt-react";
 import { useState } from "react";

@@ -1,6 +1,6 @@
 import { applyWorkspaceAppMode, selectedWorkspaceAppKey } from "@agent-native/shell";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { addAgentChatTab, chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { readAppLaunch, readThreadLayout, rememberThreadApp } from "~/appChatStore";

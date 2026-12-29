@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { DesktopCrashReason, type DesktopProcessExit } from "@t3tools/contracts";
+import { DesktopCrashReason, type DesktopProcessExit } from "@t3tools/contracts/ipc";
 
 /**
  * Unexpected Electron renderer, Electron child process and backend exits, kept as closed

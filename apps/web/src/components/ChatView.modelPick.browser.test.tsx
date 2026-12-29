@@ -3,13 +3,8 @@ import { readThreadShell } from "~/state/entities";
 import { chatWriterInput, readPickedChatModel } from "./chat/pickedChatModel";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import {
-  ProviderInstanceId,
-  ThreadId,
-  RuntimeRequestId,
-  NodeId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ThreadId, RuntimeRequestId, NodeId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";

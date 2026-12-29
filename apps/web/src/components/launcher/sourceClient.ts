@@ -1,9 +1,6 @@
-import type {
-  AppSetting,
-  AppVerifyImportResult,
-  ReviewedCommand,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { AppSetting, AppVerifyImportResult } from "@t3tools/contracts/agentNativeApps";
+import type { ReviewedCommand } from "@t3tools/contracts/reviewedMods";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -167,6 +164,7 @@ type Request = {
     | "cliRemoveMod"
     | "localWorkspace"
     | "localDraftState"
+    | "localCheckImport"
     | "localOpenPreview"
     | "localPreview"
     | "localOpen"
@@ -593,6 +591,8 @@ type Reply = Partial<SourceStatus> & {
     canRollback: boolean;
     draft?: boolean;
     hasPreview?: boolean;
+    githubImport?: boolean;
+    installChat?: boolean;
     buildThread?: string;
   }>;
   url?: string;

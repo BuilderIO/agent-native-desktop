@@ -467,9 +467,15 @@ it("does not list an import until its source and Git revision are both in place"
     if (to.endsWith(join("github", "repo.git"))) during = await local.list();
   });
   try {
-    const { id, workspace } = await hub.importRepo("acme/tool");
+    const { id, workspace } = await hub.importRepo("acme/tool", undefined, {
+      installThread: "local:install",
+    });
     expect(during).toEqual([]);
-    expect(await local.list()).toMatchObject([{ id, draft: true }]);
+    const cold = setup(root.path).local;
+    expect(await cold.list()).toMatchObject([
+      { id, draft: true, githubImport: true, installChat: true, buildThread: "local:install" },
+    ]);
+    expect(await cold.draftState(id)).toEqual({ buildThread: "local:install" });
     expect(await local.workspace(id)).toBe(workspace);
     expect(await hub.metadata(id)).toMatchObject({ revision: repo.first });
   } finally {

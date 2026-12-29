@@ -2,8 +2,8 @@ import { createBrowserApprovalEnvironmentAtoms } from "@t3tools/client-runtime/s
 import type {
   BrowserApprovalDecision,
   BrowserPendingApproval,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserApproval";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A reviewed ZIP is staged in a private folder and the an-mod CLI runs as a separate process.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { isValidCommunityRepo, validListingText } from "./CommunityApps.ts";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
@@ -148,7 +149,7 @@ function describe(manifestBytes: Buffer, patchBytes: Buffer) {
 }
 
 export function createFullSourceImports(deps: FullSourceDeps) {
-  const fetcher = deps.fetcher ?? fetch;
+  const fetcher = deps.fetcher ?? fetchStoreDownload;
   const exec = deps.exec ?? execCliProcess;
   const staged = new Map<string, Staged>();
   const controllers = new Set<AbortController>();

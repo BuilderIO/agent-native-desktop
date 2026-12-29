@@ -1,4 +1,4 @@
-import type { BrowserSitePolicy } from "@t3tools/contracts";
+import type { BrowserSitePolicy } from "@t3tools/contracts/browserApproval";
 
 export type BrowserSitePolicies = Readonly<Record<string, BrowserSitePolicy>>;
 

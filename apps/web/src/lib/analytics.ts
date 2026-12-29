@@ -2,20 +2,23 @@ import { isChunkLoadError, isChunkLoadMessage } from "./chunkReloadGuard";
 import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  DownloadReason,
   InstallAttempts,
   InstallRecovery,
+  ClientTelemetryProperties,
+  type TelemetryTrackInput,
+} from "@t3tools/contracts/telemetry";
+import {
   ReviewedFailure,
   ReviewedFailureCause,
   ReviewedFailureStage,
-  ClientTelemetryProperties,
-  type DesktopProcessExit,
-  type EnvironmentId,
-  type TelemetryTrackInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reviewedMods";
+import { type DesktopProcessExit } from "@t3tools/contracts/ipc";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { currentReplaySession } from "./sessionRecording";
 
 type DesktopEventTransport = (environmentId: EnvironmentId, input: TelemetryTrackInput) => void;
@@ -41,6 +44,12 @@ export function configureDesktopAnalytics(config: {
   if (environmentId !== null) {
     flushPending(environmentId);
   }
+}
+
+export function stopDesktopAnalytics(): void {
+  transport = null;
+  readEnvironmentId = () => null;
+  pendingQueue.length = 0;
 }
 
 export function setDesktopEventTransportForTest(next: DesktopEventTransport | null): void {
@@ -152,6 +161,7 @@ const workspaceAppIds = new Set(
 );
 
 const isInstallRecovery = Schema.is(InstallRecovery);
+const isDownloadReason = Schema.is(DownloadReason);
 const isInstallAttempts = Schema.is(InstallAttempts);
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
@@ -200,6 +210,11 @@ function sanitizeProperties(
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
+    if (key === "downloadReason") {
+      if (event === "desktop.app.install_failed" && isDownloadReason(value))
+        cleaned.downloadReason = value;
+      continue;
+    }
     if (key === "installAttempts" || key === "installRecovery") {
       if (
         properties.source === "store" &&
@@ -293,6 +308,7 @@ export function trackDesktopEvent(
   properties?: ClientTelemetryProperties,
   explicitEnvironmentId?: EnvironmentId | null,
 ): void {
+  if (transport === null) return;
   const sanitized = sanitizeProperties(event, properties);
   const environmentId = explicitEnvironmentId ?? readEnvironmentId();
   // A queued event may flush to a different host. Only attach a pair for its immediate recipient.
