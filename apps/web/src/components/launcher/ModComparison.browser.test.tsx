@@ -231,8 +231,10 @@ it("keeps Plannotator and Calendar descriptions on the page without tinted panel
 });
 
 it.each([320, 1100])(
-  "keeps all screenshots in one proportional scrolling strip at %i px",
+  // oracle-change(apps/web/src/components/launcher/ModComparison.browser.test.tsx): app details show one selection and a wrapping set of thumbnails.
+  "keeps the offline gallery selectable without horizontal scrolling at %i px",
   async (width) => {
+    using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await page.viewport(width + 40, 820);
     const view = (id: string) => (
       <GTProvider translations={{ en: {} }} locale="en">
@@ -252,31 +254,30 @@ it.each([320, 1100])(
       const text = screen.getByText(descriptionFor(id)!, { exact: true }).element();
       expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
       expect(screen.container.scrollWidth).toBeLessThanOrEqual(width + 40);
-      const more = screen.getByRole("button", { name: "Show more", exact: true });
-      const shots = screen.getByRole("button", { name: /^Enlarge / });
-      expect(more.query()).toBeNull();
-      const frames = shots.elements();
-      expect(frames).toHaveLength(count);
-      if (count === 0) continue;
-      const strip = frames[0]!.parentElement!;
-      const top = frames[0]!.getBoundingClientRect().top;
-      for (const frame of frames) {
-        const img = frame.querySelector("img")!;
-        await img.decode();
-        const rect = frame.getBoundingClientRect();
-        expect(rect.top).toBeCloseTo(top);
-        expect(rect.height).toBe(frames[0]!.getBoundingClientRect().height);
-        expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
-        expect(rect.bottom).toBeLessThan(text.getBoundingClientRect().top);
+      const thumbs = screen.container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
+      if (!count) {
+        expect(thumbs).toHaveLength(0);
+        continue;
       }
-      if (id === "designcraft") {
-        const widths = frames.map((frame) => frame.getBoundingClientRect().width);
-        expect(Math.max(...widths)).toBeGreaterThan(Math.min(...widths) * 1.9);
-      }
-      if (count > 1) {
-        expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
-        expect(getComputedStyle(strip).overflowX).toBe("auto");
-      }
+      expect(thumbs).toHaveLength(count + 1);
+      expect(thumbs[0]!.getAttribute("aria-pressed")).toBe("true");
+      const video = screen.container.querySelector("video")!;
+      const main = video.getBoundingClientRect();
+      const first = thumbs[0]!.getBoundingClientRect();
+      if (width === 320) expect(first.top).toBeGreaterThan(main.bottom);
+      else expect(first.left).toBeGreaterThan(main.right);
+      thumbs[0]!.focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(thumbs[1]).toBe(document.activeElement);
+      expect(thumbs[1]!.getAttribute("aria-pressed")).toBe("true");
+      expect(video.isConnected).toBe(false);
+      const image = screen
+        .getByRole("button", { name: /^Enlarge / })
+        .element()
+        .querySelector("img")!;
+      await image.decode();
+      expect(image.src).toBe(thumbs[1]!.querySelector("img")!.src);
+      expect(image.getBoundingClientRect().bottom).toBeLessThan(text.getBoundingClientRect().top);
     }
   },
 );

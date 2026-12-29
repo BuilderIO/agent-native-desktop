@@ -1,34 +1,56 @@
-import promos from "../../../../../agent-native/upstream/store-promos.json";
+import catalog from "../../../../../agent-native/upstream/packages/mods/desktop/store/app-gallery.json";
 import type { StoreClip } from "./StoreVideo";
 
 type Credit = { text: string; href?: string; license?: { name: string; href: string } };
-type AppPromo = StoreClip & {
-  poster: string;
-  alt: string;
-  credits: Credit[];
-  note?: string;
-};
-
 const media = import.meta.glob<string>(
   "../../../../../agent-native/upstream/packages/docs/public/store-preview/**/*.{mp4,webp,png,jpg}",
   { eager: true, query: "?url", import: "default" },
 );
-function bundled(url: string) {
+function bundledAsset(url: string) {
   const path = url.split("?")[0];
-  const asset = media["../../../../../agent-native/upstream/packages/docs/public" + path];
-  if (!asset) throw new Error(`Missing Store promo asset: ${path}`);
-  return asset;
+  return media["../../../../../agent-native/upstream/packages/docs/public" + path];
+}
+export type AppSlide = {
+  src: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  clip?: StoreClip & { note?: string };
+  credits?: Credit[];
+  notes?: string[];
+  optionalMod?: string;
+};
+
+function assetUrl(url: string) {
+  return bundledAsset(url) ?? new URL(url, "https://www.agent-native.com").href;
 }
 
-const clips = new Map<string, AppPromo>();
-for (const [id, clip] of Object.entries(promos)) {
-  clips.set(id === "mail" ? "mail-2" : id, {
-    ...clip,
-    src: bundled(clip.src),
-    poster: bundled(clip.poster),
-  });
+const appGalleries = new Map<string, AppSlide[]>();
+const galleries: Record<string, AppSlide[]> = catalog;
+for (const [id, slides] of Object.entries(galleries)) {
+  const key = id === "mail" ? "mail-2" : id === "calendar" ? "calendar-2" : id;
+  appGalleries.set(
+    key,
+    slides.flatMap((slide, i) => {
+      const { clip } = slide;
+      if (i === 0 && clip && !bundledAsset(clip.src)) return [];
+      return [
+        {
+          ...slide,
+          src: assetUrl(slide.src),
+          ...(clip && { clip: { ...clip, src: assetUrl(clip.src) } }),
+        },
+      ];
+    }),
+  );
+}
+
+export function appSlides(id: string) {
+  return appGalleries.get(id);
 }
 
 export function appPromo(id: string) {
-  return clips.get(id);
+  const first = appSlides(id)?.[0];
+  if (!first?.clip || first.clip.src.startsWith("https://www.agent-native.com/")) return;
+  return { ...first.clip, poster: first.src, alt: first.alt, credits: first.credits ?? [] };
 }

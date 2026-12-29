@@ -5,7 +5,7 @@ import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
 import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { modIcon } from "./ModArtwork";
-import { ScreenshotGallery } from "./StoreGallery";
+import { AppGallery } from "./StoreGallery";
 import type { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
@@ -97,9 +97,7 @@ function Listing({
           )}
         </div>
       </div>
-      {!compact && tiles.length > 0 && (
-        <ScreenshotGallery name={app.name} images={tiles} variant="app" />
-      )}
+      {!compact && tiles.length > 0 && <AppGallery key={app.id} name={app.name} images={tiles} />}
       {app.description && (
         <p
           className={
