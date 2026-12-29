@@ -935,6 +935,51 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("tells a folder it may not read apart from an empty one", () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32" || process.getuid?.() === 0) return;
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-browse-denied-" });
+        const partialPath = yield* appendSeparator(cwd);
+
+        expect(yield* workspaceEntries.browse({ partialPath })).toEqual({
+          parentPath: cwd,
+          entries: [],
+        });
+        yield* fileSystem.chmod(cwd, 0o000);
+        const denied = yield* workspaceEntries
+          .browse({ partialPath })
+          .pipe(Effect.ensuring(Effect.orDie(fileSystem.chmod(cwd, 0o700))));
+        expect(denied).toEqual({
+          parentPath: cwd,
+          entries: [],
+          accessDenied: "file-permissions",
+        });
+      }),
+    );
+
+    it.each([
+      ["EPERM", "darwin", "/Users/me/Desktop", "files-and-folders"],
+      ["EPERM", "darwin", "/Users/me/documents/notes", "files-and-folders"],
+      ["EPERM", "darwin", "/Users/me/Downloads", "files-and-folders"],
+      ["EPERM", "darwin", "/Volumes/Backup", "files-and-folders"],
+      ["EPERM", "darwin", "/Users/me/Library/Mail", "full-disk-access"],
+      ["EPERM", "darwin", "/Users/me/Desktop-old", "full-disk-access"],
+      ["EACCES", "darwin", "/Users/me/Desktop", "file-permissions"],
+      ["EPERM", "linux", "/home/me/Desktop", "file-permissions"],
+      ["ENOENT", "darwin", "/Users/me/Desktop", null],
+    ] as const)("maps %s on %s for %s to %s", (code, platform, folder, expected) => {
+      expect(
+        WorkspaceEntries.folderAccessDenial({
+          code,
+          platform,
+          homeDirectory: "/Users/me",
+          folder,
+        }),
+      ).toBe(expected);
+    });
+
     it.effect("orders directories with numeric-aware names", () =>
       Effect.gen(function* () {
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;

@@ -44,6 +44,7 @@ import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
+  folderAccessDeniedText,
   getFilesystemBrowsePath,
   resolveFilesystemReadAccess,
 } from "@t3tools/client-runtime/state/filesystem";
@@ -1170,6 +1171,7 @@ function FolderBrowser(props: {
     browseState.data?.entries ?? [],
     browseFilterQuery,
   );
+  const accessDeniedText = folderAccessDeniedText(browseState.data, false, messages);
   const gt = useGT();
 
   return (
@@ -1190,6 +1192,7 @@ function FolderBrowser(props: {
       ) : (
         <ErrorBanner message={browseState.error} />
       )}
+      {accessDeniedText === null ? null : <ErrorBanner message={accessDeniedText} />}
       <ListSection>
         {fileAccess.isPending || (browseState.isPending && browseState.data === null) ? (
           <View className="items-center py-5">

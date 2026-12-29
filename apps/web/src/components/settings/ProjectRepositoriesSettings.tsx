@@ -27,6 +27,7 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { textDirection } from "../../textDirection";
 import { getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
+import { FolderAccessNotice } from "../FolderAccessNotice";
 import { resolveTrackedFolderInput, trackedFolderDisplayPath } from "./trackedFolders.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -367,6 +368,13 @@ function AddTrackedFolderDialog(props: {
                 <p role="status" className="px-2 py-1.5 text-sm text-muted-foreground">
                   <T>Loading folders…</T>
                 </p>
+              ) : browseQuery.data?.accessDenied !== undefined ? (
+                <FolderAccessNotice
+                  environmentId={props.environmentId}
+                  listing={browseQuery.data}
+                  onRefresh={browseQuery.refresh}
+                  className="px-2 py-1.5"
+                />
               ) : hiddenCount > 0 ? (
                 <p className="px-2 py-1.5 text-xs text-muted-foreground">
                   <T>

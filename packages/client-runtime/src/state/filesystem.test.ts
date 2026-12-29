@@ -4,6 +4,7 @@ import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@t3tools/co
 import {
   createBrowseNavigationCoordinator,
   filterFilesystemBrowseEntries,
+  folderAccessDeniedText,
   getFilesystemBrowsePath,
   getFilesystemBrowseTabCompletion,
   resolveFilesystemReadAccess,
@@ -222,5 +223,18 @@ describe("browse entry filtering", () => {
       decomposed,
     );
     expect(filterFilesystemBrowseEntries(composed, "cafe\u0301").visibleEntries).toEqual(composed);
+  });
+});
+
+describe("folder access text", () => {
+  it("names the refused folder and stays quiet for a readable one", () => {
+    const parentPath = "/Users/me/Desktop";
+    expect(folderAccessDeniedText({ parentPath }, true)).toBeNull();
+    expect(folderAccessDeniedText({ parentPath, accessDenied: "files-and-folders" }, true)).toBe(
+      "Agent-Native can't open the Desktop folder. Allow it in System Settings.",
+    );
+    expect(folderAccessDeniedText({ parentPath, accessDenied: "files-and-folders" }, false)).toBe(
+      "Agent-Native can't open the Desktop folder. Allow it in System Settings on that Mac.",
+    );
   });
 });
