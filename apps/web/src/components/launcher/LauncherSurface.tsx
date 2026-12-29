@@ -784,14 +784,16 @@ export function LauncherSurface({
   useEffect(() => {
     if (!hasSource) return;
     const restore = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, true);
-    const trial = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
+    const reopen = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
     const stop = subscribeTrialEnds((id) => restoreOpenTab(id, false));
     window.addEventListener("launcher-restore-blank", restore);
-    window.addEventListener("launcher-trial-ended", trial);
+    window.addEventListener("launcher-trial-ended", reopen);
+    window.addEventListener("launcher-edition-switched", reopen);
     return () => {
       stop();
       window.removeEventListener("launcher-restore-blank", restore);
-      window.removeEventListener("launcher-trial-ended", trial);
+      window.removeEventListener("launcher-trial-ended", reopen);
+      window.removeEventListener("launcher-edition-switched", reopen);
     };
   }, [restoreOpenTab]);
   const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
