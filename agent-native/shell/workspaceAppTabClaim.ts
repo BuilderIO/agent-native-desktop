@@ -1,4 +1,4 @@
-import type { WorkspaceAppTabClaimResult } from "@t3tools/contracts";
+import type { WorkspaceAppTabClaimResult } from "@t3tools/contracts/agentNativeApps";
 
 // Serialized into the guest; it must use only its arguments and browser globals.
 // Outside any tab, `navigate` and `view-screen` act on the app's last-used tab, recorded only

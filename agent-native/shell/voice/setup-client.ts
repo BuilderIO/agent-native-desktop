@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopVoiceSetupCommand } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopVoiceSetupCommand } from "@t3tools/contracts/ipc";
 import type { VoiceSetupHost } from "./onboarding";
 
 export function createVoiceSetupClient(

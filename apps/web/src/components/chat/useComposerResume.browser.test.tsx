@@ -1,6 +1,7 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -42,6 +43,7 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 }
 
 function ResumeButton(props: {
+  readonly build?: Parameters<typeof useComposerResume>[0]["build"];
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
 }) {
@@ -50,8 +52,9 @@ function ResumeButton(props: {
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
     activeThread: { id: threadA, interactionMode: "plan" } as never,
-    transportRetry: true,
-    resumableRunId: RunId.make("run:disconnected"),
+    build: props.build,
+    transportRetry: !props.build,
+    resumableRunId: props.build ? null : RunId.make("run:disconnected"),
     canResume: true,
     isSendBusy: false,
     isRevertingCheckpoint: false,
@@ -95,3 +98,50 @@ it("continues on the resumed thread's model after the composer moves to another 
   await screen.getByRole("button", { name: "Resume" }).click();
   expect(persistSettings).toHaveBeenCalledTimes(1);
 });
+
+it.each([true, false])(
+  "uses the selected AI for a held build and after Stop (Connect AI: %s)",
+  async (connect) => {
+    const { startedTurn } = setup();
+    const composerRef: ComposerHandleRef = {
+      current: composerShowing(connect ? threadAModel : threadBModel),
+    };
+    const held = RunId.make("held");
+    await using screen = await render(
+      <ResumeButton
+        composerRef={composerRef}
+        persistSettings={async () => AsyncResult.success(undefined)}
+        build={{
+          held,
+          expectedRun: null,
+          connect: connect
+            ? async () => {
+                composerRef.current = composerShowing(threadBModel);
+                return true;
+              }
+            : undefined,
+        }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Resume" }).click();
+    expect(await startedTurn.promise).toEqual({
+      threadId: threadA,
+      runId: held,
+      modelSelection: threadBModel,
+    });
+    const stopped = setup();
+    await screen.rerender(
+      <ResumeButton
+        composerRef={composerRef}
+        persistSettings={async () => AsyncResult.success(undefined)}
+        build={{ held: undefined, expectedRun: held, connect: undefined }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Resume" }).click();
+    expect(await stopped.startedTurn.promise).toMatchObject({
+      threadId: threadA,
+      expectedStoppedRunId: held,
+      modelSelection: threadBModel,
+    });
+  },
+);

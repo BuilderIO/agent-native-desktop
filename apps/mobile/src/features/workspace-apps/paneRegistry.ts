@@ -2,7 +2,7 @@ import {
   sameWorkspaceAppView,
   workspaceAppDestination,
   workspaceAppLocationMatches,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceAppPath";
 
 import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
 import type { PaneGuest, PaneHost } from "./paneRequest";

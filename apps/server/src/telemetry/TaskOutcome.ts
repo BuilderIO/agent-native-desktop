@@ -1,5 +1,9 @@
 import type { CallFailure } from "../mcp/ToolFailures.ts";
-import { ModPublishBlockReason, NOT_APPLIED_OUTCOME, NotAppliedReason } from "@t3tools/contracts";
+import {
+  ModPublishBlockReason,
+  NOT_APPLIED_OUTCOME,
+  NotAppliedReason,
+} from "@t3tools/contracts/agentNativeApps";
 import * as Schema from "effect/Schema";
 
 // What a tool call tried to do, and what the app observed afterwards. Only closed enums leave

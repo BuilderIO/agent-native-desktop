@@ -6,7 +6,8 @@ import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom } from "~/state/server";
-import { useServerUpdate } from "../ServerUpdateAction";
+import { ServerUpdateErrorText, useServerUpdate } from "../ServerUpdateAction";
+import { RestartActionLabel } from "../desktopUpdate.toast";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -48,7 +49,7 @@ function useUpdateRunMachineViews(
   );
   return run.machines.map((machine, index) => ({
     machine,
-    status: resolveUpdateRunMachineStatus(machine, run.phase, updateStates[index]!),
+    status: resolveUpdateRunMachineStatus(machine, updateStates[index]!),
     restoredRetry: resolveRestoredRetry(machine, current, m),
   }));
 }
@@ -82,12 +83,14 @@ export function SidebarUpdateCapsule({
   local,
   icon,
   onRestart,
+  preparingRestart,
 }: {
   readonly run: UpdateEverythingRun;
   /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
   readonly current: ReadonlyArray<UpdateEverythingMachine>;
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
+  readonly preparingRestart: boolean;
   readonly onRestart?: () => Promise<void>;
 }) {
   const machines = useUpdateRunMachineViews(run, current);
@@ -97,6 +100,7 @@ export function SidebarUpdateCapsule({
   const now = useNow(run.phase === "countdown" ? 1_000 : hasActiveMachine ? 30_000 : null);
   const gt = useGT();
   const m = useMessages();
+  const preparingLabel = preparingRestart ? gt`Preparing to restart...` : undefined;
   const view = describeUpdateCapsule(run, machines, local, now, m);
   const updateServer = useServerUpdate();
   const failed = machines.some(({ status }) => status === "failed");
@@ -135,7 +139,8 @@ export function SidebarUpdateCapsule({
             <button
               type="button"
               aria-label={
-                view.slow ? `${view.label} ${view.slow.status} ${view.slow.elapsed}` : view.label
+                preparingLabel ??
+                (view.slow ? `${view.label} ${view.slow.status} ${view.slow.elapsed}` : view.label)
               }
               className="absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
             />
@@ -149,10 +154,12 @@ export function SidebarUpdateCapsule({
               <span aria-hidden="true" className="min-w-0 flex-1 overflow-hidden">
                 {compactCountdown}
               </span>
-              <span className="min-w-max basis-full">{view.label}</span>
+              <span className="min-w-max basis-full">{preparingLabel ?? view.label}</span>
             </span>
           ) : (
-            <span className={cn(view.tone === "failed" && "text-destructive")}>{view.label}</span>
+            <span className={cn(view.tone === "failed" && "text-destructive")}>
+              {preparingLabel ?? view.label}
+            </span>
           )}
           {view.slow ? (
             <span className="text-warning tabular-nums"> {view.slow.elapsed}</span>
@@ -199,15 +206,25 @@ export function SidebarUpdateCapsule({
               <span>
                 <T>This app</T>
               </span>
-              <Button size="xs" variant="outline" onClick={() => void onRestart()}>
-                <T>Restart to update</T>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={preparingRestart}
+                aria-busy={preparingRestart || undefined}
+                aria-label={preparingLabel}
+                title={preparingLabel}
+                onClick={() => void onRestart()}
+              >
+                <RestartActionLabel label={<T>Restart to update</T>} pending={preparingRestart} />
               </Button>
             </div>
           ) : null}
           {machines.map(({ machine, status }) => (
             <div key={machine.environmentId} className="flex min-w-0 flex-col">
               <div className="flex items-center justify-between gap-3">
-                <span className="truncate">{machine.label}</span>
+                <span dir="auto" className="truncate">
+                  {machine.label}
+                </span>
                 <span
                   className={cn(
                     "shrink-0 tabular-nums",
@@ -221,7 +238,9 @@ export function SidebarUpdateCapsule({
                 </span>
               </div>
               {machine.failure !== null ? (
-                <span className="break-words text-muted-foreground">{machine.failure}</span>
+                <span className="break-words text-muted-foreground">
+                  <ServerUpdateErrorText message={machine.failure} />
+                </span>
               ) : null}
             </div>
           ))}

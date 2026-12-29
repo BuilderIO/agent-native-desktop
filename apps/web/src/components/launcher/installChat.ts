@@ -1,5 +1,5 @@
 import { hideWorkspaceApp } from "@agent-native/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { flushSync } from "react-dom";
 import {
   acquireById,
@@ -28,6 +28,7 @@ export async function acquireFromChat(
   app: string,
   action: AppAcquireAction,
   visible: () => boolean,
+  front = false,
 ) {
   const claim = action === "get" ? claimInstallApp(thread, app) : undefined;
   if (
@@ -38,7 +39,7 @@ export async function acquireFromChat(
   )
     return { status: "unavailable" as const };
   if (!claim && !visible()) return { status: "unavailable" as const };
-  const result = claim ? await claim(visible) : await acquireById(app, action, visible);
+  const result = claim ? await claim(visible) : await acquireById(app, action, visible, front);
   if (
     result.status !== "opened" ||
     ("external" in result && result.external) ||

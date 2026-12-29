@@ -1,49 +1,33 @@
 {
   "eb7a98801da6a8d7": "이 T3 홈을 사용할 수 없습니다",
   "a296e790f9a214aa": [["requestedApp"], "(으)로 전환하시겠습니까?"],
-  "0ce4afa127b42905": [
-    "전환하면 ",
-    ["runningApp"],
-    "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."
-  ],
+  "0ce4afa127b42905": ["전환하면 ", ["runningApp"], "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."],
   "ca6445ddae9080f7": [["requestedApp"], "(으)로 전환"],
   "a1f25b9eb19f653d": [["requestedApp"], "(으)로 전환할 수 없습니다"],
   "e596d72661bcd5cc": "앱이 여전히 설치되어 있고 앱을 열 권한이 있는지 확인하세요.",
-  "bc6141a0927f0417": [
-    "이 메시지 후 ",
-    ["runningApp"],
-    "이(가) 종료됩니다. 계속하려면 ",
-    ["requestedApp"],
-    "을(를) 직접 여세요."
-  ],
+  "bc6141a0927f0417": ["이 메시지 후 ", ["runningApp"], "이(가) 종료됩니다. 계속하려면 ", ["requestedApp"], "을(를) 직접 여세요."],
   "be9c862bf6362cf6": "index.html이 있는 빌드 폴더의 전체 경로를 입력하세요.",
   "2fcf62b16083c240": "프런트엔드 설정을 저장하지 못했습니다",
   "e65bbe9fcd576a10": "확인",
   "0d4569fb5cff90e0": "새 버전을 확인하는 중…",
-  "be924a534cb8ecc5": [
-    "버전 ",
-    ["version"],
-    "을(를) 사용할 수 있습니다. 문제가 수정되었을 수 있습니다."
-  ],
+  "be924a534cb8ecc5": ["버전 ", ["version"], "을(를) 사용할 수 있습니다. 문제가 수정되었을 수 있습니다."],
   "72dea87608e4858d": [["version"], "(으)로 업데이트"],
   "542df728e6d87def": "릴리스 페이지에서 업데이트를 확인하세요.",
   "c53bda742e62e95f": "릴리스 열기",
   "2a1bb6d6e945a5e9": "세부 정보 복사",
   "36376190a4b2e0fa": "종료",
   "8ac85f6f6b935f15": "서버가 출력을 남기지 않았습니다.",
+  "7ac6c5e098aabe51": "WSL의 응답을 기다리는 동안 wslpath 시간이 초과되었습니다.",
   "4b99117c06a10209": ["버전 ", ["version"], ". 로그: ", ["logDir"]],
   "4f12f349194f1c68": "WSL 백엔드를 여전히 사용할 수 없습니다",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
+  "98f22d2462790e6b": "로컬 환경을 끌까요?",
+  "7f0ef6259df5c8b3": "백그라운드 서비스가 이미 실행 중이어서 Agent-Native가 자체 서버를 시작할 수 없습니다. 서비스는 계속 실행되며, 설정 → 환경에서 연결할 수 있습니다.",
+  "ef38662af2745542": "끄고 열기",
   "8d0e24a49eef1cd1": "개발 서버를 확인한 후 다시 시도하세요.",
   "84da4a267b180590": "이 폴더에 웹 앱을 빌드하세요. index.html이 생기면 창이 다시 로드됩니다.",
   "248cca9d2ff58753": "사용자 지정 프런트엔드를 사용할 수 없음",
   "54aa046892677e0e": "Try again",
-  "137319ec905a8959": [
-    "Agent-Native ",
-    ["version"],
-    " 버전을 사용할 수 있지만, 이 복사본은 자동으로 설치할 수 없습니다."
-  ],
-  "4ce854c0a6f7805e": "업데이트를 시작할 수 없었습니다.",
   "986a47a9a75b3176": "기본 제공 프런트엔드 사용",
   "90ccaf218f2b1927": "화면 기록 설정",
   "bec9cd92b8557fb9": "손쉬운 사용 설정",
@@ -92,17 +76,7 @@
   "2a756fa33474e953": "다시 시작",
   "ff98238d55935e08": "업데이트 확인 실패",
   "fd5639b545281ae6": "업데이트를 확인할 수 없습니다.",
-  "e370358afa225f8f": [
-    "이 ",
-    ["build"],
-    " 빌드는 ",
-    ["saved"],
-    " 트랙에서 스스로 업데이트할 수 없습니다. 업데이트 트랙을 다시 ",
-    ["build"],
-    "(으)로 바꾸거나, 업데이트 트랙 옆의 검토를 사용해 ",
-    ["saved"],
-    "(으)로 전환을 다시 시도하세요."
-  ],
+  "e370358afa225f8f": ["이 ", ["build"], " 빌드는 ", ["saved"], " 트랙에서 스스로 업데이트할 수 없습니다. 업데이트 트랙을 다시 ", ["build"], "(으)로 바꾸거나, 업데이트 트랙 옆의 검토를 사용해 ", ["saved"], "(으)로 전환을 다시 시도하세요."],
   "1f5f812f6dfbddce": "알 수 없는 오류가 발생했습니다. 나중에 다시 시도하세요.",
   "21f3082feec7a4a3": "업데이트를 사용할 수 없음",
   "f50c240922fc42a6": "지금은 자동 업데이트를 사용할 수 없습니다.",
@@ -114,6 +88,7 @@
   "ed6261c81e85b1be": "기타 가리기",
   "683ee862a8f20cb3": "모두 보기",
   "3b81d07d6c446645": [["appName"], " 종료"],
+  "e7526290d42a763c": [["appName"], " 열기"],
   "0d91c5bf1f88e860": "파일",
   "3d4f5cfdfbc1ee83": "개발자 도구 닫기",
   "2fc9e196cf9b50a6": "창 닫기",
@@ -170,37 +145,20 @@
   "c38ec1ad5100c82e": "수동 업데이트 필요",
   "50423d47fe8e463f": "이 복사본은 업데이트를 설치할 수 없습니다. AppImage를 직접 실행하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요.",
   "9836bb67559ddebc": "다운로드 페이지 열기",
+  "137319ec905a8959": ["Agent-Native ", ["version"], " 버전을 사용할 수 있지만, 이 복사본은 자동으로 설치할 수 없습니다."],
+  "4ce854c0a6f7805e": "업데이트를 시작할 수 없었습니다.",
   "6e7798289862fb9f": "Agent-Native failed to start",
   "ba9ba992a9dd6fe7": "이 기기, LAN 또는 테일넷에서 실행 중인 Agent-Native 개발 서버의 루트 URL을 입력하세요.",
   "ee5d8706df777bf6": "Older version of Agent-Native found",
-  "8f9fde562fce7c4f": [
-    "An older Agent-Native app is still installed at ",
-    ["path"],
-    " and can conflict with sign-in and links. Move it to Trash?"
-  ],
+  "8f9fde562fce7c4f": ["An older Agent-Native app is still installed at ", ["path"], " and can conflict with sign-in and links. Move it to Trash?"],
   "f57ea5fc5cc3c944": "Move to Trash",
   "210e4b7691189b73": "Keep Both",
   "c80cf86e2ab77a3e": "Couldn't move the older Agent-Native to Trash",
   "125fc63e3b431eac": ["Drag ", ["path"], " to the Trash in Finder instead."],
-  "3f80f4696c582ea7": [
-    "Downloading ",
-    ["version"],
-    ". Agent-Native restarts when the download is done."
-  ],
-  "4da083522ab777d6": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). Agent-Native restarts when the download is done."
-  ],
+  "3f80f4696c582ea7": ["Downloading ", ["version"], ". Agent-Native restarts when the download is done."],
+  "4da083522ab777d6": ["Downloading ", ["version"], " (", ["percent"], "%). Agent-Native restarts when the download is done."],
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fd6c3037c1484342": [
-    "Version ",
-    ["version"],
-    ". Agent-Native tries again in the background. Logs: ",
-    ["logDir"]
-  ],
+  "fd6c3037c1484342": ["Version ", ["version"], ". Agent-Native tries again in the background. Logs: ", ["logDir"]],
   "fa395b40c1f9ac76": "Agent-Native could not start",
   "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
@@ -211,26 +169,8 @@
     ["flag"],
     "` to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "ff8eaf7fd6f4c92d": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "94157bf8edb7cd8b": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
+  "ff8eaf7fd6f4c92d": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "94157bf8edb7cd8b": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
   "26badf26189f30c4": [
     "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
     ["pid"],
@@ -264,11 +204,7 @@
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
-  "9f657372840b193e": [
-    "The source checkout and build cache need about ",
-    ["size"],
-    " GB of free space during setup."
-  ],
+  "9f657372840b193e": ["The source checkout and build cache need about ", ["size"], " GB of free space during setup."],
   "2b075daccabfe6c3": "Your installed editor stays available if setup fails.",
   "78248206321c9ee8": [["name"], "에는 Apple 개발자 도구가 필요합니다"],
   "7595ac6dbad659d2": "무료이며 Apple 설치 프로그램이 다운로드합니다. 준비되면 설정이 자동으로 계속됩니다.",
@@ -290,11 +226,7 @@
   "ca9a878d9b5b286f": "대신 이 사서함의 사본을 사용할까요?",
   "40d33eaafd005d27": "현재 사서함은 이 Mac에 보관됩니다.",
   "9a4bf5d87cee109b": "사본 사용",
-  "3c444a014b6744ca": [
-    "@",
-    ["account"],
-    "을(를) 신뢰하는 경우에만 설치하세요. 이 코드는 독립적으로 검토되지 않았습니다. 커뮤니티 코드는 앱의 모든 부분을 변경할 수 있습니다. 파일을 읽거나 명령을 실행하거나 인터넷으로 데이터를 전송할 수 있습니다."
-  ],
+  "3c444a014b6744ca": ["@", ["account"], "을(를) 신뢰하는 경우에만 설치하세요. 이 코드는 독립적으로 검토되지 않았습니다. 커뮤니티 코드는 앱의 모든 부분을 변경할 수 있습니다. 파일을 읽거나 명령을 실행하거나 인터넷으로 데이터를 전송할 수 있습니다."],
   "db7af60c99ab5b4a": "이 파일을 공유한 사람을 신뢰하는 경우에만 설치하세요. 이 코드는 독립적으로 검토되지 않았습니다. 파일을 읽거나 명령을 실행하거나 인터넷으로 데이터를 전송할 수 있습니다.",
   "3cdc82d6554f7846": "계속",
   "6cc2f8bec5d5ada7": ["GitHub에서 “", ["name"], "”을(를) 설치할까요?"],
@@ -314,12 +246,7 @@
   "02a70e6c2b888c93": "Check your default browser, then try signing in with Google again.",
   "ba3dbebe6cf012b3": "Allow Agent-Native in System Settings › Privacy & Security, then restart Agent-Native.",
   "a452b38deec4c4c6": "Check your internet connection or try again later.",
-  "92254e5f903f9fb6": [
-    ["appName"],
-    " ",
-    ["version"],
-    " is currently the newest version available."
-  ],
+  "92254e5f903f9fb6": [["appName"], " ", ["version"], " is currently the newest version available."],
   "5ab8b4240439e421": "An update is already in progress.",
   "5e171e1dcaddfd6a": ["Agent-Native ", ["version"], "을(를) 사용할 수 있습니다."],
   "230f9f5c34363742": ["A new version of ", ["appName"], " is available."],
@@ -330,10 +257,7 @@
   "93a39494d5d371fc": [["appName"], " ", ["version"], " is already downloading."],
   "74f47fb1cc69e54b": ["A new version of ", ["appName"], " is ready to install."],
   "81ebc27c4e7ed076": [["appName"], " ", ["version"], " is ready to install."],
-  "bf9b1af0f57128a6": [
-    ["appName"],
-    " will restart to install it. Any running tasks will be interrupted."
-  ],
+  "bf9b1af0f57128a6": [["appName"], " will restart to install it. Any running tasks will be interrupted."],
   "c5ca44b6561f8bc3": "Export Diagnostics...",
   "46e53bb2fcd1ac70": "시작할 때 이 프런트엔드를 불러옵니다. 보기 메뉴에서 언제든지 되돌릴 수 있습니다.",
   "429c98ac058dbfbd": "Some chat images are not saved yet. Cancel to keep them, or discard them.",
@@ -357,13 +281,25 @@
   "9175cedbc2313d03": "MailCraft가 시작되지 않았습니다.",
   "7e04e60a0cb07fe1": "이 사서함을 열려면 MailCraft 창을 확인하세요.",
   "4bbb11548da542ca": ["‘", ["title"], "’을(를) 설치하고 열까요?"],
-  "b74ff81ebe31cd50": [
-    "앱 출처는 ",
-    ["repo"],
-    "입니다. 앱과 모드를 모두 신뢰하는 경우에만 계속하세요. 설정 중에 패키지가 설치되고 컴퓨터에서 앱이 실행될 수 있습니다."
-  ],
+  "b74ff81ebe31cd50": ["앱 출처는 ", ["repo"], "입니다. 앱과 모드를 모두 신뢰하는 경우에만 계속하세요. 설정 중에 패키지가 설치되고 컴퓨터에서 앱이 실행될 수 있습니다."],
   "37ae56b8d455fd5f": "설정 중에 패키지가 설치되고 컴퓨터에서 앱이 실행될 수 있습니다.",
   "8c07620cb9b63c81": "최신 안전 검사 없이 계속하시겠어요?",
   "3c254ecc5803d302": "저장된 차단 앱 목록을 확인했습니다. 최근에 차단된 앱은 목록에 없을 수 있습니다. 출처를 신뢰하는 경우에만 계속하세요.",
-  "bc766e3da52d186f": "이 앱이 차단되었는지 확인할 수 없습니다. 출처를 신뢰하는 경우에만 계속하세요."
+  "bc766e3da52d186f": "이 앱이 차단되었는지 확인할 수 없습니다. 출처를 신뢰하는 경우에만 계속하세요.",
+  "e060a036056d35cb": "Microsoft에서 로그인을 거부했습니다. To Do에서 작업을 내보내거나 나중에 다시 시도하세요.",
+  "c1264cf6d5dd02c4": "로그인이 취소되었습니다.",
+  "9111f688822fb8ef": "Microsoft To Do 목록을 읽을 수 없습니다. 나중에 다시 시도하세요.",
+  "0c5b621c8a7db2a8": "이미 Microsoft 로그인이 진행 중입니다.",
+  "2235ab7735d996e7": "Microsoft To Do 가져오기 시간이 초과되었습니다. 다시 시도하세요.",
+  "e15c79c2f5ed0f22": "계속하려면 ‘Microsoft로 로그인’을 선택하세요.",
+  "07354fa4fd996e21": "Microsoft 로그인에 실패했습니다.",
+  "f96fd64df2ab2651": "이 버전에서는 Microsoft 로그인을 사용할 수 없습니다.",
+  "e6dbcb1f0ba532af": "유효하지 않은 로그인 링크입니다.",
+  "767e3b24cdb94f9d": "로그인이 완료되지 않았습니다. 이 탭을 닫아도 됩니다.",
+  "648572415646fa97": "로그인했습니다. 이 탭을 닫고 앱으로 돌아가세요.",
+  "444b911c0f1addfb": "로그인 시간이 초과되었습니다. 다시 시도하세요.",
+  "9b94fea37859ad13": "열려 있는 앱이 재시작을 막았습니다. 작업을 저장하고 다시 시도하세요.",
+  "c41fac85bb423877": "Desktop이 종료되지 않았습니다. 작업을 저장하고 다시 시작해 보세요.",
+  "d35e15e79ab8b8eb": "제목 없는 스레드",
+  "fb3e75ac436e176f": "Desktop에서 업데이트를 설치할 수 없습니다. 다시 시도하세요."
 }

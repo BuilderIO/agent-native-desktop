@@ -1,10 +1,6 @@
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  SpeechCleanupScope,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { SpeechCleanupScope } from "@t3tools/contracts/speech";
 import { createContext, useContext } from "react";
 
 export type CleanupOwner =

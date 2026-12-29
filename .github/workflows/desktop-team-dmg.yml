@@ -62,6 +62,8 @@ jobs:
             notecraft,
             mailcraft,
             lightcraft,
+            designcraft,
+            cadcraft,
             pdfcraft,
           ]
     steps:
@@ -76,7 +78,7 @@ jobs:
         id: dist
         with:
           path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
-          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/upstream/mods/build.sh', format('agent-native/upstream/mods/{0}/*.patch', matrix.app)) }}
+          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/upstream/mods/build.sh', 'agent-native/upstream/mods/shared/*.patch', format('agent-native/upstream/mods/{0}/*.patch', matrix.app)) }}
       - if: steps.dist.outputs.cache-hit != 'true'
         run: |
           toolchain=1.100.0
@@ -144,6 +146,15 @@ jobs:
             done
             find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
             find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
+          elif [[ "${{ matrix.app }}" == designcraft || "${{ matrix.app }}" == cadcraft ]]; then
+            app="${{ matrix.app }}"
+            version=0.22.0
+            if [[ "$app" == cadcraft ]]; then version=0.21.0; fi
+            test "$(cat VERSION)" = "$version"
+            grep -Fq "id=\"${app}_canvas\"" index.html
+            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
           elif [[ "${{ matrix.app }}" == lightcraft ]]; then
             test "$(cat VERSION)" = 0.23.0
             grep -Fq 'id="lightcraft_canvas"' index.html
@@ -264,20 +275,29 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
           header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          # A stalled connection once held a release for 37 minutes. Give up after a minute without data.
+          # A Linux fetch outlasted Git's low-speed check. Leave room for three attempts
+          # and checkout within ten minutes. Only rely on GNU timeout on Ubuntu.
           fetch_commit() {
-            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            local cmd=(git --config-env=http.extraheader=AUTH_HEADER -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --depth=2 origin "$GITHUB_SHA")
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              cmd=(timeout --kill-after=10s 150s "${cmd[@]}")
+            fi
+            AUTH_HEADER="$header" "${cmd[@]}"
           }
           attempt=1
           while true; do
             if failure=$(fetch_commit 2>&1); then
               break
+            else
+              status=$?
             fi
             printf '%s\n' "$failure" >&2
-            # Retry interrupted transfers up to three attempts. A bad ref or denied access must fail immediately.
-            if (( attempt >= 3 )) || ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host|Operation too slow' <<< "$failure"; then
+            if [[ "$RUNNER_OS" == Linux && "$status" == 124 ]]; then
+              echo "Fetch attempt $attempt timed out after 150 seconds" >&2
+            elif ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host|Operation too slow' <<< "$failure"; then
               exit 1
             fi
+            if (( attempt >= 3 )); then exit 1; fi
             if (( attempt == 1 )); then sleep 5; else sleep 15; fi
             attempt=$((attempt + 1))
           done
@@ -508,6 +528,11 @@ jobs:
           diff -rq agent-native/upstream/mods/notecraft "$resources/editor-mods/notecraft"
           test -s "$resources/editor-mods/mailcraft/001-save-mailbox-web.patch"
           diff -rq agent-native/upstream/mods/mailcraft "$resources/editor-mods/mailcraft"
+          for editor in designcraft cadcraft shared; do
+            test -s "$resources/editor-mods/$editor/001-file-window.patch"
+            diff -rq "agent-native/upstream/mods/$editor" "$resources/editor-mods/$editor"
+          done
+          test -s "$resources/editor-mods/lightcraft/004-file-window.patch"
           test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
           test -s "$resources/editor-mods/lightcraft/002-toast-contrast.patch"
           test -s "$resources/editor-mods/lightcraft/003-export-downloads.patch"
@@ -668,7 +693,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,deckcraft,wordcraft,notecraft,mailcraft,lightcraft,pdfcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,deckcraft,wordcraft,notecraft,mailcraft,lightcraft,designcraft,cadcraft,pdfcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases

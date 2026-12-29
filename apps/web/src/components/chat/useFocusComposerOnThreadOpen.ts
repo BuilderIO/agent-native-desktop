@@ -1,7 +1,8 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect } from "react";
 
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
+import { canReturnFocusTo, requestWorkspaceFocus } from "../../lib/workspaceFocus";
 
 /** Restores thread focus as soon as the composer mounts. */
 export function useFocusComposerOnThreadOpen(
@@ -16,7 +17,7 @@ export function useFocusComposerOnThreadOpen(
     if (!threadRef || !enabled || !root) return;
     return restoreFocusOnThreadEnter(threadRef, {
       root,
-      focusComposer: () => {
+      focusComposer: (sideChatId) => {
         // Keep focus on a sidebar rename input, the draft project picker trigger, or a launcher app iframe.
         const active = root.ownerDocument.activeElement;
         if (
@@ -28,6 +29,18 @@ export function useFocusComposerOnThreadOpen(
         // A quick New tab click or the first keystroke can beat the scheduled focus.
         if (active?.closest('[data-testid="app-pane-picker"], [data-testid="composer-editor"]'))
           return;
+        // Thread pop-outs leave conversation tabs in the main window.
+        if (sideChatId && root.ownerDocument === document) {
+          if (window.matchMedia("(pointer: coarse)").matches) return;
+          const selector = `[data-side-chat-pane="${CSS.escape(sideChatId)}"] [data-workspace-area="composer"] [contenteditable="true"]`;
+          const editor = document.querySelector<HTMLElement>(selector);
+          if (editor && canReturnFocusTo(editor)) {
+            editor.focus({ preventScroll: true });
+            if (document.activeElement === editor) return;
+          }
+          requestWorkspaceFocus({ area: "panel", selector });
+          return;
+        }
         focusComposer();
       },
     });

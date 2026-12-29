@@ -35,6 +35,7 @@ import { LaunchTile } from "./LaunchTile";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { splitLauncherError } from "./launcherError";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
 type App = ArtcraftApp | ShellAppEntry;
@@ -139,7 +140,7 @@ export function AppPanePicker({
           }
           return;
         }
-      } else await acquire(app, "open", undefined, retry);
+      } else await acquire(app, isExternalNativeApp(app) ? "storeOpen" : "open", undefined, retry);
       if (activeEditor() !== app.id) return;
       hideWorkspaceApp();
       if (follow) {

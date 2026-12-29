@@ -2,10 +2,9 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   AlwaysOnBotId,
   AlwaysOnFeedItemId,
-  EnvironmentId,
-  ThreadId,
   type AlwaysOnFeedItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

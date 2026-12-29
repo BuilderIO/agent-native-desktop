@@ -1,4 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
+import { microsoftTodoHtml, todoImportScript } from "./MicrosoftTodoPage.ts";
+import { connectionFailure } from "@agent-native/shell/storeDownload";
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   productivityConnections,
   rewritePluginRunner,
@@ -6,7 +9,12 @@ import {
 } from "./SuperProductivityAssets.ts";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
-import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
+import type { createMicrosoftTodoImport } from "./MicrosoftTodoImport.ts";
+import {
+  productivityRequestGate,
+  PRESENTON_FRAME_HEADER,
+  presentonRequestGate,
+} from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -124,6 +132,7 @@ export interface LauncherPackageHooks {
     id: string,
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
+  readonly todoImport?: ReturnType<typeof createMicrosoftTodoImport>;
   readonly posthogHost?: PosthogHost;
   readonly desktopVersion?: string;
 }
@@ -637,8 +646,7 @@ async function download(
 ) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-  const response = await fetch(release.url, {
+  const response = await fetchStoreDownload(release.url, {
     credentials: "omit",
     signal,
   });
@@ -683,6 +691,7 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly original?: boolean;
   readonly bundledPlugins?: () => Promise<import("./EditorStock.ts").BundledStock | undefined>;
   readonly handleRuntime?: ((request: Request) => Promise<Response>) | undefined;
   readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
@@ -1162,7 +1171,12 @@ export function createLauncherPackages(
             transfer?.signal,
             current ? undefined : transfer?.beforeApply,
           ).catch((cause: unknown) => {
-            if (!release.teamOnly || transfer?.signal.aborted) throw cause;
+            if (
+              !release.teamOnly ||
+              transfer?.signal.aborted ||
+              (cause instanceof Error && connectionFailure(cause.message))
+            )
+              throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
         // A closed tab only speaks for its window. Check every frame after the download,
@@ -1367,6 +1381,7 @@ export function createLauncherPackages(
         mounted.get(id)?.close();
         mounted.delete(id);
         // Removing the app ends its PostHog session instead of leaving a token behind.
+        if (id === "super-productivity") hooks?.todoImport?.cancel();
         if (id === "posthog") await hooks?.posthogHost?.signOut();
         if (directory) await NodeFSP.rm(directory, { recursive: true, force: true });
       };
@@ -1381,6 +1396,17 @@ export function createLauncherPackages(
       const url = new URL(request.url);
       const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
       if (!id || url.protocol !== scheme) return new Response(null, { status: 404 });
+      if (id === "super-productivity" && url.pathname.startsWith("/_todo/")) {
+        const attempt = /^\/_todo\/([0-9a-f-]{36})$/.exec(url.pathname)?.[1];
+        if (!attempt || !hooks?.todoImport || !productivityRequestGate.authorize(request))
+          return new Response(null, { status: 403 });
+        if (request.method === "DELETE") {
+          hooks.todoImport.cancel(attempt);
+          return new Response(null, { status: 204 });
+        }
+        if (request.method !== "POST") return new Response(null, { status: 405 });
+        return hooks.todoImport.start(attempt, request.signal);
+      }
       const runtimeRequest =
         id === "presenton" || (id === "opendesign" && isOpenDesignBackendPath(url.pathname));
       // Only the application gateways accept writes. Edition assets stay read-only.
@@ -1459,6 +1485,7 @@ export function createLauncherPackages(
           });
         }
         const script =
+          (id === "super-productivity" ? todoImportScript() : "") +
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
@@ -1468,11 +1495,11 @@ export function createLauncherPackages(
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
-          (app ? editorDirtyScript(url, app, origin) : "") +
+          (app ? editorDirtyScript(url, app, origin, edition) : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
           editorPrintScript(id, origin) +
-          (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
+          (app ? (figcraftTabsScript(url, app, origin, edition) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;
@@ -1609,10 +1636,7 @@ export function createLauncherPackages(
               id === "super-productivity" &&
               name === "assets/bundled-plugins/ms-todo-import/index.html"
             ) {
-              // The web edition has no registered Microsoft callback. Keep the
-              // importer in its normal frame without offering a broken popup.
-              content =
-                '<main class="page"><h1>Import from Microsoft To Do</h1><p>Microsoft sign-in is not available in this version yet.</p></main>';
+              content = microsoftTodoHtml(new TextDecoder().decode(data));
             } else if (id === "super-productivity" && name.endsWith(".js") && edition.verifyAsset) {
               // Only transform bytes that passed the edition or pinned stock check above.
               if (

@@ -1,4 +1,4 @@
-import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
+import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts/desktopHandoff";
 import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
@@ -10,6 +10,7 @@ import {
   POSTHOG_MCP_DISCOVERY_FILE,
   startPosthogMcpProxy,
 } from "../../electron/PosthogMcpProxy.ts";
+import { createMicrosoftTodoImport } from "../../electron/MicrosoftTodoImport.ts";
 import { posthogRequestGate } from "../../electron/PosthogRequestGate.ts";
 import { createPosthogSecretStore } from "../../electron/PosthogSecretStore.ts";
 import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
@@ -162,6 +163,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const safeStorage = yield* Effect.serviceOption(ElectronSafeStorage.ElectronSafeStorage);
   const shell = yield* Effect.serviceOption(ElectronShell.ElectronShell);
   const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
+  const openExternal = (url: string) =>
+    Option.isSome(shell) ? runHost(shell.value.openExternal(url)) : Promise.resolve(false);
+  const todoImport = createMicrosoftTodoImport({ openExternal });
+  yield* Effect.addFinalizer(() => Effect.sync(() => todoImport.cancel()));
   const posthogAuth = createPosthogAuth({
     store: createPosthogSecretStore(
       directory,
@@ -173,8 +178,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           }
         : undefined,
     ),
-    openExternal: (url) =>
-      Option.isSome(shell) ? runHost(shell.value.openExternal(url)) : Promise.resolve(false),
+    openExternal,
     configuredClients: () => readPosthogClientIds(process.env),
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => posthogAuth.close()));
@@ -193,6 +197,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
     ...(Option.isSome(environment) ? { desktopVersion: environment.value.appVersion } : {}),
     posthogHost,
+    todoImport,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     isOpen: (id) => isOpen?.(id) ?? false,

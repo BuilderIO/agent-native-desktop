@@ -3,7 +3,7 @@ import type {
   DesktopBridge,
   DesktopUpdateActionResult,
   DesktopUpdateState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 
@@ -253,21 +253,23 @@ export async function installDesktopUpdate(
   bridge: Pick<DesktopBridge, "installUpdate" | "onUpdateState">,
   expectedVersion?: string,
 ): Promise<DesktopUpdateActionResult> {
-  let awaitingFailure = false;
-  let reportFailure: (state: DesktopUpdateState) => void = () => {};
-  const failure = new Promise<DesktopUpdateState>((resolve) => {
-    reportFailure = resolve;
-  });
+  const recovery = Promise.withResolvers<DesktopUpdateState>();
+  let early: DesktopUpdateState | undefined;
+  let replied = false;
   const unsubscribe = bridge.onUpdateState((state) => {
-    if (awaitingFailure && state.errorContext === "install") reportFailure(state);
+    const recovered = state.errorContext === "install" || state.installRecovered;
+    // A retry may first replay the old error, then clear it as preparation begins.
+    if (!replied) early = recovered ? state : undefined;
+    else if (recovered) recovery.resolve(state);
   });
   try {
     const result = await bridge.installUpdate(expectedVersion);
     if (!result.accepted || result.completed || getDesktopUpdateActionError(result) !== null) {
       return result;
     }
-    awaitingFailure = true;
-    return { ...result, state: await failure };
+    replied = true;
+    const state = early ?? (await recovery.promise);
+    return { ...result, accepted: !state.installRecovered, state };
   } finally {
     unsubscribe();
   }

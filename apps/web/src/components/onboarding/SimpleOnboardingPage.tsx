@@ -1,3 +1,4 @@
+import { readCodexSetupMode } from "@t3tools/client-runtime/provider-instance-settings";
 import { hasDesktopStore, setExploringWithoutAI } from "~/lib/appLauncher";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
@@ -7,16 +8,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import {
-  AuthProvidersManageScope,
   ProviderDriverKind,
-  type EnvironmentId,
-  type ProviderAuthState,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
-  ProviderSetupError,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderAuthState, ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
@@ -65,13 +65,10 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
-import {
-  isProviderSettingsUpdateCandidate,
-  isProviderUpdateActive,
-} from "../ProviderUpdateLaunchNotification.logic";
+import { isProviderSettingsUpdateCandidate } from "../ProviderUpdateLaunchNotification.logic";
+import { isProviderUpdateActive } from "@t3tools/client-runtime/provider-update";
 import {
   formatDesktopCallbackError,
-  readCodexSetupMode,
   settleAuthorizationPage,
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";

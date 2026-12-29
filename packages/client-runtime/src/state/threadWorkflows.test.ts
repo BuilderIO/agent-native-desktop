@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunId, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
+  heldBuildRunId,
   resolveLatestMergeBackRun,
   queuedRunMoves,
   threadCanSteer,
@@ -101,6 +103,29 @@ describe("thread workflows", () => {
       }),
     ).toBe(true);
     expect(threadSupportsProviderHandoff({ ...projection, providerThreads: [] })).toBe(false);
+  });
+
+  it("keeps provider switching after the next-turn selection moved to another provider", () => {
+    // t3_thread_configure saves the new provider before any turn runs on it.
+    const projection = {
+      thread: {
+        id: "thread",
+        activeProviderThreadId: "provider-thread",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+      },
+      runs: [{ id: "run", status: "completed" }],
+      providerSessions: [],
+      providerThreads: [
+        {
+          id: "provider-thread",
+          appThreadId: "thread",
+          providerInstanceId: "codex",
+          providerSessionId: "detached-session",
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection;
+
+    expect(threadSupportsProviderHandoff(projection)).toBe(true);
   });
 
   it("sorts queued messages and gates promotion from capabilities", () => {
@@ -290,6 +315,35 @@ describe("thread workflows", () => {
         status === "queued" ? ["Saved message"] : [],
       );
     }
+  });
+
+  it("resumes the reordered first user message only when there is no stopped build to continue", () => {
+    const projection = {
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
+      providerTurns: [],
+      providerThreads: [],
+      providerSessions: [],
+      runs: ["first", "second", "notification", "delegate"].map((id, i) => ({
+        id,
+        userMessageId: id,
+        ordinal: i + 1,
+        queuePosition: 4 - i,
+        status: "queued",
+        queueHeld: true,
+      })),
+      messages: [
+        { id: "first" },
+        { id: "second" },
+        { id: "notification", notification: {} },
+        { id: "delegate", delegatedCompletion: {} },
+      ],
+    } as never;
+    expect(heldBuildRunId(projection, undefined)).toBe("second");
+    expect(heldBuildRunId(projection, "interrupted")).toBeUndefined();
+    // A usage-limit failure must go through manual continuation before the queue can run.
+    expect(heldBuildRunId(projection, "failed")).toBeUndefined();
+    expect(heldBuildRunId(projection, "cancelled")).toBeUndefined();
   });
 
   it("hides automatic completion delivery from the visible queue", () => {

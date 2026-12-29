@@ -1,4 +1,4 @@
-import type { PublishIntentEntry } from "@t3tools/contracts";
+import type { PublishIntentEntry } from "@t3tools/contracts/telemetry";
 
 import { trackDesktopEvent } from "./analytics";
 

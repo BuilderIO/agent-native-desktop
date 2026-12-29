@@ -4,7 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { NavigationContext } from "@react-navigation/native";
-import { pipe } from "effect/Function";
+import * as FunctionUtils from "effect/Function";
 import { useGT } from "gt-react-native";
 import { use } from "react";
 
@@ -50,7 +50,7 @@ export function useAskAboutPage() {
       const scratch = await openScratch({ environmentId: target.environmentId, input: {} });
       if (scratch._tag === "Failure") {
         if (!isAtomCommandInterrupted(scratch)) {
-          pipe(
+          FunctionUtils.pipe(
             squashAtomCommandFailure(scratch),
             (failure) =>
               failure instanceof Error

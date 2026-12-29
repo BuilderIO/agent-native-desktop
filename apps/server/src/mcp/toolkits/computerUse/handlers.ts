@@ -1,4 +1,4 @@
-import { ComputerUseError } from "@t3tools/contracts";
+import { ComputerUseError } from "@t3tools/contracts/computerUse";
 import * as Effect from "effect/Effect";
 
 import * as ComputerUse from "../../../computerUse/ComputerUseService.ts";

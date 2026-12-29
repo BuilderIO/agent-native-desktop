@@ -3,7 +3,7 @@ import {
   currentAppUrlOverrides,
   LABS_ORIGIN,
 } from "@agent-native/shell/appProfile";
-import type { CustomAppPreviewMode } from "@t3tools/contracts";
+import type { CustomAppPreviewMode } from "@t3tools/contracts/customApps";
 import { isLocalPreviewAsset } from "@t3tools/shared/preview";
 import { isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
 import type { Cookie, CookiesSetDetails, Session } from "electron";

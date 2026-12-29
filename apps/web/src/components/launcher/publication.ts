@@ -1,4 +1,4 @@
-import type { AppControlResult } from "@t3tools/contracts";
+import type { AppControlResult } from "@t3tools/contracts/agentNativeApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { trackPublishCompleted } from "~/lib/publishIntent";

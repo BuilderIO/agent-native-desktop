@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Local native app install, source build and launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron process launch records timestamps.
 // oxlint-disable effecttsgo/global-timers -- Imperative Electron process launch waits briefly for the child to settle.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -227,7 +228,7 @@ const defaultRunner: Omit<MailspringRunner, "modsDir"> = {
     child.unref();
     return child;
   },
-  fetchImpl: fetch,
+  fetchImpl: fetchStoreDownload,
   nodeSearch: async () => {
     const home = NodeOS.homedir();
     const found: string[] = [];

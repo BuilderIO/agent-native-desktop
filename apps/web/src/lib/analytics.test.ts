@@ -1,14 +1,17 @@
-import { EnvironmentId, type TelemetryTrackInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { StartupSlowError } from "../environments/primary/auth";
 import * as sessionRecording from "./sessionRecording";
 import {
   classifyErrorCategory,
+  configureDesktopAnalytics,
   trackWindowError,
   routeTemplate,
   safeErrorName,
   setDesktopEventTransportForTest,
+  stopDesktopAnalytics,
   trackDesktopError,
   trackDesktopEvent,
   trackDesktopProcessExit,
@@ -48,6 +51,17 @@ describe("desktop client analytics", () => {
         properties: { plan: "claude" },
       },
     });
+  });
+
+  it("drops pending and new events when consent ends, even if it returns", () => {
+    const send = vi.fn();
+    configureDesktopAnalytics({ send, getPrimaryEnvironmentId: () => null });
+    trackDesktopEvent("onboarding.started");
+    stopDesktopAnalytics();
+    trackDesktopEvent("onboarding.started", undefined, ENV_ID);
+    configureDesktopAnalytics({ send, getPrimaryEnvironmentId: () => ENV_ID });
+    trackDesktopEvent("onboarding.skipped", undefined, ENV_ID);
+    expect(send).toHaveBeenCalledExactlyOnceWith(ENV_ID, { event: "onboarding.skipped" });
   });
 
   it("only allows known onboarding sources", () => {
@@ -99,11 +113,21 @@ describe("desktop client analytics", () => {
       ENV_ID,
     );
     trackDesktopEvent("desktop.app.install_cancelled", { stage: "agent_timeout" }, ENV_ID);
-    trackDesktopEvent("desktop.app.installed", { stage: "private detail" }, ENV_ID);
-    trackDesktopEvent("desktop.app.install_failed", { stage: "private detail" }, ENV_ID);
+    trackDesktopEvent(
+      "desktop.app.installed",
+      { stage: "private detail", downloadReason: "proxy" },
+      ENV_ID,
+    );
+    trackDesktopEvent(
+      "desktop.app.install_failed",
+      { stage: "private detail", downloadReason: "private detail" as never },
+      ENV_ID,
+    );
     trackDesktopEvent("desktop.app.install_unverified", { stage: "private detail" }, ENV_ID);
     trackDesktopEvent("desktop.app.opened", { stage: "agent_timeout" }, ENV_ID);
     expect(sent.every((input) => input.properties === undefined)).toBe(true);
+    trackDesktopEvent("desktop.app.install_failed", { downloadReason: "proxy" }, ENV_ID);
+    expect(sent.at(-1)?.properties).toEqual({ downloadReason: "proxy" });
     trackDesktopEvent(
       "desktop.app.installed",
       { source: "store", installAttempts: "private" as never, installRecovery: "private" as never },

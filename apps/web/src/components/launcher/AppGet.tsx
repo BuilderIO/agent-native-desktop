@@ -15,7 +15,13 @@ import { LauncherSetupContext } from "~/lib/appLauncher";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasLocalWebMods } from "./LocalWebMods";
-import { acquire, reserveInstallFailure, showSetupPage, useLibrary } from "./library";
+import {
+  acquire,
+  unreachableDownloadMessage,
+  reserveInstallFailure,
+  showSetupPage,
+  useLibrary,
+} from "./library";
 import { nativeInstallRefusalMessage } from "./launcherError";
 import { source } from "./sourceClient";
 
@@ -127,6 +133,7 @@ function installFailureText(
   name: string,
   outcome: Awaited<ReturnType<typeof acquire>>,
 ): string | undefined {
+  if (outcome === "unreachable") return unreachableDownloadMessage();
   if (outcome === "spaceFailed")
     return m(msg`Not enough free space to install ${{ name }}. Free up disk space and try again.`);
   if (outcome === "downloadFailed")

@@ -1,16 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { packDrawDB } from "./scripts/pack-drawdb.ts";
 import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const repoEnv = loadRepoEnv();
 const domTests = [
@@ -43,9 +45,30 @@ const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
+// GraphvizOnline reads the browser global while main.js parses a shared URL.
+const lzString = NodePath.resolve(import.meta.dirname, "node_modules/lz-string");
+const graphvizDefine = {
+  __GRAPHVIZ_LZ_STRING__: JSON.stringify(
+    "/* " +
+      NodeFS.readFileSync(NodePath.join(lzString, "LICENSE"), "utf8") +
+      " */\n" +
+      NodeFS.readFileSync(NodePath.join(lzString, "libs/lz-string.min.js"), "utf8"),
+  ),
+};
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
+};
+
+// vp pack uses Rolldown directly, without Vite's ?raw loader.
+const rawAssets: Rolldown.Plugin = {
+  name: "t3code:raw-assets",
+  async load(id) {
+    if (!id.endsWith("?raw")) return null;
+    const file = id.slice(0, -4);
+    this.addWatchFile(file);
+    return { code: await this.fs.readFile(file, { encoding: "utf8" }), moduleType: "text" };
+  },
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
@@ -71,6 +94,7 @@ const pageWorldFunction = (): Rolldown.Plugin => ({
 });
 
 export default defineConfig({
+  define: graphvizDefine,
   run: {
     tasks: {
       build: {
@@ -101,6 +125,15 @@ export default defineConfig({
         dependsOn: ["t3#build"],
         cache: false,
       },
+      test: {
+        command: "vp test run --passWithNoTests",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
     },
   },
   pack: [
@@ -110,7 +143,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      define: publicConfigDefine,
+      define: { ...publicConfigDefine, ...graphvizDefine },
       // Main only uses a small set of schemas; avoid pulling unused client/RPC re-exports at boot.
       inputOptions: {
         treeshake: {
@@ -126,6 +159,13 @@ export default defineConfig({
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
       plugins: [
+        {
+          name: "desktop:drawdb",
+          writeBundle({ dir }) {
+            if (!dir) throw new Error("Missing Desktop output directory");
+            packDrawDB(NodePath.join(dir, "drawdb"));
+          },
+        },
         {
           name: "desktop:packaged-patch",
           buildStart() {
@@ -154,14 +194,8 @@ export default defineConfig({
                 this.addWatchFile(NodePath.join(dir, file));
             }
           },
-          load(id) {
-            if (!id.endsWith(".patch?raw") && NodePath.win32.basename(id) !== "README.md?raw")
-              return null;
-            const file = id.slice(0, -4);
-            this.addWatchFile(file);
-            return "export default " + JSON.stringify(NodeFS.readFileSync(file, "utf8"));
-          },
         },
+        rawAssets,
       ],
       clean: true,
       deps: {
@@ -181,6 +215,7 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       define: publicConfigDefine,
       entry: [
+        "src/app/DesktopWaylandOutputWorker.ts",
         "src/backend/DesktopBackendRecoveryWorker.ts",
         "src/electron/WindowsForegroundFocusWorker.ts",
         "src/snapShot/GlobalShiftShortcutWorker.ts",
@@ -354,6 +389,7 @@ export default defineConfig({
     },
   ],
   test: {
+    ...testWorkerLimit(),
     // The Windows lane runs workspace suites concurrently; filesystem-heavy
     // desktop integration tests can exceed Vitest's 5 second default there.
     testTimeout: 15_000,
