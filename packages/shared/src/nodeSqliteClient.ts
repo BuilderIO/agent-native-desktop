@@ -932,10 +932,12 @@ const CHECKPOINT_FRAMES = 4_000;
 // corruption. This targets a 30 s sync attempt; a pinned reader can delay sync indefinitely.
 const CHECKPOINT_MAX_AGE_MS = 30_000;
 const CHECKPOINT_NOTIFY_MS = 50;
-// If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
-// Sized well above CHECKPOINT_FRAMES because PASSIVE runs during active writes leave a tail that
-// grows the WAL across passes until a quiet gap lets it reset.
-const WRITER_BACKSTOP_FRAMES = 20_000;
+// PASSIVE runs during active writes leave a tail that grows the WAL across passes until a quiet gap
+// lets it reset. Past this size the worker briefly blocks the writer to copy the tail. The writer must
+// not do it with wal_autocheckpoint: while readers keep the WAL from resetting, that syncs every commit.
+const BACKSTOP_FRAMES = 20_000;
+// SQLite's own default, for a writer whose checkpoint worker stopped.
+const DEFAULT_AUTOCHECKPOINT_FRAMES = 1_000;
 
 const checkpointWorkerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -943,6 +945,7 @@ const { DatabaseSync } = require("node:sqlite");
 let db;
 let frames;
 let passive;
+let full;
 let deadline;
 let lastAttempt = 0;
 const check = (force) => {
@@ -953,6 +956,7 @@ const check = (force) => {
     db.exec("PRAGMA checkpoint_fullfsync = ON;");
     frames = db.prepare("PRAGMA wal_checkpoint(NOOP)");
     passive = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
+    full = db.prepare("PRAGMA wal_checkpoint(FULL)");
   }
   let state = frames.get();
   // While a reader pins the WAL, count new frames instead of retrying on every writer reply.
@@ -963,6 +967,13 @@ const check = (force) => {
     lastAttempt = state.log;
     passive.get();
     state = frames.get();
+    if (state.log >= workerData.backstopFrames && state.log > state.checkpointed) {
+      // Without a busy timeout, FULL skips active readers and falls back to PASSIVE during a write.
+      db.exec("PRAGMA busy_timeout = 0;");
+      full.get();
+      db.exec("PRAGMA busy_timeout = 5000;");
+      state = frames.get();
+    }
     if (state.log >= 0 && state.log < lastAttempt) lastAttempt = 0;
   }
   const pending = state.busy || state.log > state.checkpointed;
@@ -995,7 +1006,10 @@ const sqliteVersion = () => {
 };
 
 // Returns the writer's per-statement notification, or undefined when the writer checkpoints alone.
-const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
+const startCheckpointWorker = Effect.fnUntraced(function* (
+  filename: string,
+  onStop: Effect.Effect<unknown, SqlError.SqlError>,
+) {
   const warn = (reason: string) =>
     Effect.logWarning("SQLite checkpoint worker unavailable; the writer checkpoints its own WAL", {
       reason,
@@ -1014,6 +1028,7 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
         workerData: {
           filename,
           frames: CHECKPOINT_FRAMES,
+          backstopFrames: BACKSTOP_FRAMES,
           maxAgeMs: CHECKPOINT_MAX_AGE_MS,
         },
       }),
@@ -1029,7 +1044,7 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     if (stopped) return;
     stopped = true;
     void worker.terminate();
-    runFork(warn(reason));
+    runFork(warn(reason).pipe(Effect.andThen(Effect.ignore(onStop))));
   };
   worker.on("message", (message: { readonly type?: unknown; readonly message?: unknown }) => {
     if (message?.type === "failed") stop(String(message.message));
@@ -1224,14 +1239,13 @@ const make = Effect.fn("makeWithDatabase")(function* (
   const opened = yield* writerConnection;
   // Started after the writer, so it stops first and the writer's close can checkpoint.
   if (writerWorker && options.readonly !== true) {
-    checkpointAfterWrite = yield* startCheckpointWorker(options.filename);
-    if (checkpointAfterWrite !== undefined) {
-      yield* opened.executeUnprepared(
-        `PRAGMA wal_autocheckpoint = ${WRITER_BACKSTOP_FRAMES}`,
-        [],
-        undefined,
-      );
-    }
+    const autocheckpoint = (frames: number) =>
+      opened.executeUnprepared(`PRAGMA wal_autocheckpoint = ${frames}`, [], undefined);
+    const restore = autocheckpoint(DEFAULT_AUTOCHECKPOINT_FRAMES);
+    // First, so a worker that stops while starting still leaves the writer checkpointing.
+    yield* autocheckpoint(0);
+    checkpointAfterWrite = yield* startCheckpointWorker(options.filename, restore);
+    if (checkpointAfterWrite === undefined) yield* restore;
   }
   const readerPool = { unavailable: false };
   const readers =
