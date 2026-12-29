@@ -71,12 +71,19 @@ test("jobs that push run this workflow's own actions", () => {
 test("the team DMG queues whole runs: one runs, only the newest waits, none is cancelled", () => {
   const file = read("workflows/desktop-team-dmg.yml");
   const top = file.split(/^jobs:\n/m)[0];
-  assert.match(
-    top,
-    /^concurrency:\n {2}group: desktop-team-dmg-run-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false\n/m,
+  assert.ok(
+    top.includes(
+      "concurrency:\n  group: ${{ inputs.sign_anarlog && 'anarlog-sign' || 'desktop-team-dmg-run' }}-${{ github.ref }}\n  cancel-in-progress: false\n",
+    ),
   );
   assert.doesNotMatch(file, /cancel-in-progress: true/);
   const all = jobs("workflows/desktop-team-dmg.yml");
+  // Manual guest signing neither queues behind a release nor starts a Desktop build.
+  assert.ok(all.editors.includes("if: ${{ !inputs.sign_anarlog }}"));
+  const guest = all["sign-anarlog"];
+  assert.match(guest, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(guest, /github\.ref == 'refs\/heads\/main' && inputs\.sign_anarlog/);
+  assert.doesNotMatch(guest, /needs:|contents: write|create-github-app-token/);
   // Builds queue with their run, so one commit never ships Apple silicon while Intel is replaced.
   for (const name of ["arm64", "intel", "linux", "windows", "editors"]) {
     assert.doesNotMatch(all[name], /concurrency:/, name);
