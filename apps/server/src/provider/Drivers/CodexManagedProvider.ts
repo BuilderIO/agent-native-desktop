@@ -148,6 +148,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       });
   const setup = { canAuthenticate: true, canInstall: true };
   const runtimePaths = {
+    ...(runtime.homeLayout.profileScoped ? { profileScoped: true } : {}),
     homePath: runtime.homeLayout.sharedHomePath,
     shadowHomePath: runtime.homeLayout.mode === "authOverlay" ? runtime.homePath : null,
   };

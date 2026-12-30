@@ -11,7 +11,7 @@ import { useMessages } from "gt-react";
 import { AlertTriangleIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useEnvironmentScope } from "../../state/session";
 import { CODEX_CLI_SWITCH } from "../settings/codexCliSwitchCopy";
 import { Button } from "../ui/button";
@@ -19,6 +19,15 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 const DISMISSALS_KEY = "t3code:codex-cli-notice-dismissals";
 const NO_DISMISSALS: CodexCliNoticeDismissals = {};
+
+export function deferCodexCliNotice(environmentId: EnvironmentId, instanceId: ProviderInstanceId) {
+  writeLocalStorageValue(
+    DISMISSALS_KEY,
+    (current) => hideCodexCliNotice(current, environmentId, instanceId, Date.now()),
+    NO_DISMISSALS,
+    CodexCliNoticeDismissals,
+  );
+}
 
 /** Points a thread on a ChatGPT connection to its provider's page, where it can be switched. */
 export function useCodexCliNotice({
@@ -34,11 +43,7 @@ export function useCodexCliNotice({
 }): ComposerBannerStackItem | null {
   const m = useMessages();
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [dismissals, setDismissals] = useLocalStorage(
-    DISMISSALS_KEY,
-    NO_DISMISSALS,
-    CodexCliNoticeDismissals,
-  );
+  const [dismissals] = useLocalStorage(DISMISSALS_KEY, NO_DISMISSALS, CodexCliNoticeDismissals);
   const [now] = useState(() => Date.now());
   if (
     provider === null ||
@@ -60,9 +65,6 @@ export function useCodexCliNotice({
       </Button>
     ),
     dismissLabel: m(CODEX_CLI_SWITCH.dismiss),
-    onDismiss: () =>
-      setDismissals((current) =>
-        hideCodexCliNotice(current, environmentId, instanceId, Date.now()),
-      ),
+    onDismiss: () => deferCodexCliNotice(environmentId, instanceId),
   };
 }

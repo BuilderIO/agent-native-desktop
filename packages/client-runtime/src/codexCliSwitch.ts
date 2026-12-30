@@ -40,6 +40,12 @@ function withCodexCli(
   const config = configOf(instance);
   const paths = provider.runtimePaths;
   if (paths === undefined) return null;
+  // An isolated host resolves its own paths on each launch. Saving them in
+  // settings would make a guest reject the profile on its next launch.
+  if (paths.profileScoped) {
+    const { homePath: _home, shadowHomePath: _shadow, ...rest } = config;
+    return { ...instance, config: { ...rest, setupMode: "existing", switchedFromChatGpt: true } };
+  }
   // The CLI follows CODEX_HOME where the ChatGPT connection does not, so both folders are written.
   const homePath = readProviderConfigText(config, "homePath") ?? paths.homePath;
   const shadowHomePath = readProviderConfigText(config, "shadowHomePath") ?? paths.shadowHomePath;

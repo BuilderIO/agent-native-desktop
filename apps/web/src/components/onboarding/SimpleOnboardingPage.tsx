@@ -1,3 +1,4 @@
+import { deferCodexCliNotice } from "../chat/useCodexCliNotice";
 import type { ConnectAiRequest } from "../../lib/connectAi";
 import { readCodexSetupMode } from "@t3tools/client-runtime/provider-instance-settings";
 import { hasDesktopStore, setExploringWithoutAI } from "~/lib/appLauncher";
@@ -234,6 +235,10 @@ export function SimpleOnboardingPage({
     setInFlight(true);
     setFinishStatus("pending");
     try {
+      // Do not immediately ask someone who just connected ChatGPT to switch away.
+      if (summary?.id === "chatgpt" && startedCliPlans.has("chatgpt")) {
+        deferCodexCliNotice(environmentId, summary.instanceId);
+      }
       await onDone(
         summary
           ? {
@@ -1027,9 +1032,9 @@ function CliPlanConnectStep({
 
     if (codexNeedsManagedSwitch) {
       managedSwitchRequested.current = true;
-      const existingConfig =
+      const { switchedFromChatGpt: _switched, ...existingConfig } =
         instanceConfig?.config !== null && typeof instanceConfig?.config === "object"
-          ? instanceConfig.config
+          ? (instanceConfig.config as Record<string, unknown>)
           : {};
       await runCommand(
         () =>

@@ -495,6 +495,7 @@ async function launch(
         env: {
           HOME: profile,
           ...providerHomes,
+          ...(isolated ? { AGENT_NATIVE_PROFILE_ROOT: profile } : {}),
           SHELL: "/bin/zsh",
           T3CODE_HOME: profile,
           TMPDIR: temp,

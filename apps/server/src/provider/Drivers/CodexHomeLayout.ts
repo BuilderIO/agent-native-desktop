@@ -16,6 +16,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export interface CodexHomeLayout {
   readonly mode: "direct" | "authOverlay";
+  readonly profileScoped?: true;
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string | undefined;
   readonly continuationKey: string;
@@ -68,20 +69,58 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
   config: CodexSettings,
 ): Effect.fn.Return<CodexHomeLayout, never, Path.Path> {
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const sharedHomePath = resolveHomePath(path, home, config.homePath);
+  // The desktop process keeps the OS home for Keychain access. An isolated
+  // profile owns its Codex directories even after a sign-in mode switch.
+  const env = yield* HostProcess.Environment;
+  const root = env.AGENT_NATIVE_PROFILE_ROOT?.trim();
+  if (root && !path.isAbsolute(root)) {
+    return yield* Effect.die(new Error("Missing absolute profile directory for isolated Codex."));
+  }
+  const home = root || (yield* HostProcess.HomeDirectory);
+  const sharedHomePath = resolveHomePath(path, home, root ? undefined : config.homePath);
+  if (root) {
+    // A profile copied from another machine may contain links. Never follow
+    // a linked home or configuration back to a different profile.
+    yield* Effect.promise(async () => {
+      await NodeFSP.mkdir(sharedHomePath, { recursive: true, mode: 0o700 });
+      for (const file of [sharedHomePath, path.join(sharedHomePath, "config.toml")]) {
+        const stat = await NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        });
+        if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
+          throw new Error("Isolated Codex cannot use a linked home or settings file.");
+        }
+      }
+    });
+  }
+  const scope = root ? { profileScoped: true as const } : {};
   const shadowHomePath = config.shadowHomePath.trim();
   if (shadowHomePath.length === 0) {
     return {
       mode: "direct",
       sharedHomePath,
-      effectiveHomePath: config.homePath.trim().length > 0 ? sharedHomePath : undefined,
+      ...scope,
+      effectiveHomePath: root || config.homePath.trim().length > 0 ? sharedHomePath : undefined,
       continuationKey: `codex:home:${sharedHomePath}`,
     };
   }
 
   const effectiveHomePath = path.resolve(expandHomePath(shadowHomePath, home));
+  if (root) {
+    const relative = path.relative(root, effectiveHomePath);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith(".." + path.sep) ||
+      path.isAbsolute(relative)
+    ) {
+      return yield* Effect.die(
+        new Error("Codex account directory is outside the isolated profile."),
+      );
+    }
+  }
   return {
+    ...scope,
     mode: "authOverlay",
     sharedHomePath,
     effectiveHomePath,
@@ -109,6 +148,13 @@ export function withCodexSqliteHome(
   layout: CodexHomeLayout,
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
+  if (layout.profileScoped) {
+    return {
+      ...environment,
+      CODEX_HOME: layout.effectiveHomePath ?? layout.sharedHomePath,
+      CODEX_SQLITE_HOME: layout.sharedHomePath,
+    };
+  }
   // A root sqlite_home in the shared config.toml still wins over this, for every instance alike.
   if (layout.mode !== "authOverlay" || environment.CODEX_SQLITE_HOME?.trim()) return environment;
   return { ...environment, CODEX_SQLITE_HOME: layout.sharedHomePath };
