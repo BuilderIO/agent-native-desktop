@@ -7306,6 +7306,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   SELECT message.payload_json, message.created_at, message.message_id
                   FROM json_each(${encodeIdList([...extraRunIdsForUserMessage])}) AS extra_run
                   CROSS JOIN orchestration_v2_projection_runs AS run
+                    -- STAT4 can otherwise walk the thread's runs for every requested ID.
+                    INDEXED BY sqlite_autoindex_orchestration_v2_projection_runs_1
                     ON run.run_id = extra_run.value
                   CROSS JOIN orchestration_v2_projection_messages AS message
                     ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
