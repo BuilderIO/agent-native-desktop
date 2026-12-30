@@ -135,7 +135,8 @@ function PairingForm({
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
-  const showSignIn = account === "signed-out" || account === "loading";
+  const addsRoute = routeFor !== undefined && linked === null;
+  const showSignIn = !addsRoute && (account === "signed-out" || account === "loading");
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
@@ -264,9 +265,11 @@ function PairingForm({
 
   const title = linked
     ? gt`Connect to ${{ environment: linked.label }}`
-    : fromApps
-      ? gt`Connect Mac`
-      : gt`Add environment`;
+    : addsRoute
+      ? gt`Add route`
+      : fromApps
+        ? gt`Connect Mac`
+        : gt`Add environment`;
 
   const signIn = showSignIn ? (
     <View className="gap-2">
@@ -374,7 +377,7 @@ function PairingForm({
             ) : null}
           </View>
 
-          {account === "signed-in" ? <T3ConnectSection /> : null}
+          {account === "signed-in" && !addsRoute ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>
