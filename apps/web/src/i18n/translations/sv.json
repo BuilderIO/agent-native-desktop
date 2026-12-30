@@ -16128,5 +16128,9 @@
   "1bf412797d0b6b98": "Installera modden Cursor mode så att Zed ser ut och fungerar som Cursor.",
   "524065674e9031e8": "Föreslå ett kommando som listar de tio största filerna i min mapp Hämtade filer och förklara varje del.",
   "429ff2a2e62454db": "Vad vill du göra?",
-  "2e922464e721ad17": "Bläddra bland alla appar"
+  "2e922464e721ad17": "Bläddra bland alla appar",
+  "89070b90c828c15d": [["changeRequest"], " #", ["number"], " redan mergad"],
+  "2241e48a05295b69": [["changeRequest"], " #", ["number"], " redan stängd"],
+  "c0d96bfefa386713": [["watching", "plural", { "one": ["Bevakar ", ["watching"], " pull request, ", ["unwatched"], " bevakas inte"], "other": ["Bevakar ", ["watching"], " pull requests, ", ["unwatched"], " bevakas inte"] }]],
+  "47941cb21442b684": [["count", "plural", { "one": ["Bevakade inte ", ["count"], " pull request"], "other": ["Bevakade inte ", ["count"], " pull requests"] }]]
 }

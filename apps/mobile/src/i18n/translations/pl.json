@@ -9467,5 +9467,20 @@
   "ca9f5fc7bcc6b165": "Potwierdzaj przed zapisem",
   "9ab267fbfcf2fcf2": "Pytaj, zanim zapytanie wykona DROP, TRUNCATE albo UPDATE lub DELETE bez WHERE.",
   "e94341e688463ff9": "Plan zapytania",
-  "aaa76c7c47cb3f0b": "Sprawdź przed uruchomieniem, czy zapytanie przegląda całą tabelę, czy korzysta z indeksu."
+  "aaa76c7c47cb3f0b": "Sprawdź przed uruchomieniem, czy zapytanie przegląda całą tabelę, czy korzysta z indeksu.",
+  "89070b90c828c15d": [["changeRequest"], " #", ["number"], " – już scalono"],
+  "2241e48a05295b69": [["changeRequest"], " #", ["number"], " – już zamknięto"],
+  "47941cb21442b684": [["count", "plural", { "one": ["Nie obserwowano ", ["count"], " pull requesta"], "few": ["Nie obserwowano ", ["count"], " pull requestów"], "many": ["Nie obserwowano ", ["count"], " pull requestów"], "other": ["Nie obserwowano ", ["count"], " pull requestów"] }]],
+  "c0d96bfefa386713": [
+    [
+      "watching",
+      "plural",
+      {
+        "one": ["Obserwowano ", ["watching"], " pull request, nie obserwowano ", ["unwatched"]],
+        "few": ["Obserwowano ", ["watching"], " pull requesty, nie obserwowano ", ["unwatched"]],
+        "many": ["Obserwowano ", ["watching"], " pull requestów, nie obserwowano ", ["unwatched"]],
+        "other": ["Obserwowano ", ["watching"], " pull requestów, nie obserwowano ", ["unwatched"]]
+      }
+    ]
+  ]
 }

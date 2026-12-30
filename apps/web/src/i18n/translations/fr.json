@@ -16447,5 +16447,9 @@
   "1bf412797d0b6b98": "Installe le mod Cursor mode pour que Zed ressemble à Cursor et fonctionne comme lui.",
   "524065674e9031e8": "Propose une commande qui liste les dix plus gros fichiers de mon dossier Téléchargements et explique chaque partie.",
   "429ff2a2e62454db": "Que voulez-vous faire ?",
-  "2e922464e721ad17": "Parcourir toutes les apps"
+  "2e922464e721ad17": "Parcourir toutes les apps",
+  "89070b90c828c15d": [["changeRequest"], " #", ["number"], " déjà fusionnée"],
+  "2241e48a05295b69": [["changeRequest"], " #", ["number"], " déjà fermée"],
+  "c0d96bfefa386713": [["watching", "plural", { "one": ["Surveillance de ", ["watching"], " pull request, ", ["unwatched"], " non surveillée(s)"], "other": ["Surveillance de ", ["watching"], " pull requests, ", ["unwatched"], " non surveillée(s)"] }]],
+  "47941cb21442b684": [["count", "plural", { "one": [["count"], " pull request non surveillée"], "other": [["count"], " pull requests non surveillées"] }]]
 }

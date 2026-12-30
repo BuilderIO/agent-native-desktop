@@ -16388,5 +16388,9 @@
   "1bf412797d0b6b98": "Instala el mod Cursor mode para que Zed se vea y funcione como Cursor.",
   "524065674e9031e8": "Sugiere un comando que muestre los diez archivos más grandes de mi carpeta Descargas y explica cada parte.",
   "429ff2a2e62454db": "¿Qué quieres hacer?",
-  "2e922464e721ad17": "Ver todas las apps"
+  "2e922464e721ad17": "Ver todas las apps",
+  "89070b90c828c15d": [["changeRequest"], " #", ["number"], " ya se había fusionado"],
+  "2241e48a05295b69": [["changeRequest"], " #", ["number"], " ya se había cerrado"],
+  "c0d96bfefa386713": [["watching", "plural", { "one": ["Siguiendo ", ["watching"], " pull request, ", ["unwatched"], " sin seguir"], "other": ["Siguiendo ", ["watching"], " pull requests, ", ["unwatched"], " sin seguir"] }]],
+  "47941cb21442b684": [["count", "plural", { "one": ["No se siguió ", ["count"], " pull request"], "other": ["No se siguieron ", ["count"], " pull requests"] }]]
 }

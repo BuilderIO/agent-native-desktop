@@ -15415,5 +15415,9 @@
   "1bf412797d0b6b98": "安装 Cursor mode 模组，让 Zed 的外观和操作像 Cursor 一样。",
   "524065674e9031e8": "推荐一条命令，列出我“下载”文件夹中最大的十个文件，并解释每个部分。",
   "429ff2a2e62454db": "你想做什么？",
-  "2e922464e721ad17": "浏览所有应用"
+  "2e922464e721ad17": "浏览所有应用",
+  "89070b90c828c15d": [["changeRequest"], " #", ["number"], " 已合并"],
+  "2241e48a05295b69": [["changeRequest"], " #", ["number"], " 已关闭"],
+  "c0d96bfefa386713": [["watching", "plural", { "other": ["正在关注 ", ["watching"], " 个 pull request，", ["unwatched"], " 个未关注"] }]],
+  "47941cb21442b684": [["count", "plural", { "other": ["未关注 ", ["count"], " 个 pull request "] }]]
 }
