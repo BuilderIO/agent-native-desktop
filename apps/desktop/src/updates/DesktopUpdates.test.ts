@@ -1963,7 +1963,7 @@ describe("DesktopUpdates", () => {
   it.effect.each(["darwin", "win32", "linux"] as const)(
     "allows a slow %s quit but restores the window and servers if it never exits",
     (platform) => {
-      const harness = makeHarness({ platform, packageType: "deb" });
+      const harness = makeHarness({ platform, packageType: "deb", dpkgSearchFinds: true });
       return Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         const state = yield* DesktopState.DesktopState;
