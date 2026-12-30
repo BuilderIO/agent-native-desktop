@@ -16415,5 +16415,11 @@
   "b6a3887f9f88accc": ["Misto · conectado em ", ["count"], " de ", ["total"]],
   "48f84d1e9a268072": ["Misto · conectado em ", ["count"], " de ", ["total"]],
   "e093287cf174e3bb": "Sem permissão para alterar",
-  "2b2a670d42a82cb0": "Desativado"
+  "2b2a670d42a82cb0": "Desativado",
+  "7c47ae41ef58ede0": "Copiar quadro do vídeo",
+  "5b3a4435a203a555": "Não foi possível copiar o quadro do vídeo",
+  "f5416717675d12c3": "Vinculado",
+  "c0c0088eed04bdaa": "Mantém as requisições de controle de versão neste ambiente.",
+  "ee277fa06d5b661e": "Compartilha dados de PRs com outros ambientes ativados.",
+  "50b9cb99643f1b8c": "As ações podem usar permissões de controle de versão mais amplas que as do ambiente original."
 }

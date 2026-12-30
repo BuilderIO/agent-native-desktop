@@ -16593,7 +16593,7 @@
   "f7d893a2575e5231": "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
   "3a7cfdfff3a0fd5b": ["Connect hosted or local workspaces, add their apps to the sidebar, and manage them in", " ", { "t": "Link", "i": 1, "c": "Environments" }, ". Existing app connections stay active when off."],
   "b822dc94429aec14": "Powiąż inny komputer z uruchomionym Agent-Native, np. VPS, aby agenci tutaj mogli tam uruchamiać wątki i sterować nimi.",
-  "a3d71e59151700c6": ["Odwołaj \"Agent-Native · …\" w Udostępnianiu i dostępie ", ["label"], "'s, aby tam też zakończyć sesję."],
+  "a3d71e59151700c6": ["Aby zakończyć sesję także na urządzeniu ", ["label"], ", cofnij dostęp dla „Agent-Native · …” w sekcji „Udostępnianie i dostęp”."],
   "f77c3c13ea13bc22": "Run agents on this computer. Turn off to use Agent-Native only with remote environments.",
   "b81a0840d7d61e52": "Agent-Native will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected.",
   "afbf0cd98d6a7a98": "Agent-Native will restart and start running a server on this computer again.",
@@ -17301,5 +17301,11 @@
   "b6a3887f9f88accc": ["Różnie · połączono na ", ["count"], " z ", ["total"]],
   "48f84d1e9a268072": ["Różnie · zalogowano na ", ["count"], " z ", ["total"]],
   "e093287cf174e3bb": "Brak uprawnień do zmiany",
-  "2b2a670d42a82cb0": "Wyłączone"
+  "2b2a670d42a82cb0": "Wyłączone",
+  "7c47ae41ef58ede0": "Kopiuj klatkę filmu",
+  "5b3a4435a203a555": "Nie udało się skopiować klatki filmu",
+  "f5416717675d12c3": "Połączono",
+  "c0c0088eed04bdaa": "Zachowuj żądania kontroli wersji na tym środowisku.",
+  "ee277fa06d5b661e": "Udostępniaj dane PR innym włączonym środowiskom.",
+  "50b9cb99643f1b8c": "Akcje mogą używać szerszych uprawnień kontroli wersji niż środowisko źródłowe."
 }

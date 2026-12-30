@@ -16709,5 +16709,11 @@
   "b6a3887f9f88accc": ["Gemischt · verbunden auf ", ["count"], " von ", ["total"]],
   "48f84d1e9a268072": ["Gemischt · angemeldet auf ", ["count"], " von ", ["total"]],
   "e093287cf174e3bb": "Keine Berechtigung zum Ändern",
-  "2b2a670d42a82cb0": "Ausgeschaltet"
+  "2b2a670d42a82cb0": "Ausgeschaltet",
+  "7c47ae41ef58ede0": "Videoframe kopieren",
+  "5b3a4435a203a555": "Videoframe konnte nicht kopiert werden",
+  "f5416717675d12c3": "Verknüpft",
+  "c0c0088eed04bdaa": "Versionskontrollanfragen in dieser Umgebung behalten.",
+  "ee277fa06d5b661e": "PR-Daten mit anderen aktivierten Umgebungen teilen.",
+  "50b9cb99643f1b8c": "Aktionen können weitergehende Versionskontrollberechtigungen nutzen als die ursprüngliche Umgebung."
 }

@@ -16461,5 +16461,11 @@
   "b6a3887f9f88accc": ["Mixto · conectado en ", ["count"], " de ", ["total"]],
   "48f84d1e9a268072": ["Mixto · sesión iniciada en ", ["count"], " de ", ["total"]],
   "e093287cf174e3bb": "Sin permiso para cambiarlo",
-  "2b2a670d42a82cb0": "Desactivado"
+  "2b2a670d42a82cb0": "Desactivado",
+  "7c47ae41ef58ede0": "Copiar fotograma de vídeo",
+  "5b3a4435a203a555": "No se pudo copiar el fotograma de vídeo",
+  "f5416717675d12c3": "Vinculado",
+  "c0c0088eed04bdaa": "Mantiene las solicitudes al control de versiones en este entorno.",
+  "ee277fa06d5b661e": "Comparte datos de PR con otros entornos habilitados.",
+  "50b9cb99643f1b8c": "Las acciones pueden usar permisos de control de versiones más amplios que los del entorno original."
 }

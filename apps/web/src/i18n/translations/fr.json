@@ -16514,5 +16514,11 @@
   "b6a3887f9f88accc": ["Mixte · connecté sur ", ["count"], " sur ", ["total"]],
   "48f84d1e9a268072": ["Mixte · connecté sur ", ["count"], " sur ", ["total"]],
   "e093287cf174e3bb": "Pas d'autorisation de le modifier",
-  "2b2a670d42a82cb0": "Désactivé"
+  "2b2a670d42a82cb0": "Désactivé",
+  "7c47ae41ef58ede0": "Copier l’image de la vidéo",
+  "5b3a4435a203a555": "Impossible de copier l’image de la vidéo",
+  "f5416717675d12c3": "Associé",
+  "c0c0088eed04bdaa": "Garder les requêtes de gestion de versions dans cet environnement.",
+  "ee277fa06d5b661e": "Partage les données des PR avec les autres environnements activés.",
+  "50b9cb99643f1b8c": "Les actions peuvent utiliser des autorisations de gestion de versions plus larges que celles de l’environnement d’origine."
 }

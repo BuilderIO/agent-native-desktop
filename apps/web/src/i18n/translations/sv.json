@@ -16195,5 +16195,11 @@
   "b6a3887f9f88accc": ["Blandat · ansluten på ", ["count"], " av ", ["total"]],
   "48f84d1e9a268072": ["Blandat · inloggad på ", ["count"], " av ", ["total"]],
   "e093287cf174e3bb": "Ingen behörighet att ändra",
-  "2b2a670d42a82cb0": "Avstängd"
+  "2b2a670d42a82cb0": "Avstängd",
+  "7c47ae41ef58ede0": "Kopiera videobildruta",
+  "5b3a4435a203a555": "Det gick inte att kopiera videobildrutan",
+  "f5416717675d12c3": "Länkad",
+  "c0c0088eed04bdaa": "Behåll versionshanteringsbegäranden i den här miljön.",
+  "ee277fa06d5b661e": "Dela PR-data med andra aktiverade miljöer.",
+  "50b9cb99643f1b8c": "Åtgärder kan använda bredare behörigheter för versionshantering än den ursprungliga miljön."
 }

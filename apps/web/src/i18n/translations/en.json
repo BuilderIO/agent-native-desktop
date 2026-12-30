@@ -15921,5 +15921,11 @@
   "b6a3887f9f88accc": ["Mixed · connected on ", ["count"], " of ", ["total"]],
   "48f84d1e9a268072": ["Mixed · signed in on ", ["count"], " of ", ["total"]],
   "e093287cf174e3bb": "No permission to change it",
-  "2b2a670d42a82cb0": "Turned off"
+  "2b2a670d42a82cb0": "Turned off",
+  "7c47ae41ef58ede0": "Copy video frame",
+  "5b3a4435a203a555": "Could not copy video frame",
+  "f5416717675d12c3": "Linked",
+  "c0c0088eed04bdaa": "Keep source control requests on this environment.",
+  "ee277fa06d5b661e": "Share PR data with other enabled environments.",
+  "50b9cb99643f1b8c": "Actions may use broader source control permissions than the original environment."
 }
