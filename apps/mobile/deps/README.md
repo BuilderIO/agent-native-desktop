@@ -7,7 +7,7 @@ Change a tarball in this directory through its fork, never with a pnpm patch: `.
 The `Fork archives` check in CI accepts an archive only when the fork's own `T3 archive` workflow built and signed it from the fork's T3 branch, so the fork change is reviewed and merged first:
 
 1. Open a pull request on the fork against its T3 branch (named below). Bump the version when the change is one you want to tell apart in the app. Its `T3 archive` check builds an unsigned archive to test with: `gh run download <run id> -R <fork>`.
-2. Open the T3 Code pull request with that archive and link the fork's pull request. Only `Fork archives` fails; that is expected until step 4.
+2. Open the Agent-Native Desktop pull request with that archive and link the fork's pull request. Expect `Fork archives` to fail until step 4.
 3. Merge the fork's pull request with a merge commit, not a squash.
 4. The branch's `T3 archive` run publishes a signed archive in a `t3-build-<commit>` release. Replace the one from step 1 with it (`gh release download t3-build-<commit> -R <fork>`), keep its file name, and run `vp i`.
 
