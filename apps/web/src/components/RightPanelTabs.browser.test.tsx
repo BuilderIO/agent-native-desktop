@@ -243,6 +243,16 @@ it("keeps the first row reachable and searches the entire pinned-first app catal
     expect(bindings).toHaveLength(18);
     expect(new Set(bindings).size).toBe(bindings.length);
 
+    // The last two matches have no shortcuts. Each must still be selectable.
+    const penultimate = rows().at(-2)!;
+    expect(penultimate.hasAttribute("aria-keyshortcuts")).toBe(false);
+    await userEvent.keyboard("{ArrowUp}{ArrowUp}{Enter}");
+    await expect.element(search).toHaveFocus();
+    expect(openApp).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ displayName: penultimate.textContent }),
+    );
+    openApp.mockClear();
+
     await search.fill("catalog app 46");
     expect(rows()).toHaveLength(1);
     await expect.element(screen.getByRole("button", { name: /Catalog App 46/ })).toBeVisible();
@@ -274,6 +284,30 @@ async function pressModT() {
 }
 
 describe("add surface launcher", () => {
+  it("opens the surface the arrow keys moved to, also from an unavailable one", async () => {
+    const onAddTerminal = vi.fn();
+    const onAddFiles = vi.fn();
+    await using screen = await render(
+      panel(DIFF_SURFACE, [], {
+        open: true,
+        activeSurfaceId: null,
+        children: null,
+        browserAvailable: false,
+        onAddTerminal,
+        onAddFiles,
+      }),
+    );
+    const launcher = screen.getByRole("group", { name: "Open a surface" });
+    launcher.element().focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(launcher.getByRole("button", { name: /^Browser/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.element(launcher.getByRole("button", { name: /^Terminal/ })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onAddTerminal).not.toHaveBeenCalled();
+    expect(onAddFiles).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const onAddFiles = vi.fn();
