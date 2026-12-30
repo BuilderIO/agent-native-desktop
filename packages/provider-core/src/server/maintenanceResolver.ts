@@ -1776,7 +1776,7 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
     liveVersion === null && options?.fallbackToStale !== false
       ? yield* lastKnownProviderVersion(capabilities)
       : liveVersion;
-  // An install T3 Code has no source to ask about was never checked, which is not a failure.
+  // Only report a failed check when a version source was available.
   const canCheck = Boolean(
     installerLatestVersionKey(capabilities) || npmFallbackPackage(capabilities),
   );
