@@ -450,7 +450,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     ),
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(options.home === undefined ? layerFileSystem : layerDiskFileSystem),
-    Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/srv/opt/T3 Code/t3code")),
+    Layer.provide(
+      Layer.succeed(HostProcess.ExecutablePath, "/srv/opt/Agent-Native Desktop/t3code"),
+    ),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provide(
       Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {

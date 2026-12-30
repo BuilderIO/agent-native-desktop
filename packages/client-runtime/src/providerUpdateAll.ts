@@ -264,7 +264,7 @@ export const providerUpdateMachines = (
     return candidates.length === 0 ? [] : [{ environmentId, label, candidates }];
   });
 
-/** Names the providers T3 Code could update here, but whose latest version it could not look up. */
+/** Names the providers Agent-Native could update here, but whose latest version it could not look up. */
 export const uncheckedProviderNames = (providers: ReadonlyArray<ServerProvider>): string => {
   const names = providers
     .filter(
