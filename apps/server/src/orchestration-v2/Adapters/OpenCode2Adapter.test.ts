@@ -250,6 +250,15 @@ const steerSeq = (id: string, text: string, input: Record<string, unknown> | str
     payload: { text },
     delivery: "steer",
   });
+const undecodable = (name: string) =>
+  req("session.prompt", "<any>", {
+    status: 400,
+    body: {
+      _tag: "InvalidRequestError",
+      message: `Image could not be decoded: ${name}`,
+      field: "files",
+    },
+  });
 const execStart = (sid = SESSION) => ev("session.execution.started", { sessionID: sid });
 const execOk = (sid = SESSION) => ev("session.execution.succeeded", { sessionID: sid });
 const execFail = (error: Record<string, unknown>, sid = SESSION) =>
@@ -795,37 +804,68 @@ const setMcpSession = (
   });
 
 it.layer(testLayer)("OpenCode2 adapter", (it) => {
-  it.effect("uses a free replacement for a rejected route in the same turn", () =>
-    Effect.gen(function* () {
-      const alternate = {
-        ...modelCatalog.data[0]!,
-        id: "alternate",
-        modelID: "alternate",
-        name: "Alternate",
-      };
-      const { harness, thread } = yield* openResumed([
-        ...promptSeq(),
-        execFail({ type: "provider.no-route", message: "This model isn't available." }),
-        ...req("model.list", "<any>", dirResp([...modelCatalog.data, alternate])),
-        ...req(
-          "GET /api/model/default",
-          "<any>",
-          dirResp({ providerID: "opencode", id: "alternate" }),
-        ),
-        ...req("session.switchModel", {
-          sessionID: SESSION,
-          model: { providerID: "opencode", id: "alternate" },
-        }),
-        ...promptSeq(),
-        execStart(),
-        textEnded(ASSISTANT, "hello"),
-        execOk(),
-      ]);
-      const { terminal } = yield* thread.turn("hi");
-      assert.equal(terminal.status, "completed");
-      assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
-      assert.lengthOf(errorItems(harness), 0);
-    }),
+  it.effect.each([false, true])(
+    "uses a free replacement for a rejected route in the same turn (damaged image=%s)",
+    (damagedImage) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const attachmentsDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-oc2-retry-" });
+        const good = imgAttach("12345678", "good.png");
+        const damaged = imgAttach("abcdefab", "damaged.png");
+        const attachments = damagedImage ? [good, damaged] : [];
+        for (const attachment of attachments)
+          yield* fs.writeFileString(resolveAttachmentPath({ attachmentsDir, attachment })!, "data");
+        const prompts: Array<unknown> = [];
+        const alternate = {
+          ...modelCatalog.data[0]!,
+          id: "alternate",
+          modelID: "alternate",
+          name: "Alternate",
+        };
+        const { harness, thread } = yield* openResumed(
+          [
+            ...(damagedImage ? undecodable("damaged.png") : []),
+            ...promptSeq(),
+            execFail({ type: "provider.no-route", message: "This model isn't available." }),
+            ...req("model.list", "<any>", dirResp([...modelCatalog.data, alternate])),
+            ...req(
+              "GET /api/model/default",
+              "<any>",
+              dirResp({ providerID: "opencode", id: "alternate" }),
+            ),
+            ...req("session.switchModel", {
+              sessionID: SESSION,
+              model: { providerID: "opencode", id: "alternate" },
+            }),
+            ...promptSeq(),
+            execStart(),
+            textEnded(ASSISTANT, "hello"),
+            execOk(),
+          ],
+          { attachmentsDir, onPrompt: (input) => prompts.push(input) },
+        );
+        const turn = yield* thread.startTurn("hi", { attachments });
+        const terminal = yield* turn.awaitTerminal();
+        if (damagedImage) {
+          assert.lengthOf(prompts, 3);
+          const accepted = prompts[1] as { text: string };
+          assert.include(accepted.text, "could not be decoded");
+          assert.deepInclude(prompts[2], {
+            text: accepted.text,
+            files: [
+              {
+                uri: NodeURL.pathToFileURL(
+                  resolveAttachmentPath({ attachmentsDir, attachment: good })!,
+                ).href,
+                name: good.name,
+              },
+            ],
+          });
+        }
+        assert.equal(terminal.status, "completed");
+        assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        assert.lengthOf(errorItems(harness), 0);
+      }),
   );
 
   it.effect.each([
@@ -1758,6 +1798,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
         const pt = thread.currentProviderThread();
         assert.equal(yield* session.hasPendingBackgroundWorkForThread!(pt), failure === "remove");
+        const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!(pt);
+        assert.equal(isTaskRunning(ids[0]), failure === "remove");
+        assert.isFalse(isTaskRunning(ids[1]));
         if (failure === "remove") yield* session.stopTask!({ providerThread: pt, taskId: ids[0] });
         assert.isFalse(yield* session.hasPendingBackgroundWorkForThread!(pt));
       }),
@@ -1783,7 +1826,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             sentMessage: childResult.message,
           });
         yield* turn.interrupt(userStop ? { requestRuntimeRestart: true } : {});
-        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        const terminal = yield* turn.awaitTerminal();
+        assert.equal(terminal.status, "interrupted");
+        assert.equal(terminal.childTurnsContinue === true, !userStop);
         assert.equal(yield* session.hasPendingBackgroundWork!, !userStop);
         if (!userStop)
           assert.deepEqual(yield* mcp.takeToolResult(threadId, "send_to_user", childResult), {
@@ -1999,7 +2044,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
   ])("tells a stopped subagent's old report from its next run when it comes $when", (row) =>
     Effect.gen(function* () {
       const offered = yield* Deferred.make<string | null>();
-      const { harness, thread } = yield* openResumed([
+      const { harness, thread, session } = yield* openResumed([
         ...launchedAndRunning,
         ...interruptSeq(CHILD),
         // Interrupting the agent also drops the wake this report asked for.
@@ -2008,14 +2053,24 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         execInt(),
         ...promptSeq(),
         execStart(),
+        delivered(turnNativeId(2, yield* DateTime.now)),
         ...row.next,
       ]).pipe(
         offerLayer((request) => Deferred.succeed(offered, request.detail).pipe(Effect.asVoid)),
       );
       const turn = yield* thread.startTurn("hi");
-      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.childThreadId !== null);
+      const { subagent } = yield* harness.awaitEventOf(
+        "subagent.updated",
+        (e) => e.subagent.childThreadId !== null,
+      );
       yield* turn.interrupt({ requestRuntimeRestart: true });
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      // The child's end or cancellation report can still be in flight when Stop settles.
+      const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!(
+        thread.currentProviderThread(),
+      );
+      assert.isFalse(isTaskRunning(subagent.nativeTaskRef!.nativeId!));
+      if (row.afterStop.length > 0) assert.isFalse(yield* session.hasPendingBackgroundWork!);
       yield* thread.turn("go ahead");
       const detail = yield* Deferred.await(offered);
       if (row.again.includes("completed")) assert.include(detail, "AGAIN_OK");
@@ -2740,6 +2795,15 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       const unresolved = thread.currentProviderThread();
       yield* session.unloadThread!({ providerThread: unresolved });
       assert.isTrue(yield* session.hasPendingBackgroundWorkForThread!(unresolved));
+      const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!({
+        ...unresolved,
+        pendingBackgroundTasks: [
+          { taskId: "cm_running", kind: "background_task" },
+          { taskId: "stopped", kind: "subagent" },
+        ],
+      });
+      assert.isTrue(isTaskRunning("cm_running"));
+      assert.isFalse(isTaskRunning("stopped"));
       const providerThread = yield* session.resumeThread({ providerThread: unresolved });
       assert.deepEqual(
         providerThread.pendingBackgroundTasks?.map((t) => t.taskId),
@@ -3297,6 +3361,44 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect.each(["listed", "unlisted", "unavailable"] as const)(
+    "[#65641] holds pending context back only from a grouped command that runs: %s",
+    (state) =>
+      Effect.gen(function* () {
+        const listed = state === "listed";
+        const text = "Earlier history\n\nUser message:\n/git/hello WORLD";
+        const { thread, harness } = yield* openResumed(
+          listed
+            ? [...commandSeq("git/hello", "WORLD"), ...activeSeq(), ...msgList([])]
+            : [
+                ...req(
+                  "command.list",
+                  "<any>",
+                  state === "unlisted"
+                    ? dirResp([])
+                    : { status: 503, body: { message: "Unavailable" } },
+                ),
+                ...promptSeq(text),
+                execOk(),
+              ],
+        );
+        const steps: Array<string> = [];
+        const { terminal } = yield* thread.turn(text, {
+          onPromptOffer: Effect.sync(() => void steps.push("context")),
+          bareCommand: {
+            text: "/git/hello WORLD",
+            onSend: Effect.sync(() => void steps.push("bare")),
+          },
+        });
+        assert.equal(terminal.status, "completed");
+        assert.deepEqual(steps, [listed ? "bare" : "context"]);
+        assert.equal(
+          harness.eventsOf("provider_turn.updated").at(-1)?.providerTurn.contextDeferred,
+          listed ? true : undefined,
+        );
+      }),
+  );
+
   it.effect("loads only the $skills the user's own message mentions", () =>
     Effect.gen(function* () {
       const prompts: Array<unknown> = [];
@@ -3612,7 +3714,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           message: "<string>",
         }),
       ];
-      const harness = yield* openHarness([
+      const entries: ReadonlyArray<ProviderReplayEntry> = [
         ...opening,
         ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
         ...openRequests(),
@@ -3651,18 +3753,40 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             cursor: {},
           },
         ),
-      ]);
+      ];
+      const [reading, resume] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      const harness = yield* openHarness(entries, {
+        beforeResponse: (path) =>
+          path === `/api/session/${CHILD}/message`
+            ? Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+            : Effect.void,
+      });
       const thread = yield* harness.ensureThread({
         existingProviderThread: baseProviderThread(yield* DateTime.now),
       });
       assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-      const outcome = yield* harness.session.subagentOutcome!({
-        providerThread: thread.currentProviderThread(),
-        subagentId: NodeId.make("node:leftover"),
+      const providerThread = thread.currentProviderThread();
+      const ids = yield* IdAllocator.IdAllocatorV2;
+      const subagentId = ids.derive.nodeFromProviderItem({
+        driver: providerThread.driver,
+        nativeItemId: "leftover",
+      });
+      const checking = yield* harness.session.subagentOutcome!({
+        providerThread,
+        subagentId,
         nativeThreadId: CHILD,
         startedAt: DateTime.makeUnsafe(1),
-      });
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+      const isTaskRunning = yield* harness.session.backgroundTaskProbeAfterStop!(providerThread);
+      assert.isTrue(isTaskRunning("leftover"));
+      assert.isFalse(isTaskRunning("another"));
+      yield* Deferred.succeed(resume, undefined);
+      const outcome = yield* Fiber.join(checking);
       assert.deepInclude(outcome, { status: "completed", result: "CHILD_OK" });
+      assert.isFalse(
+        (yield* harness.session.backgroundTaskProbeAfterStop!(providerThread))("leftover"),
+      );
     }),
   );
 
@@ -4873,6 +4997,121 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
               files: [{ uri: NodeURL.pathToFileURL(path).href, name: attachment.name }],
             });
         }
+      }),
+  );
+
+  it.effect("runs a turn without an attached image OpenCode cannot decode", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const attachmentsDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-oc2-damaged-image-" });
+      const good = imgAttach("12345678", "good.png");
+      const damaged = imgAttach("abcdefab", "damaged.png");
+      const paste = imgAttach("23456789", "image.png");
+      const damagedPaste = imgAttach("34567890", "image.png");
+      for (const attachment of [good, damaged, paste, damagedPaste])
+        yield* fs.writeFileString(resolveAttachmentPath({ attachmentsDir, attachment })!, "data");
+      const prompts: Array<unknown> = [];
+      const { thread, session } = yield* openResumed(
+        [
+          ...undecodable("damaged.png"),
+          ...promptSeq(),
+          execStart(),
+          ...undecodable("image.png"),
+          ...undecodable(resolveAttachmentPath({ attachmentsDir, attachment: damagedPaste })!),
+          ...steerSeq(STEER_ID, "And these?"),
+          delivered(STEER_ID),
+          execOk(),
+        ],
+        { attachmentsDir, onPrompt: (input) => prompts.push(input) },
+      );
+      const turn = yield* thread.startTurn("What is in these images?", {
+        attachments: [good, damaged],
+      });
+      yield* session.steerTurn({
+        threadId,
+        runId: turn.runId,
+        providerThread: thread.currentProviderThread(),
+        providerTurnId: (yield* turn.awaitStarted()).id,
+        message: AdapterHarness.turnMessage("And these?", {
+          messageId: STEER_MSG_ID,
+          attachments: [paste, damagedPaste],
+        }),
+      });
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      const pathOf = (attachment: typeof good) =>
+        resolveAttachmentPath({ attachmentsDir, attachment })!;
+      const leftOut = (attachment: typeof good) =>
+        `[The image saved at ${pathOf(attachment)} was left out of this message because it could not be decoded.]`;
+      assert.equal(prompts.length, 5);
+      assert.include((prompts[1] as { text: string }).text, leftOut(damaged));
+      assert.include((prompts[4] as { text: string }).text, leftOut(damagedPaste));
+      // The refusal does not say which image.png is damaged, so the good one must survive it.
+      assert.deepInclude(prompts[4], {
+        files: [{ uri: NodeURL.pathToFileURL(pathOf(paste)).href, name: pathOf(paste) }],
+      });
+      assert.deepInclude(prompts[1], {
+        files: [
+          {
+            uri: NodeURL.pathToFileURL(resolveAttachmentPath({ attachmentsDir, attachment: good })!)
+              .href,
+            name: "good.png",
+          },
+        ],
+      });
+    }),
+  );
+
+  it.effect.each([false, true])(
+    "does not send a refused prompt again once Stop is pressed (Stop answered first=%s)",
+    (stopAnsweredFirst) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const attachmentsDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "t3-oc2-refused-stop-",
+        });
+        const damaged = imgAttach("abcdefab", "damaged.png");
+        yield* fs.writeFileString(
+          resolveAttachmentPath({ attachmentsDir, attachment: damaged })!,
+          "data",
+        );
+        const refused = yield* Deferred.make<void>();
+        const stopping = yield* Deferred.make<void>();
+        const ended = yield* Deferred.make<void>();
+        const { harness, thread, session } = yield* openResumed(
+          [...undecodable("damaged.png"), ...interruptSeq(SESSION, false)],
+          {
+            attachmentsDir,
+            beforeResponse: (path) =>
+              path.endsWith("/prompt")
+                ? Deferred.succeed(refused, undefined).pipe(
+                    Effect.andThen(Deferred.await(stopping)),
+                  )
+                : path.endsWith("/interrupt") && !stopAnsweredFirst
+                  ? Deferred.succeed(stopping, undefined).pipe(
+                      Effect.andThen(Deferred.await(ended)),
+                    )
+                  : Effect.void,
+          },
+        );
+        const starting = yield* thread
+          .startTurn("What is this?", { attachments: [damaged] })
+          .pipe(Effect.forkScoped);
+        const { providerTurn } = yield* harness.awaitEventOf("provider_turn.updated");
+        yield* Deferred.await(refused);
+        const stop = yield* session
+          .interruptTurn({
+            providerThread: thread.currentProviderThread(),
+            providerTurnId: providerTurn.id,
+          })
+          .pipe(Effect.exit, Effect.forkScoped);
+        if (stopAnsweredFirst) {
+          assert.isTrue(Exit.isFailure(yield* Fiber.join(stop)));
+          yield* Deferred.succeed(stopping, undefined);
+        }
+        const turn = yield* Fiber.join(starting);
+        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        yield* Deferred.succeed(ended, undefined);
+        assert.equal(Exit.isFailure(yield* Fiber.join(stop)), stopAnsweredFirst);
       }),
   );
 
