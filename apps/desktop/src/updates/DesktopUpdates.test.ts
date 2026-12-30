@@ -2107,12 +2107,12 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
 
         const result = yield* updates.install;
-        assert.equal(
-          result.state.message,
-          "Desktop couldn’t install the update. Please try again.",
-        );
         assert.isTrue(result.state.canRetry);
         assert.isTrue(result.accepted);
+        assert.equal(
+          result.state.message,
+          "Desktop couldn’t install the update. Please try again. Error: installer refused",
+        );
         assert.isFalse(yield* Ref.get(desktopState.quitting));
         assert.deepEqual(harness.installSteps, [
           "closeSshTunnels",
@@ -2174,8 +2174,16 @@ describe("DesktopUpdates", () => {
         const { changes } = yield* updates.subscribe;
         const recovered = yield* Stream.runHead(changes).pipe(Effect.forkChild);
         yield* flushCallbacks;
-        harness.emit("error", new Error("native installer refused"));
-        assert.equal(Option.getOrThrow(yield* Fiber.join(recovered)).errorContext, "install");
+        harness.emit(
+          "error",
+          new Error("native installer refused https://example.invalid/install\nprivate details"),
+        );
+        const failed = Option.getOrThrow(yield* Fiber.join(recovered));
+        assert.equal(failed.errorContext, "install");
+        assert.equal(
+          failed.message,
+          "Desktop couldn’t install the update. Please try again. Error: native installer refused [redacted URL]",
+        );
 
         assert.deepEqual(starts, [wsl.id]);
         assert.isFalse((yield* primary.snapshot).desiredRunning);

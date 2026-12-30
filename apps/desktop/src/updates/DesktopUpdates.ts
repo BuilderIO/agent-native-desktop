@@ -381,6 +381,10 @@ export function describeUpdateErrorCause(cause: unknown): string {
   }
 }
 
+function installFailureMessage(reason: string): string {
+  return `${m(msg("Desktop couldn’t install the update. Please try again."))} ${reason}`;
+}
+
 function stripYamlQuotes(value: string): string {
   const trimmed = value.trim();
   if (
@@ -1687,12 +1691,11 @@ export const make = Effect.gen(function* () {
           Effect.catchTags({
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
-                yield* recoverInstall(
-                  m(msg("Desktop couldn’t install the update. Please try again.")),
-                );
+                const cause = describeUpdateErrorCause(error.cause);
+                yield* recoverInstall(installFailureMessage(cause));
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
-                  cause: describeUpdateErrorCause(error.cause),
+                  cause,
                   channel: error.channel,
                   isSilent: error.isSilent,
                   isForceRunAfter: error.isForceRunAfter,
@@ -2010,10 +2013,11 @@ export const make = Effect.gen(function* () {
         desktopState.quit.phase !== "running"
       )
         return;
-      yield* recoverInstall(m(msg("Desktop couldn’t install the update. Please try again.")));
+      const reason = describeUpdateErrorCause(error.cause);
+      yield* recoverInstall(installFailureMessage(reason));
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
-        cause: describeUpdateErrorCause(error.cause),
+        cause: reason,
         operation: error.operation,
       });
       return;
