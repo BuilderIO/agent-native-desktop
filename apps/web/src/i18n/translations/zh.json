@@ -14898,7 +14898,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "请在该机器上更新 Agent-Native",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "选择允许 Agent-Native 在整个系统中读取哪些智能体的数据。运行各智能体的服务器会读取下列数据，并将用量汇总发送到此应用。服务器可能会使用你的登录信息或密钥向服务提供商查询限额。",
   "2593f5e4546ae3a6": "Agent-Native 无法显示 ChatGPT 连接的限制。请在 ChatGPT 中查看用量，或改用 Codex CLI 订阅登录以在这里查看限制。",
@@ -15488,5 +15488,12 @@
   "f5416717675d12c3": "已关联",
   "c0c0088eed04bdaa": "将版本控制请求保留在此环境上。",
   "ee277fa06d5b661e": "与其他已启用的环境共享 PR 数据。",
-  "50b9cb99643f1b8c": "操作可能使用比原始环境更广的版本控制权限。"
+  "50b9cb99643f1b8c": "操作可能使用比原始环境更广的版本控制权限。",
+  "e56ad0fd25259308": "服务器",
+  "a2e678c91d964003": [["count", "plural", { "other": ["已更新 ", ["count"], " 台服务器。"] }]],
+  "7801e3c6a59955a4": "已连接的服务器均为最新版本。",
+  "31f40adcb3ad78b5": [["environment"], " 未更新"],
+  "b1f6f1d936661710": [["count", "plural", { "other": [["count"], " 台服务器未更新"] }]],
+  "0252bf89fc49c890": "关闭",
+  "5c67b776845f6d36": "无法连接 · 正在重试"
 }

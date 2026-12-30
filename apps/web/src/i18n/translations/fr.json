@@ -15930,7 +15930,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "mettez à jour Agent-Native sur cette machine",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "Choisissez les agents dont Agent-Native peut lire les données sur tout le système. Le serveur qui exécute chaque agent lit les données ci-dessous et envoie le bilan d’utilisation à cette application. Il peut utiliser votre session ou votre clé pour consulter les limites auprès du fournisseur.",
   "2593f5e4546ae3a6": "Agent-Native ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
@@ -16520,5 +16520,12 @@
   "f5416717675d12c3": "Associé",
   "c0c0088eed04bdaa": "Garder les requêtes de gestion de versions dans cet environnement.",
   "ee277fa06d5b661e": "Partage les données des PR avec les autres environnements activés.",
-  "50b9cb99643f1b8c": "Les actions peuvent utiliser des autorisations de gestion de versions plus larges que celles de l’environnement d’origine."
+  "50b9cb99643f1b8c": "Les actions peuvent utiliser des autorisations de gestion de versions plus larges que celles de l’environnement d’origine.",
+  "e56ad0fd25259308": "Serveur",
+  "a2e678c91d964003": [["count", "plural", { "one": [["count"], " serveur mis à jour."], "other": [["count"], " serveurs mis à jour."] }]],
+  "7801e3c6a59955a4": "Les serveurs connectés sont à jour.",
+  "31f40adcb3ad78b5": [["environment"], " n’a pas été mis à jour"],
+  "b1f6f1d936661710": [["count", "plural", { "one": [["count"], " serveur n’a pas été mis à jour"], "other": [["count"], " serveurs n’ont pas été mis à jour"] }]],
+  "0252bf89fc49c890": "Éteint",
+  "5c67b776845f6d36": "Connexion impossible · nouvel essai"
 }

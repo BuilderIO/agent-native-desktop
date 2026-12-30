@@ -15111,7 +15111,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "해당 기기에서 Agent-Native를 업데이트하세요",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "Agent-Native가 시스템 전체에서 데이터를 읽을 수 있는 에이전트를 선택하세요. 각 에이전트가 실행되는 서버에서 아래 데이터를 읽고 사용량 합계를 이 앱으로 보냅니다. 제공업체에 사용 한도를 확인할 때 로그인 정보나 키를 사용할 수 있습니다.",
   "2593f5e4546ae3a6": "Agent-Native에서는 ChatGPT 연결의 한도를 표시할 수 없습니다. ChatGPT에서 사용량을 확인하거나, Codex CLI 구독 로그인을 사용하면 여기에서 한도를 볼 수 있습니다.",
@@ -15701,5 +15701,12 @@
   "f5416717675d12c3": "연결됨",
   "c0c0088eed04bdaa": "소스 제어 요청을 이 환경에서 유지합니다.",
   "ee277fa06d5b661e": "사용하도록 설정된 다른 환경과 PR 데이터를 공유합니다.",
-  "50b9cb99643f1b8c": "작업에서 원래 환경보다 넓은 소스 제어 권한을 사용할 수 있습니다."
+  "50b9cb99643f1b8c": "작업에서 원래 환경보다 넓은 소스 제어 권한을 사용할 수 있습니다.",
+  "e56ad0fd25259308": "서버",
+  "a2e678c91d964003": [["count", "plural", { "other": ["서버 ", ["count"], "대를 업데이트했습니다."] }]],
+  "7801e3c6a59955a4": "연결된 서버가 최신 상태입니다.",
+  "31f40adcb3ad78b5": [["environment"], " 업데이트 안 됨"],
+  "b1f6f1d936661710": [["count", "plural", { "other": ["서버 ", ["count"], "대가 업데이트되지 않음"] }]],
+  "0252bf89fc49c890": "꺼짐",
+  "5c67b776845f6d36": "연결할 수 없음 · 재시도 중"
 }

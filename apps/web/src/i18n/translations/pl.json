@@ -16706,7 +16706,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "zaktualizuj Agent-Native na tym komputerze",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "Wybierz agentów, których dane Agent-Native może odczytywać w całym systemie. Serwer, na którym działa dany agent, odczytuje poniższe dane i przesyła podsumowanie użycia do tej aplikacji. Może użyć danych logowania lub klucza, aby sprawdzić limity u dostawcy.",
   "2593f5e4546ae3a6": "Agent-Native nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
@@ -17307,5 +17307,12 @@
   "f5416717675d12c3": "Połączono",
   "c0c0088eed04bdaa": "Zachowuj żądania kontroli wersji na tym środowisku.",
   "ee277fa06d5b661e": "Udostępniaj dane PR innym włączonym środowiskom.",
-  "50b9cb99643f1b8c": "Akcje mogą używać szerszych uprawnień kontroli wersji niż środowisko źródłowe."
+  "50b9cb99643f1b8c": "Akcje mogą używać szerszych uprawnień kontroli wersji niż środowisko źródłowe.",
+  "e56ad0fd25259308": "Serwer",
+  "a2e678c91d964003": [["count", "plural", { "one": ["Zaktualizowano ", ["count"], " serwer."], "few": ["Zaktualizowano ", ["count"], " serwery."], "many": ["Zaktualizowano ", ["count"], " serwerów."], "other": ["Zaktualizowano ", ["count"], " serwera."] }]],
+  "7801e3c6a59955a4": "Połączone serwery są aktualne.",
+  "31f40adcb3ad78b5": ["Nie zaktualizowano: ", ["environment"]],
+  "b1f6f1d936661710": [["count", "plural", { "one": [["count"], " serwer nie został zaktualizowany"], "few": [["count"], " serwery nie zostały zaktualizowane"], "many": [["count"], " serwerów nie zostało zaktualizowanych"], "other": [["count"], " serwera nie zostało zaktualizowane"] }]],
+  "0252bf89fc49c890": "Wyłączone",
+  "5c67b776845f6d36": "Brak połączenia · ponawianie"
 }

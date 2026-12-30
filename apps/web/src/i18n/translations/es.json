@@ -15877,7 +15877,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "actualiza Agent-Native en ese equipo",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "Elige de qué agentes puede leer datos Agent-Native en todo el sistema. El servidor donde se ejecuta cada agente lee los datos indicados abajo y envía el resumen de uso a esta aplicación. Puede usar tu sesión o tu clave para consultar los límites con el proveedor.",
   "2593f5e4546ae3a6": "Agent-Native no puede mostrar los límites de las conexiones de ChatGPT. Consulta tu uso en ChatGPT o usa un inicio de sesión con suscripción de Codex CLI para ver los límites aquí.",
@@ -16467,5 +16467,12 @@
   "f5416717675d12c3": "Vinculado",
   "c0c0088eed04bdaa": "Mantiene las solicitudes al control de versiones en este entorno.",
   "ee277fa06d5b661e": "Comparte datos de PR con otros entornos habilitados.",
-  "50b9cb99643f1b8c": "Las acciones pueden usar permisos de control de versiones más amplios que los del entorno original."
+  "50b9cb99643f1b8c": "Las acciones pueden usar permisos de control de versiones más amplios que los del entorno original.",
+  "e56ad0fd25259308": "Servidor",
+  "a2e678c91d964003": [["count", "plural", { "one": [["count"], " servidor actualizado."], "other": [["count"], " servidores actualizados."] }]],
+  "7801e3c6a59955a4": "Los servidores conectados están actualizados.",
+  "31f40adcb3ad78b5": [["environment"], " no se actualizó"],
+  "b1f6f1d936661710": [["count", "plural", { "one": [["count"], " servidor no se actualizó"], "other": [["count"], " servidores no se actualizaron"] }]],
+  "0252bf89fc49c890": "Apagado",
+  "5c67b776845f6d36": "Sin conexión · reintentando"
 }

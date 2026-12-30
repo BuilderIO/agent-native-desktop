@@ -15611,7 +15611,7 @@
   "a010439f174ae6a3": "Restarting will stop these tasks.",
   "95fd42799321a5c4": "Keep working",
   "012d4bb10e779ed1": "Stop and restart",
-  "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
+  "99f1cca0cc6f0bb4": "uppdatera Agent-Native på den datorn",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
   "d940c8f5da84e7da": "Välj vilka agenter Agent-Native får läsa data från i hela systemet. Servern där respektive agent körs läser uppgifterna nedan och skickar en sammanställning av användningen till den här appen. Den kan använda din inloggning eller nyckel för att kontrollera gränser hos leverantören.",
   "2593f5e4546ae3a6": "Agent-Native kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
@@ -16201,5 +16201,12 @@
   "f5416717675d12c3": "Länkad",
   "c0c0088eed04bdaa": "Behåll versionshanteringsbegäranden i den här miljön.",
   "ee277fa06d5b661e": "Dela PR-data med andra aktiverade miljöer.",
-  "50b9cb99643f1b8c": "Åtgärder kan använda bredare behörigheter för versionshantering än den ursprungliga miljön."
+  "50b9cb99643f1b8c": "Åtgärder kan använda bredare behörigheter för versionshantering än den ursprungliga miljön.",
+  "e56ad0fd25259308": "Server",
+  "a2e678c91d964003": [["count", "plural", { "one": [["count"], " server uppdaterad."], "other": [["count"], " servrar uppdaterade."] }]],
+  "7801e3c6a59955a4": "Anslutna servrar är uppdaterade.",
+  "31f40adcb3ad78b5": [["environment"], " uppdaterades inte"],
+  "b1f6f1d936661710": [["count", "plural", { "one": [["count"], " server uppdaterades inte"], "other": [["count"], " servrar uppdaterades inte"] }]],
+  "0252bf89fc49c890": "Av",
+  "5c67b776845f6d36": "Kan inte ansluta · försöker igen"
 }
