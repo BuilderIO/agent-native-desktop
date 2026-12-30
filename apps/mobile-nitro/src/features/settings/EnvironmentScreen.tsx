@@ -430,8 +430,10 @@ function AboutBlock() {
         {version === null ? null : (
           <VersionRow
             version={version}
-            note={access.connected ? note : null}
-            onCheck={access.connected ? update.check : undefined}
+            note={note}
+            onCheck={
+              access.connected || presentation.entry.serverUpdateRequired ? update.check : undefined
+            }
           />
         )}
       </GroupedSection>

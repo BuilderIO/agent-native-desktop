@@ -266,6 +266,7 @@ export function environmentUpdateView(
   resolve: M = mSource,
 ): EnvironmentUpdateView {
   const { config, outdated, update } = input;
+  const cached = !input.connected && !outdated;
   const version = (outdated ? null : config?.environment.serverVersion) ?? input.check?.fromVersion;
   const release = input.check !== null && input.check.fromVersion === version ? input.check : null;
   const policy = config?.managedPolicy;
@@ -334,7 +335,7 @@ export function environmentUpdateView(
             : resolve(msg("Downloading update…"));
       return { ...base, kind: "running", title };
     }
-    if (!input.connected && !outdated) return null;
+    if (cached) return null;
     if (target === null || shortTarget === null) {
       if (!outdated) return null;
       return {
@@ -401,12 +402,12 @@ export function environmentUpdateView(
     version:
       displayedVersion === null
         ? null
-        : !input.connected
+        : cached
           ? resolve(msg`Last known host version ${{ version: displayedVersion }}`)
           : suffix === null
             ? displayedVersion
             : `${displayedVersion} · ${suffix}`,
-    note,
+    note: cached ? null : note,
     offer,
   };
 }

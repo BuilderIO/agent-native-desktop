@@ -77,3 +77,13 @@ it("labels cached host versions and keeps the build time out of the update compa
   expect(cached.version).toMatch(/^Last known host version 0\.1\.17 · built /);
   expect(cached.offer).toBeNull();
 });
+
+it("shows the live build reported by an outdated host before connecting", () => {
+  const fromVersion = "0.1.15-nightly.20261220.1";
+  const check = { fromVersion, targetVersion: "0.1.19-nightly.20261222.1" };
+  expect(view({ connected: false, outdated: true, config: null, check })).toMatchObject({
+    version: "0.1.15 nightly",
+    note: { text: fromVersion },
+  });
+  expect(view({ connected: false, config: null, check }).note).toBeNull();
+});

@@ -339,8 +339,8 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
             {update.version === null ? null : (
               <VersionRow
                 version={update.version}
-                note={connected ? update.note : null}
-                onCheck={connected ? check : undefined}
+                note={update.note}
+                onCheck={connected || outdated ? check : undefined}
               />
             )}
           </SettingsSection>
