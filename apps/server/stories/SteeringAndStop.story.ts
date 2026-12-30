@@ -281,6 +281,107 @@ describe("Spec: Steering & Completion Races", () => {
     },
   );
 
+  it.effect.each(["ordinary", "unattended", "reordered"] as const)(
+    "honors Send now after an earlier %s queue change",
+    (kind) => {
+      const t = Thread.ref(`explicit-after-${kind}`);
+      return story(
+        Story.runningTurn(t, "first"),
+        Story.when(Thread.queue(t, "older")),
+        ...(kind === "reordered"
+          ? [Story.when(Thread.queue(t, "other")), Story.when(Thread.reorderQueued(t, 1, 0))]
+          : [
+              ...(kind === "ordinary"
+                ? [Story.when(Thread.steer(t, "other"))]
+                : [
+                    Story.when(Thread.queue(t, "other")),
+                    Story.when(Thread.promoteQueued(t, 1, { unattended: true })),
+                  ]),
+              Story.call(Provider.steerTurn, { threadId: t, text: "other" }),
+              Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+            ]),
+        Story.when(Thread.queue(t, "urgent")),
+        Story.when(Thread.promoteQueued(t, 2)),
+        Story.call(Provider.steerTurn, { threadId: t, text: "urgent" }),
+        Story.when(Thread.queue(t, "later")),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        ...[
+          "urgent",
+          ...(kind === "reordered" ? ["other", "older"] : ["older", "other"]),
+          "later",
+        ].flatMap((text) => [Story.emit(Provider.turnCompleted(t)), Story.turnStarts(t, text)]),
+      );
+    },
+  );
+
+  it.effect("keeps the user's order between overlapping Send now requests", () => {
+    const t = Thread.ref("explicit-after-reordered-pair");
+    return story(
+      Story.runningTurn(t, "first"),
+      Story.when(Thread.queue(t, "older")),
+      Story.when(Thread.queue(t, "one")),
+      Story.when(Thread.queue(t, "two")),
+      Story.when(Thread.reorderQueued(t, 2, 1)),
+      Story.when(Thread.promoteQueued(t, 1)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "two" }),
+      Story.when(Thread.promoteQueued(t, 1)),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.call(Provider.steerTurn, { threadId: t, text: "one" }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      ...["two", "one", "older"].flatMap((text) => [
+        Story.emit(Provider.turnCompleted(t)),
+        Story.turnStarts(t, text),
+      ]),
+    );
+  });
+
+  it.effect("respects a manual move ahead of a returned Send now request", () => {
+    const t = Thread.ref("explicit-move-before-returned");
+    return story(
+      Story.runningTurn(t, "first"),
+      ...["one", "two", "three", "four"].map((text) => Story.when(Thread.queue(t, text))),
+      Story.when(Thread.promoteQueued(t, 2)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "three" }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.when(Thread.promoteQueued(t, 2)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "two" }),
+      Story.when(Thread.reorderQueued(t, 2, 0)),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.projection(t, (p) => {
+        const positions = p.runs.filter((r) => r.status === "queued").map((r) => r.queuePosition);
+        assert.equal(new Set(positions).size, positions.length);
+      }),
+      ...["four", "three", "one", "two"].flatMap((text) => [
+        Story.emit(Provider.turnCompleted(t)),
+        Story.turnStarts(t, text),
+      ]),
+    );
+  });
+
+  it.effect.each([false, true])(
+    "keeps the requested priority for a parked steer, Send now=%s",
+    (explicit) => {
+      const t = Thread.ref(`parked-steer-priority-${explicit}`);
+      return story(
+        Story.when(Thread.create(t)),
+        Story.when(Thread.send(t, "first")),
+        Story.call(Provider.startTurn, { threadId: t }),
+        Story.when(Thread.queue(t, "older")),
+        ...(explicit
+          ? [Story.when(Thread.queue(t, "other")), Story.when(Thread.promoteQueued(t, 1))]
+          : [Story.when(Thread.steer(t, "other"))]),
+        Story.succeed(Provider.startTurn),
+        Story.emit(Provider.turnRunning(t)),
+        Story.call(Provider.steerTurn, { threadId: t, text: "other" }),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        ...(explicit ? ["other", "older"] : ["older", "other"]).flatMap((text) => [
+          Story.emit(Provider.turnCompleted(t)),
+          Story.turnStarts(t, text),
+        ]),
+      );
+    },
+  );
+
   it.effect("keeps an unattended promotion behind older messages if it is declined", () => {
     const t1 = Thread.ref("promote-unattended-declined");
     return story(
