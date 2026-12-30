@@ -1,5 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher to verify electron-builder exclusions.
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
+import Plist from "plist";
+import { macCapturePermissions } from "./lib/mac-capture-permissions.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
@@ -219,6 +221,7 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
 const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function* (input: {
   readonly serverEntrySource?: string;
   readonly resourcesPath?: string;
+  readonly permissions?: Record<string, string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -234,6 +237,10 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
     input.resourcesPath ?? "mac-arm64/T3 Code.app/Contents/Resources",
   );
   yield* fs.makeDirectory(resourcesDir, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(resourcesDir, "..", "Info.plist"),
+    Plist.build(input.permissions ?? macCapturePermissions),
+  );
   yield* Effect.promise(() =>
     createPackageWithOptions(sourceDir, path.join(resourcesDir, "app.asar"), {}),
   );
@@ -950,6 +957,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
               undefined,
             );
             const mac = config.mac as { extendInfo: Record<string, unknown> };
+            assert.include(mac.extendInfo, macCapturePermissions);
+            assert.include(macCapturePermissions.NSMicrophoneUsageDescription, "dictation");
+            assert.include(macCapturePermissions.NSAudioCaptureUsageDescription, "system audio");
+            assert.notInclude(JSON.stringify(macCapturePermissions).toLowerCase(), "minimap");
             const writeOnly = mac.extendInfo.NSCalendarsWriteOnlyAccessUsageDescription;
             assert.isString(writeOnly, `${version}, signed=${signed}: write-only Calendar access`);
             assert.isNotEmpty(writeOnly);
@@ -1556,6 +1567,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isTrue(Exit.isFailure(exit), "validation accepted an aarch64 native in the x64 app");
         if (Exit.isFailure(exit)) {
           assert.include(Cause.pretty(exit.cause), "node_modules/native/addon.node");
+        }
+      }),
+    ),
+  );
+
+  it.effect("rejects missing or stale capture disclosures in the packaged app", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        for (const key of Object.keys(macCapturePermissions)) {
+          for (const stale of [false, true]) {
+            const permissions: Record<string, string> = { ...macCapturePermissions };
+            if (stale) permissions[key] = "Old minimap message";
+            else delete permissions[key];
+            const { stageDistDir } = yield* makePackagedAppFixture({ permissions });
+            const error = yield* validateMacPackagedPayload({ stageDistDir }).pipe(Effect.flip);
+            assert.instanceOf(error, BuildCommandFailedError);
+            assert.include(error.message, key);
+          }
         }
       }),
     ),
