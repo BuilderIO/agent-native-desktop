@@ -6704,7 +6704,7 @@
   "f6b7dae49b652100": "Install Now",
   "6753deea17e91bf5": "ChatGPT shared usage",
   "6548d89073d94bb4": [{ "i": 1, "v": "v" }, ". Open ChatGPT with the account you connected."],
-  "6787c21b123aacf0": "Pick the agents whose usage Agent-Native may read.",
+  "d940c8f5da84e7da": "Choose which agents Agent-Native can read system-wide. The server where each agent runs reads the data listed below and sends usage totals to this app. It may use your sign-in or key to check limits with the provider.",
   "1f8486f9b5a75976": "Could not save usage access",
   "411d9136c9e0dae3": "Show agent usage?",
   "203a9c38bae061ea": "You can change this in Settings → Providers.",

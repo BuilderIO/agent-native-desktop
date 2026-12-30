@@ -98,6 +98,14 @@ export const mayAskForUsageAccess = (
       config.settings.providerInstances[instanceId]?.usageAccess === undefined,
   ) ?? false;
 
+export function usageAccessDisclosure(resolve: M = mSource): string {
+  return resolve(
+    msg(
+      "Choose which agents Agent-Native can read system-wide. The server where each agent runs reads the data listed below and sends usage totals to this app. It may use your sign-in or key to check limits with the provider.",
+    ),
+  );
+}
+
 /** What usage access lets Agent-Native read for an agent, as the short note beside its switch. */
 export function usageAccessReadsLabel(driver: string, resolve: M = mSource): string {
   switch (driver) {

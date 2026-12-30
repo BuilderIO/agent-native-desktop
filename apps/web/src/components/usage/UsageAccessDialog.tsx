@@ -3,6 +3,7 @@ import {
   saveUsageAccess,
   type UsageAccessPrompt,
   usageAccessPromptKey as promptKey,
+  usageAccessDisclosure,
   usageAccessReadsLabel,
 } from "@t3tools/client-runtime/state/usage-access";
 import { useAtomValue } from "@effect/atom-react";
@@ -153,7 +154,8 @@ function UsageAccessTitle() {
 }
 
 function UsageAccessIntro() {
-  return <T>Agent-Native reads these from each agent, system-wide. Pick which agents to allow.</T>;
+  const m = useMessages();
+  return usageAccessDisclosure(m);
 }
 
 function UsageAccessActions({ choices }: { readonly choices: UsageAccessChoices }) {
