@@ -11,13 +11,16 @@ out="$TMPDIR/stock"
 cd "$work"
 git init -q
 git remote add origin https://github.com/fastrepl/anarlog.git
-git sparse-checkout set .cargo apps/desktop apps/api crates packages skills/anarlog assets
+git sparse-checkout set .cargo apps/desktop apps/api crates packages skills/anarlog assets scripts \
+  apps/web/public/fonts/catalog/notosans apps/web/public/fonts/catalog/notoserifdevanagari
 git fetch --depth=1 --filter=blob:none origin "$revision"
 git checkout --quiet --detach "$revision"
 test ! -e enterprise
 cmp LICENSE "$scripts/LICENSE"
 cmp LICENSING.md "$scripts/LICENSING.md"
 git apply "$scripts/managed.patch"
+# The updater tests embed this release plan even when filtering to recording tests.
+test -s scripts/desktop-release-platforms.json
 
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo
@@ -35,13 +38,15 @@ export GIT_CONFIG_VALUE_0=https://codeberg.org/tazz4843/whisper-rs
 (
   cd apps/desktop
   rustup toolchain install --profile minimal
-  cargo build --locked --release --bin desktop-gpui
+  # Compile the test target first, sharing its release dependencies with the app.
+  cargo test --locked --release --lib --no-run
   cargo test --locked --release --lib -- \
     onboarding_is_durable_and_reuses_the_welcome_session \
     open_meeting_on_a_reminder_only_opens_its_link_even_while_recording \
     late_active_event_after_failed_start_does_not_resurrect_listening_or_block_new_capture \
     account_change_before_root_start_cleans_up_prepared_records_and_allows_retry \
     aborted_retry_start_restores_previous_pending_marker
+  cargo build --locked --release --bin desktop-gpui
 )
 python3 "$scripts/package.py" "$out"
 cd "$out"
