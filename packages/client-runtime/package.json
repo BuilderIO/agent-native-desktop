@@ -119,6 +119,7 @@
     "./app-store": "./src/appStore.ts",
     "./environment": "./src/environment/index.ts",
     "./markdown-images": "./src/markdownImages.ts",
+    "./notebook-images": "./src/notebookImages.ts",
     "./media-reference": "./src/mediaReference.ts",
     "./media-source": "./src/mediaSource.ts",
     "./media-actions": "./src/mediaActions.ts",

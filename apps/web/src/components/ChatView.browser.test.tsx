@@ -22,17 +22,15 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
@@ -46,7 +44,6 @@ import {
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 
@@ -97,6 +94,7 @@ import {
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
+  coldClaudeThread,
   dispatchedCommands,
   emitThreadEvent,
   installFakeEnvironment,
@@ -2648,40 +2646,6 @@ it("a model picked for an existing thread reaches the server before any message 
     ),
   );
 });
-
-const CLAUDE = ProviderInstanceId.make("claudeAgent");
-const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
-
-/** A Claude thread whose 250k-token context went cold long ago, with its native thread kept for handoff. */
-function coldClaudeThread(threadId = "thread-claude") {
-  const thread = threadWithHistory(threadId, 3, {
-    instanceId: CLAUDE,
-    model: "claude-opus-5-5",
-  });
-  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
-  const providerThread: OrchestrationV2ProviderThread = {
-    id: ProviderThreadId.make("provider-thread-claude"),
-    driver: CLAUDE_DRIVER,
-    providerInstanceId: CLAUDE,
-    providerSessionId: null,
-    appThreadId: thread.id,
-    ownerNodeId: null,
-    nativeThreadRef: { driver: CLAUDE_DRIVER, nativeId: "native-claude", strength: "strong" },
-    nativeConversationHeadRef: null,
-    status: "idle",
-    firstRunOrdinal: 1,
-    lastRunOrdinal: 3,
-    handoffIds: [],
-    forkedFrom: null,
-    pendingBackgroundTasks: [],
-    contextUsage: { usedTokens: 250_000, maxTokens: 1_000_000 },
-    nativeMetadata: null,
-    goal: null,
-    createdAt: at,
-    updatedAt: at,
-  };
-  return { ...thread, providerThreads: [providerThread] };
-}
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
   const thread = coldClaudeThread();
