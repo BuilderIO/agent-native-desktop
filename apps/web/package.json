@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@agent-native/shell": "workspace:*",
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "1.9.0",
     "@betteroffice/docx": "0.7.1",
     "@betteroffice/fonts": "0.6.0",
     "@betteroffice/fonts-cjk": "0.6.0",
