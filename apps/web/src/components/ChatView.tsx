@@ -2948,6 +2948,7 @@ export default function ChatView(props: ChatViewProps) {
       frame = window.requestAnimationFrame(() => {
         frame = window.requestAnimationFrame(() => {
           frame = null;
+          if (doc.fullscreenElement) return;
           if (doc.querySelector("[data-mcp-app-fullscreen]") !== null) return;
           // An open app owns the keyboard on window return unless the composer already had it.
           if (workspaceAppHoldsKeyboard()) return;
