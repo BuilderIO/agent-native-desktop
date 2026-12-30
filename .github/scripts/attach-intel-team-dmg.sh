@@ -16,9 +16,15 @@ matches() {
   digest=$(shasum -a 256 "$file" | awk '{print "sha256:" $1}')
   asset "${file##*/}" | jq -e --arg digest "$digest" '.digest == $digest' >/dev/null
 }
-if [[ "$tag" == team-latest ]] && ! matches release/Agent-Native-arm64.dmg; then
-  echo "The team download has moved on. Leaving it unchanged."
-  exit 0
+if [[ "$tag" == team-latest ]]; then
+  # Read under the same lock as promotion. Even identical arm64 bytes are
+  # insufficient authority to change a different version's Intel alias.
+  current=$(gh release download "$tag" --repo "$repo" --pattern latest-mac.yml -O - |
+    awk '$1 == "version:" { print $2 }')
+  if [[ "$current" != "$version" ]] || ! matches release/Agent-Native-arm64.dmg; then
+    echo "The team download has moved on. Leaving it unchanged."
+    exit 0
+  fi
 fi
 for file in release/*-arm64.*; do
   matches "$file"
