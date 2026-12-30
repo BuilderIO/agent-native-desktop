@@ -372,3 +372,25 @@ it("opens settings only for a focused, trusted guest with a confirmed block", as
     open.mockClear();
   }
 });
+
+it("corrects a stale macOS banner setting once after a quick return from Settings", async () => {
+  const { refreshBannersOnFocus } = await import("./T3BannerChannels.ts");
+  const guestWindow = new EventTarget();
+  let enabled = true;
+  const read = vi.fn(() => enabled);
+  vi.useFakeTimers();
+  try {
+    refreshBannersOnFocus(Object.assign(guestWindow, { setTimeout, clearTimeout }), read);
+    guestWindow.dispatchEvent(new Event("focus"));
+    expect(read).toHaveLastReturnedWith(true);
+    enabled = false;
+    vi.advanceTimersByTime(1_000);
+    expect(read).toHaveLastReturnedWith(false);
+    guestWindow.dispatchEvent(new Event("focus"));
+    guestWindow.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(5_000);
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
