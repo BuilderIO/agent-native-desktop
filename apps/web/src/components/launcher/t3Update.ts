@@ -76,7 +76,11 @@ export async function requestT3Update(mode: Mode, onMacThread?: () => void) {
       const status = outcome.status;
       if (status?.preview || status?.previewing || status?.building || status?.updating)
         return { status: "busy", message: messages.busy };
-      if (outcome.failed || !status) return { status: "failed", message: messages.failed };
+      if (outcome.failed || !status)
+        return {
+          status: "failed",
+          message: status?.setupError || status?.updateError || messages.failed,
+        };
       return {
         status: "ok",
         message: status.reopenRequired ? messages.reopen : messages.ready,
