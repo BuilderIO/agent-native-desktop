@@ -301,6 +301,22 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("preserves Desktop history and pending launch notices across restarts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 199 });
+      const previous = yield* history;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      yield* sql`INSERT INTO launch_notices
+        (notice_key, caller_thread_id, thread_id, project_id, run_id, expires_at)
+        VALUES ('notice', 'caller', 'child', 'project', 'run', '2030-01-01T00:00:00Z')`;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      assert.deepStrictEqual(yield* history, [...previous, [200, "LaunchNotices"]]);
+      const rows = yield* sql`SELECT caller_thread_id FROM launch_notices WHERE notice_key = 'notice'`;
+      assert.strictEqual(rows[0]?.caller_thread_id, "caller");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("adds covering indexes after the existing Desktop migration history", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
