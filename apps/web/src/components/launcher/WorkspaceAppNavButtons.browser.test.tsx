@@ -12,6 +12,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
+import { navigateAppHistory } from "../../navigationHistory";
 import { LauncherTabs } from "./LauncherTabs";
 
 vi.mock("../mods/useStarterModInstaller", () => ({
@@ -113,4 +114,41 @@ it("leads the pane header with Back and Forward, follows webview history, and dr
 it("leaves Back and Forward to the shell when no app page is open", () => {
   expect(navigateWorkspaceAppHistory("back")).toBe(false);
   expect(navigateWorkspaceAppHistory("forward")).toBe(false);
+});
+
+it("routes native navigation to the guest first and to shell history after it closes", async () => {
+  const { pane, history, goBack, goForward } = mountGuest();
+  const back = vi.fn(() => ({ committed: Promise.resolve(null) }));
+  const forward = vi.fn(() => ({ committed: Promise.resolve(null) }));
+  await openWorkspaceApp(mail, "fullPage", { persist: false });
+  try {
+    vi.stubGlobal("navigation", {
+      currentEntry: { index: 1 },
+      canGoBack: true,
+      canGoForward: true,
+      back,
+      forward,
+    });
+    navigateAppHistory("back");
+    expect(back).not.toHaveBeenCalled();
+    history.back = history.forward = true;
+    navigateAppHistory("back");
+    navigateAppHistory("forward");
+    expect(goBack).toHaveBeenCalledOnce();
+    expect(goForward).toHaveBeenCalledOnce();
+    expect(back).not.toHaveBeenCalled();
+    expect(forward).not.toHaveBeenCalled();
+    hideWorkspaceApp();
+    pane.remove();
+    navigateAppHistory("back");
+    await Promise.resolve();
+    navigateAppHistory("forward");
+    await Promise.resolve();
+    expect(back).toHaveBeenCalledOnce();
+    expect(forward).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    hideWorkspaceApp();
+    pane.remove();
+  }
 });

@@ -1,8 +1,4 @@
-import {
-  WorkspaceAppTooltipProvider,
-  navigateWorkspaceAppHistory,
-  setWorkspaceSettingsHandler,
-} from "@agent-native/shell";
+import { WorkspaceAppTooltipProvider, setWorkspaceSettingsHandler } from "@agent-native/shell";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -36,7 +32,7 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { navigateHistory } from "../navigationHistory";
+import { navigateAppHistory, navigateHistory } from "../navigationHistory";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
@@ -169,26 +165,17 @@ function readRoutePanelsOpen(router: AnyRouter) {
 }
 
 function registerNavigationHistoryCommands(router: AnyRouter): () => void {
-  // A key pressed inside an app page never reaches this window; desktop forwards it as a menu action.
-  const unregisterMenuActions = [
-    registerMenuAction("navigation.back", () => {
-      navigateWorkspaceAppHistory("back");
-    }),
-    registerMenuAction("navigation.forward", () => {
-      navigateWorkspaceAppHistory("forward");
-    }),
-  ];
-  const unregisterCommands = registerCommands(
+  return registerCommands(
     {
       "navigation.back": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (!navigateWorkspaceAppHistory("back")) navigateHistory("back");
+        navigateAppHistory("back");
       },
       "navigation.forward": (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (!navigateWorkspaceAppHistory("forward")) navigateHistory("forward");
+        navigateAppHistory("forward");
       },
     },
     {
@@ -200,10 +187,6 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
       }),
     },
   );
-  return () => {
-    unregisterCommands();
-    for (const unregister of unregisterMenuActions) unregister();
-  };
 }
 
 // Capture phase, so F6 also leaves widgets that swallow keys, such as the terminal.
