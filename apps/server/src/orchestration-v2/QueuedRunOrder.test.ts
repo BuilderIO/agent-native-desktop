@@ -71,13 +71,17 @@ describe("queued run delivery order", () => {
         const action = [
           "queue",
           "park",
+          "park-send",
+          "defer",
+          "ordinary",
+          "start",
           "automatic",
           "send",
           "command",
           "drag",
           "decline",
           "accept",
-        ][random(8)];
+        ][random(12)];
         const moving = visible[random(visible.length)];
         const returning = hidden[random(hidden.length)];
         if ((action === "decline" || action === "accept") && returning) {
@@ -106,6 +110,30 @@ describe("queued run delivery order", () => {
             ids(runs) === ids(previous.filter((r) => r !== returning || action !== "accept")),
             "late result moved a message",
           );
+        } else if (action === "ordinary") {
+          actions.push("declined ordinary steer");
+          const position = steerQueuePosition(ordinal, step);
+          const added = makeRun();
+          order.push(added.userMessageId);
+          runs = [...runs, { ...added, queuePosition: position }];
+        } else if (
+          moving &&
+          action === "start" &&
+          !moving.steerPromotion &&
+          !commands.has(moving.userMessageId)
+        ) {
+          actions.push("start " + moving.userMessageId);
+          order.splice(order.indexOf(moving.userMessageId), 1);
+          order.unshift(moving.userMessageId);
+          apply(moveQueuedRun(runs, moving, "first"));
+        } else if (
+          moving &&
+          action === "defer" &&
+          moving.steerWhenReadyRunId &&
+          !commands.has(moving.userMessageId)
+        ) {
+          actions.push("deliver parked " + moving.userMessageId);
+          runs = runs.map((r) => (r === moving ? { ...r, status: "cancelled" } : r));
         } else if (moving && action === "drag" && visible.length > 1) {
           const rest = visible.filter((r) => r !== moving);
           const index = random(rest.length + 1);
@@ -137,7 +165,11 @@ describe("queued run delivery order", () => {
           );
         } else if (
           moving &&
-          (action === "command" || action === "send" || action === "automatic") &&
+          (action === "command" ||
+            action === "send" ||
+            action === "park-send" ||
+            action === "automatic") &&
+          (!moving.steerPromotion || action === "park-send" || action === "send") &&
           !commands.has(moving.userMessageId)
         ) {
           actions.push(action + " " + moving.userMessageId);
@@ -148,7 +180,10 @@ describe("queued run delivery order", () => {
             apply(moveQueuedRun(runs, moving, "command"));
             check(runs[0]?.id === moving.id, "command did not lead");
           } else {
-            if (action === "send") {
+            if (
+              (action === "send" || action === "park-send") &&
+              bookmark(moving.userMessageId) < 0
+            ) {
               const id = moving.userMessageId;
               const oldIndex = order.indexOf(id);
               const earlier = new Set<MessageId>(commands);
@@ -159,9 +194,17 @@ describe("queued run delivery order", () => {
               const insert =
                 order.findLastIndex((slot) => typeof slot === "string" && earlier.has(slot)) + 1;
               order.splice(insert, 0, id);
+            }
+            if (action === "send" || action === "park-send") {
               apply(moveQueuedRun(runs, moving, { type: "send-now", targetRunId }));
             }
-            runs = runs.map((r) => (r.id === moving.id ? { ...r, status: "cancelled" } : r));
+            runs = runs.map((r) =>
+              r.id !== moving.id
+                ? r
+                : action === "park-send"
+                  ? { ...r, steerWhenReadyRunId: targetRunId }
+                  : { ...r, status: "cancelled" },
+            );
             if (action === "automatic")
               check(ids(runs) === ids(previous), "automatic promotion moved");
           }
