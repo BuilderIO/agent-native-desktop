@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { formatBuildVersion } from "@t3tools/shared/buildVersion";
+import { savedHostVersionLabel } from "./ConnectionsSettings.logic";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -252,13 +252,17 @@ export function SavedBackendListRow({
       (lastDescriptor === undefined ? null : { environment: lastDescriptor }),
   );
   const routeCount = connectionRoutes(environment.entry).length;
-  const lastKnownVersion =
-    serverVersion === null ? null : gt`Last known host version ${{ version: serverVersion }}`;
+  const versionLabel = savedHostVersionLabel(
+    serverVersion,
+    environment.serverConfig?.environment.serverBuildTime,
+    isConnected,
+    messages,
+  );
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
-    enabled && versionMismatch ? (isConnected ? serverVersion : lastKnownVersion) : null,
+    enabled && versionMismatch ? (isConnected ? serverVersion : versionLabel) : null,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");
@@ -276,9 +280,9 @@ export function SavedBackendListRow({
       : enabled
         ? connectionStatusText(environment.connection, messages)
         : gt`Switched off`
-  }${serverVersion === null ? "" : `\n${formatBuildVersion(serverVersion, environment.serverConfig?.environment.serverBuildTime)}`}${
-    versionMismatch
-      ? `\n${isConnected ? gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}` : lastKnownVersion}`
+  }${versionLabel === null ? "" : `\n${versionLabel}`}${
+    isConnected && versionMismatch
+      ? `\n${gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}`}`
       : ""
   }`;
 
