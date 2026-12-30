@@ -5044,6 +5044,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             owned.every(({ id }) => current.nonPersistedImageIds.includes(id))
           )
             return false;
+          // A reload restores the images in the order of these records.
           return get().syncPersistedAttachments(
             threadRef,
             current.images.flatMap(({ id }) => persistedById.get(id) ?? []),
