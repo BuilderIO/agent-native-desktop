@@ -1,4 +1,4 @@
-import type { CallFailure } from "../mcp/ToolFailures.ts";
+import type { ToolCallFailure } from "../mcp/ToolFailures.ts";
 import {
   ModPublishBlockReason,
   NOT_APPLIED_OUTCOME,
@@ -196,14 +196,14 @@ export function taskOutcome(
     | { readonly isError?: boolean | undefined; readonly structuredContent?: unknown }
     | undefined,
   call: CallOutcome,
-  publishDenial?: CallFailure["publishDenial"],
+  publishDenial?: ToolCallFailure["publishDenial"],
 ):
   | {
       readonly taskIntent: TaskIntent;
       readonly taskResult: TaskResult;
       readonly publishBlockReason?:
         | ModPublishBlockReason
-        | CallFailure["publishDenial"]
+        | ToolCallFailure["publishDenial"]
         | "capability_denied"
         | "needs_listing"
         | "unavailable"
