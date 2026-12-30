@@ -112,6 +112,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
+  const displayVersion = version
+    ? formatBuildVersion(version, config?.environment.serverBuildTime)
+    : version;
   const checkedRelease = release?.fromVersion === version ? release : null;
   const capabilities = config?.environment.capabilities;
   const managedPolicy = config?.managedPolicy;
@@ -320,14 +323,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 <SettingsSection title="T3 Code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">
-                      <T>
-                        Version{" "}
-                        <Var>
-                          {version
-                            ? formatBuildVersion(version, config?.environment.serverBuildTime)
-                            : version}
-                        </Var>
-                      </T>
+                      {connected ? (
+                        <T>
+                          Version <Var>{displayVersion}</Var>
+                        </T>
+                      ) : (
+                        gt`Last known host version ${{ version: displayVersion }}`
+                      )}
                     </Text>
                     {managedPolicy ? (
                       <Text className="text-sm text-foreground-muted">

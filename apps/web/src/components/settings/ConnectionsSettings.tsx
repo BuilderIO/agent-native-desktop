@@ -463,6 +463,12 @@ function ConnectionsSettingsContent({
     DesktopServerExposureState["mode"] | null
   >(null);
   const primaryServerConfig = primaryEnvironment?.serverConfig ?? null;
+  const primaryHostVersion = primaryServerConfig
+    ? formatBuildVersion(
+        primaryServerConfig.environment.serverVersion,
+        primaryServerConfig.environment.serverBuildTime,
+      )
+    : null;
   // Turning remote access off stays possible; only the way in is managed.
   const remoteClientsDenial = managedCapabilityDenial(
     primaryServerConfig?.managedPolicy,
@@ -1246,12 +1252,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     <ServerUpdateProgress state={primaryServerUpdateState} />
                   ) : (
                     [
-                      primaryServerConfig
-                        ? formatBuildVersion(
-                            primaryServerConfig.environment.serverVersion,
-                            primaryServerConfig.environment.serverBuildTime,
-                          )
-                        : null,
+                      primaryHostVersion === null
+                        ? null
+                        : primaryEnvironment?.connection.phase === "connected"
+                          ? primaryHostVersion
+                          : gt`Last known host version ${{ version: primaryHostVersion }}`,
                       primaryEnvironment?.displayUrl ?? null,
                     ]
                       .filter((value): value is string => value !== null)
