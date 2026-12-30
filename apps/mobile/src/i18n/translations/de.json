@@ -9211,5 +9211,18 @@
   "690d8e6247bd9b38": "Nicht aktualisiert",
   "a29a028ed2db1dd3": "Was schiefging",
   "c58aa238eb28e2e4": "Von diesem Gerät entfernen",
-  "caff9e960d27a0aa": ["Verwaltet von ", ["organization"]]
+  "caff9e960d27a0aa": ["Verwaltet von ", ["organization"]],
+  "5fd7700b55473567": "Geteilte Threads konnten nicht geladen werden",
+  "14a0796d7ef21fbc": "Gastlink",
+  "314add0fae19ebf9": "Freigabe beenden",
+  "aa0ab5e60ad6bd78": "Leerzeichen ignorieren",
+  "2c6680d736cab92a": "Dateien einklappen",
+  "7be755d463d8e89c": "Diff-Farben",
+  "f3a2a928169c154f": "Diffs",
+  "fe215b38cb1b07f6": "Rot & Grün",
+  "18b4948181700915": "Blau & Orange",
+  "9ccddfede1724878": "Leerzeichen",
+  "e3b04ad131fd5924": "Dateien einklappen",
+  "427c3fd406560dff": "farbenblind",
+  "3e97b85dbe7cd3ff": "Review"
 }

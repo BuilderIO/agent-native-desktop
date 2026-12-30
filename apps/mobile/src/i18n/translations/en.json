@@ -8559,5 +8559,18 @@
   "690d8e6247bd9b38": "Not updated",
   "a29a028ed2db1dd3": "What went wrong",
   "c58aa238eb28e2e4": "Remove from this device",
-  "caff9e960d27a0aa": ["Managed by ", ["organization"]]
+  "caff9e960d27a0aa": ["Managed by ", ["organization"]],
+  "5fd7700b55473567": "Couldn't load shared threads",
+  "14a0796d7ef21fbc": "guest link",
+  "314add0fae19ebf9": "stop sharing",
+  "aa0ab5e60ad6bd78": "Ignore whitespace",
+  "2c6680d736cab92a": "Collapse files",
+  "7be755d463d8e89c": "Diff colors",
+  "f3a2a928169c154f": "Diffs",
+  "fe215b38cb1b07f6": "Red & green",
+  "18b4948181700915": "Blue & orange",
+  "9ccddfede1724878": "whitespace",
+  "e3b04ad131fd5924": "collapse files",
+  "427c3fd406560dff": "colorblind",
+  "3e97b85dbe7cd3ff": "review"
 }

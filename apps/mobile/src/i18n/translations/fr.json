@@ -9071,5 +9071,18 @@
   "690d8e6247bd9b38": "Non mis à jour",
   "a29a028ed2db1dd3": "Ce qui n'a pas marché",
   "c58aa238eb28e2e4": "Retirer de cet appareil",
-  "caff9e960d27a0aa": ["Géré par ", ["organization"]]
+  "caff9e960d27a0aa": ["Géré par ", ["organization"]],
+  "5fd7700b55473567": "Impossible de charger les fils partagés",
+  "14a0796d7ef21fbc": "lien invité",
+  "314add0fae19ebf9": "arrêter le partage",
+  "aa0ab5e60ad6bd78": "Ignorer les espaces",
+  "2c6680d736cab92a": "Réduire les fichiers",
+  "7be755d463d8e89c": "Couleurs du diff",
+  "f3a2a928169c154f": "Diffs",
+  "fe215b38cb1b07f6": "Rouge et vert",
+  "18b4948181700915": "Bleu et orange",
+  "9ccddfede1724878": "espaces",
+  "e3b04ad131fd5924": "réduire les fichiers",
+  "427c3fd406560dff": "daltonisme",
+  "3e97b85dbe7cd3ff": "revue"
 }

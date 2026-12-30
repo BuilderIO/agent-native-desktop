@@ -9015,5 +9015,18 @@
   "690d8e6247bd9b38": "Não atualizado",
   "a29a028ed2db1dd3": "O que deu errado",
   "c58aa238eb28e2e4": "Remover deste dispositivo",
-  "caff9e960d27a0aa": ["Gerenciado por ", ["organization"]]
+  "caff9e960d27a0aa": ["Gerenciado por ", ["organization"]],
+  "5fd7700b55473567": "Não foi possível carregar as threads compartilhadas",
+  "14a0796d7ef21fbc": "link de convidado",
+  "314add0fae19ebf9": "parar de compartilhar",
+  "aa0ab5e60ad6bd78": "Ignorar espaços em branco",
+  "2c6680d736cab92a": "Recolher arquivos",
+  "7be755d463d8e89c": "Cores do diff",
+  "f3a2a928169c154f": "Diffs",
+  "fe215b38cb1b07f6": "Vermelho e verde",
+  "18b4948181700915": "Azul e laranja",
+  "9ccddfede1724878": "espaços em branco",
+  "e3b04ad131fd5924": "recolher arquivos",
+  "427c3fd406560dff": "daltonismo",
+  "3e97b85dbe7cd3ff": "revisão"
 }
