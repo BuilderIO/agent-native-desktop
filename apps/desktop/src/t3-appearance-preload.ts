@@ -1,4 +1,9 @@
-import { readBanners, bannerState, openBanners } from "./electron/T3BannerChannels.ts";
+import {
+  readBanners,
+  bannerState,
+  openBanners,
+  refreshBannersOnFocus,
+} from "./electron/T3BannerChannels.ts";
 import { installGuestLinks } from "./electron/T3GuestLinks.ts";
 import { contextBridge, ipcRenderer } from "electron";
 import {
@@ -44,7 +49,7 @@ if (process.isMainFrame && location.protocol === "http:" && location.hostname ==
       off = disabled === true;
       window.dispatchEvent(new Event("t3-banner-settings"));
     });
-    window.addEventListener("focus", () => ipcRenderer.send(readBanners));
+    refreshBannersOnFocus(window, () => ipcRenderer.send(readBanners));
     ipcRenderer.send(readBanners);
   }
   const previewBridge: T3GuestPreviewBridge = {
