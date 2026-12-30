@@ -7,6 +7,7 @@ import {
   type SpeechSynthesisRequest,
 } from "@t3tools/contracts/readAloud";
 import {
+  AUDIO_CPP_CLIP_VOICES as CLIP_VOICES,
   AUDIO_CPP_ESPEAK_DATA,
   AUDIO_CPP_RELEASE_REPOSITORY,
   AUDIO_CPP_VERSION,
@@ -123,57 +124,6 @@ const gguf = (filename: string, size: number, sha256: string): SpeechModelStore.
   size,
   sha256,
 });
-
-// LibriTTS-R recordings (CC BY 4.0), for models that imitate a speaker instead of naming voices.
-const VOICE_CLIP_RELEASE = "t3-2026.11.17";
-const voiceClip = (id: string, name: string, size: number, sha256: string, text: string) => {
-  const filename = `audio-${VOICE_CLIP_RELEASE}-voice-${id}.wav`;
-  return {
-    id,
-    name,
-    clip: {
-      file: {
-        id: AUDIO_CPP_RELEASE_REPOSITORY,
-        revision: VOICE_CLIP_RELEASE,
-        filename,
-        url: `https://github.com/${AUDIO_CPP_RELEASE_REPOSITORY}/releases/download/${VOICE_CLIP_RELEASE}/${filename}`,
-        size,
-        sha256,
-      },
-      text,
-    },
-  } satisfies LocalVoice;
-};
-const CLIP_VOICES = [
-  voiceClip(
-    "female-1",
-    "Female 1",
-    339_918,
-    "f7dd6a3e1bb24b54c47aab237c88d9eb7d883c4c6ae4d3f8a1e64b1bbbc33392",
-    "As yet, they had been unable to attempt any fancy riding with their ponies, owing to the rugged nature of the country through which they had been journeying.",
-  ),
-  voiceClip(
-    "male-1",
-    "Male 1",
-    403_278,
-    "aeb2b5c256c2511ee25a3d6f4a01f6a0f91bb9d31bb2f836bd49c11f69582432",
-    "The heavy, lumpy sea strained her cordage, her timbers creaked, and she labored painfully in the trough of the sea.",
-  ),
-  voiceClip(
-    "female-2",
-    "Female 2",
-    443_598,
-    "5943b56b205a11fbf7118cb044554633ef915f7f823c271a2bb6cc769443ed80",
-    "So soon as the growth of the child had rendered him fitted for it, he had brought him out on the stage, that is, he had produced him in front of the van.",
-  ),
-  voiceClip(
-    "male-2",
-    "Male 2",
-    391_758,
-    "0c4e4efa6120dfa1391e968e8fe63207d3499159bf8bc523aa98a259f07ab884",
-    "The Reverend Mr. North, in this cool atmosphere, seemed to recover himself, and conversation progressed with some sprightliness.",
-  ),
-];
 
 const capitalized = (id: string) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) });
 // Kitten TTS 2 names some presets in camel case, such as `AirportAnnouncer`.
@@ -373,7 +323,7 @@ const KOKORO_VOICES = [
 ];
 
 const ESPEAK_DATA = {
-  id: "pingdotgg/audio.cpp",
+  id: AUDIO_CPP_RELEASE_REPOSITORY,
   revision: AUDIO_CPP_VERSION,
   ...AUDIO_CPP_ESPEAK_DATA,
 };
@@ -393,6 +343,9 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
       sha256: "9a4ca6176460cdc8c7845b804c0bbe85a4791ee3ffff568a3fdadbb708c63f47",
     },
     appliesSpeed: true,
+    // Kokoro derives language and dialect from the voice. A generic "en" would
+    // otherwise select en-US and fail to start every British voice.
+    takesLanguage: false,
     voices: KOKORO_VOICES.map((id) => ({ id })),
     languages: ["en", "es", "fr", "hi", "it", "pt"],
     espeakData: ESPEAK_DATA,
