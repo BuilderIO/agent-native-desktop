@@ -8,7 +8,7 @@ const fromRoot = (path: string) => NodeURL.fileURLToPath(new URL(path, import.me
 
 // The whole vite.config.ts of every package without test settings of its own, and the base of the
 // root config. `vp run` loads it once per package, so keep lint, format and other slow imports out.
-export default defineConfig({
+const packageConfig = defineConfig({
   run: {
     tasks: {
       test: {
@@ -66,3 +66,7 @@ export default defineConfig({
     ],
   },
 });
+
+// Filtered CI discovers these packages through package.json. Only one place may own the test task.
+const { run: _cachedTestTask, ...manifestTestConfig } = packageConfig;
+export { packageConfig as default, manifestTestConfig };

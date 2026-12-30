@@ -1,1 +1,1 @@
-export { default } from "../../vite.package.config.ts";
+export { manifestTestConfig as default } from "../../vite.package.config.ts";

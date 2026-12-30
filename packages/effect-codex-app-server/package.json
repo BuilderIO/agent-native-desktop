@@ -12,7 +12,8 @@
   },
   "scripts": {
     "generate": "node scripts/generate.ts",
-    "probe": "node test/examples/codex-app-server-probe.ts"
+    "probe": "node test/examples/codex-app-server-probe.ts",
+    "test": "vp test run"
   },
   "dependencies": {
     "effect": "catalog:"
