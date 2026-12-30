@@ -1,5 +1,6 @@
 import "../../../test/modUpdateAgent";
 import "../../../test/storeAgent";
+import { currentAppCaptureTarget } from "@agent-native/shell";
 import { page } from "vite-plus/test/browser";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -600,8 +601,14 @@ it("does not offer Reopen on the first drawer frame after T3 confirmed activatio
     await expect.element(reopen).toBeVisible();
     await act(() => toggleDrawer());
     await expect.element(reopen).not.toBeInTheDocument();
+    const target = () => currentAppCaptureTarget("editor:t3");
+    const original = target();
+    expect(original?.kind).toBe("t3-view");
     await act(() => noteModChanges([{ appId: t3App.id, id: "t3:inbox" }]));
     await vi.waitFor(() => expect(state.reopenRequired).toBe(false));
+    const reopened = target();
+    expect(reopened?.kind).toBe("t3-view");
+    expect(reopened?.token).not.toBe(original?.token);
     hold = true;
     await act(() => toggleDrawer());
     await expect.element(screen.getByRole("button", { name: "Close mods" })).toBeVisible();
@@ -610,6 +617,7 @@ it("does not offer Reopen on the first drawer frame after T3 confirmed activatio
     // A later blocked activation still needs a manual action, even during the same slow read.
     state.reopenBlocked = true;
     await act(() => noteModChanges([{ appId: t3App.id, id: "t3:sidebar" }]));
+    expect(target()).toBe(reopened);
     await expect.element(reopen).toBeVisible();
     await act(async () => {
       catalog.resolve();
