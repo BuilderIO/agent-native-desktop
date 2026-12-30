@@ -1306,6 +1306,7 @@ export function PreviewView({
             configuredUrls={configuredUrls}
             recentEntries={recentHistoryEntries}
             onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
+            openDisabled={serverInputDisabled}
             onOpenUrl={(next) => void handleOpenServerUrl(next)}
             library={library.newTabLibrary}
           />
