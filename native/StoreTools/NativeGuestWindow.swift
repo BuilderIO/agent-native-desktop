@@ -16,13 +16,13 @@ enum NativeGuestWindow {
         return String(format: "%llu.%06llu", info.pbi_start_tvsec, info.pbi_start_tvusec)
     }
 
-    private static func attr(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    static func attr(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
         return value
     }
 
-    private static func owner(_ element: AXUIElement, _ pid: pid_t) -> Bool {
+    static func owner(_ element: AXUIElement, _ pid: pid_t) -> Bool {
         var actual: pid_t = 0
         return AXUIElementGetPid(element, &actual) == .success && actual == pid
     }

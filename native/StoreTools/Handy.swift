@@ -39,6 +39,52 @@ enum HandySession {
         return "\(pid):\(stamp)"
     }
 
+    // Handy 0.10.3 enables Allow for one row at a time. If Accessibility was
+    // granted first, the only Allow is for Microphone and the localized
+    // Relaunch Handy button is visible. Otherwise Accessibility is last.
+    static func needsAccessibility(_ buttons: [(String, Bool)]) -> Bool {
+        guard !buttons.contains(where: { $0.0.contains("Handy") }) else { return false }
+        let labels = ["Allow": "Continue", "Erlauben": "Weiter", "Permitir": "Continuar",
+                      "Autoriser": "Continuer", "許可": "続ける", "허용": "계속", "Zezwól": "Dalej",
+                      "Разрешить": "Продолжить", "Tillåt": "Fortsätt", "允许": "继续"]
+        let allow = buttons.filter { labels[$0.0] != nil }
+        guard allow.count == 1, allow[0].1, let next = labels[allow[0].0] else { return false }
+        return buttons.contains { $0.0 == next && !$0.1 }
+    }
+
+    // Never prompt for access, activate Handy, or read text fields or notes.
+    private static func permissionScreen(_ pid: pid_t) -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        let attr = NativeGuestWindow.attr
+        guard let windows = attr(app, kAXWindowsAttribute) as? [AXUIElement], windows.count == 1,
+              NativeGuestWindow.owner(windows[0], pid),
+              AXUIElementSetMessagingTimeout(windows[0], 0.15) == .success,
+              attr(windows[0], kAXMinimizedAttribute) as? Bool == false else { return false }
+        var stack = windows
+        var buttons: [(String, Bool)] = []
+        let deadline = Date().addingTimeInterval(0.25)
+        var remaining = 128
+        while let node = stack.popLast() {
+            guard remaining > 0, Date() < deadline, NativeGuestWindow.owner(node, pid),
+                  AXUIElementSetMessagingTimeout(node, 0.15) == .success,
+                  let role = attr(node, kAXRoleAttribute) as? String else { return false }
+            remaining -= 1
+            if role == kAXButtonRole {
+                let title = attr(node, kAXTitleAttribute) as? String ?? ""
+                let label = title.isEmpty ? attr(node, kAXDescriptionAttribute) as? String : title
+                if let label, let enabled = attr(node, kAXEnabledAttribute) as? Bool {
+                    buttons.append((label, enabled))
+                }
+            } else if role != kAXTextAreaRole && role != kAXTextFieldRole,
+                      let children = attr(node, kAXChildrenAttribute) as? [AXUIElement] {
+                stack.append(contentsOf: children)
+            }
+        }
+        return needsAccessibility(buttons)
+    }
+
     static func run(_ args: [String]) -> String {
         let action = args[1]
         let url = URL(fileURLWithPath: args[2]).resolvingSymlinksInPath()
@@ -53,6 +99,8 @@ enum HandySession {
         if apps.count > 1 { return "running" }
         if let guest = apps.first {
             guard let key = identity(guest, at: url), action != "--handy-open" else { return "running" }
+            if action == "--handy-status", permissionScreen(guest.processIdentifier),
+               identity(guest, at: url) == key { return key + ":accessibility" }
             if action != "--handy-check" { return key }
         }
         if action == "--handy-check" || action == "--handy-open" {

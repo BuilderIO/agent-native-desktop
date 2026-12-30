@@ -52,30 +52,37 @@ export function useHostMods(appId: string, readSaved: boolean | "preparing" = tr
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The desktop host owns the saved choices.
   useEffect(() => {
     if (!readSaved) return;
-    let live = true;
+    let revision = 0;
     const receive = (id: string, next: Status) => {
       if (id !== appId) return;
-      live = false;
+      revision++;
       setRead({ appId, installed, status: next, error: "" });
     };
     const unsubscribe = subscribeHostMods(receive);
-    const app = { id: appId };
-    const pending = isExternalNativeApp(app)
-      ? nativeExternalStatus(app.id)
-      : localWebMods(appId).then((mods) => ({ mods }));
-    void pending.then(
-      (next) => live && receive(appId, next),
-      () =>
-        live &&
-        setRead({
-          appId,
-          installed,
-          status: null,
-          error: gt`Could not read the mods for this app.`,
-        }),
-    );
+    const refresh = () => {
+      const request = ++revision;
+      const app = { id: appId };
+      const pending = isExternalNativeApp(app)
+        ? nativeExternalStatus(app.id)
+        : localWebMods(appId).then((mods) => ({ mods }));
+      void pending.then(
+        (next) => request === revision && receive(appId, next),
+        () =>
+          request === revision &&
+          setRead({
+            appId,
+            installed,
+            status: null,
+            error: gt`Could not read the mods for this app.`,
+          }),
+      );
+    };
+    refresh();
+    // Handy checks Accessibility in its own window. Recheck when the user returns.
+    if (appId === "handy" && installed) window.addEventListener("focus", refresh);
     return () => {
-      live = false;
+      revision++;
+      window.removeEventListener("focus", refresh);
       unsubscribe();
     };
   }, [appId, gt, readSaved, installed]);
