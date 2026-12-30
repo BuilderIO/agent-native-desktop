@@ -16,6 +16,7 @@ import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope"
 import {
   changeDraftProject,
   matchesScheduledTaskScope,
+  rebaseTaskDraft,
   scheduleFromDraft,
   taskToDraft,
   validateScheduledTasksSearch,
@@ -185,6 +186,32 @@ describe("browser routines", () => {
     });
     expect(seeded.routinePrompt?.length).toBeLessThan(5_000);
   });
+});
+
+it("keeps an edited prompt when a browser routine is refreshed", () => {
+  const task: ScheduledTask = { ...legacyTask, originApp: "browser" };
+  const base = taskToDraft(task);
+  const next = rebaseTaskDraft(
+    { base, draft: { ...base, prompt: "Local instructions" } },
+    { ...task, title: "Remote title" },
+  );
+  expect(next.draft).toMatchObject({
+    browser: true,
+    prompt: "Local instructions",
+    title: "Remote title",
+  });
+});
+
+it("merges days changed elsewhere into an open form unless its days were edited", () => {
+  const at = (weekdays: number[]): ScheduledTask => ({
+    ...legacyTask,
+    schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays },
+  });
+  const opened = taskToDraft(at([1, 2]));
+  const days = (draft: typeof opened) =>
+    rebaseTaskDraft({ base: opened, draft }, at([5])).draft.weekdays;
+  expect(days({ ...opened, title: "Renamed" })).toEqual(new Set([5]));
+  expect(days({ ...opened, weekdays: new Set([1, 3]) })).toEqual(new Set([1, 3]));
 });
 
 describe("one-time scheduled tasks", () => {
