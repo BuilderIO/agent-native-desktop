@@ -202,6 +202,21 @@ do {
   check(view.text.utf16.elementsEqual("@e\u{0301}".utf16), "A renormalized chip source kept the old text")
 }
 
+// The hint can make one line slightly taller than the configured line height.
+do {
+  let view = makeEditor("")
+  let scale: CGFloat = 14.0 / 17
+  view.setFontSize(16 * scale)
+  view.setLineHeight(23 * scale)
+  view.setPlaceholder("Show the remaining changes next")
+  view.setPlaceholderHint("Space to use")
+  view.frame.size.width = 370
+  view.setNeedsLayout()
+  view.layoutIfNeeded()
+  let size = view.onComposerContentSizeChange.payloads.last
+  check((size?["width"] as? CGFloat ?? 0) > 210, "A one-line suggestion must retain its width after expansion")
+}
+
 // The placeholder label is hidden from VoiceOver, so the text view must carry it.
 do {
   let view = makeEditor("")
@@ -267,6 +282,9 @@ print("Composer image-drop eligibility checks passed")
 private final class ImmediateImageProvider: NSItemProvider {
   let image: UIImage
   private(set) var loadCount = 0
+
+  // Exercise the object-only PNG fallback regardless of which formats UIKit advertises first.
+  override var registeredTypeIdentifiers: [String] { [UTType.image.identifier] }
 
   init(image: UIImage) {
     self.image = image
@@ -347,6 +365,7 @@ deferredEditor.onPasteImagesPending = { pendingDeltas.append($0) }
 
 // Inline provider completion places the attachment callback before this main-queue check.
 DispatchQueue.main.async {
+  check(pasteProvider.loadCount == 1, "The object-only provider must load once")
   check(pastedImages.count == 1, "An accepted provider-based paste must emit exactly one attachment batch")
   check(pastedImages[0].count == 1, "One pasted image must produce one attachment")
   guard let url = URL(string: pastedImages[0][0]),

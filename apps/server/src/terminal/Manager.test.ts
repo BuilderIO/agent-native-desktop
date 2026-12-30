@@ -1,3 +1,5 @@
+import { resolveManagedCodexHomeLayout } from "../provider/CodexManagedHome.ts";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -84,6 +86,7 @@ const POWERSHELL_ARGS = [
   "-Command",
   "[Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new()",
 ];
+const managedSettings = Schema.decodeSync(CodexSettings)({ setupMode: "managed" });
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 class FakePtyProcess implements PtyAdapter.PtyProcess {
@@ -2311,20 +2314,31 @@ it.layer(
     }),
   );
 
-  it.effect("gives terminal shells a UTF-8 character locale when the server has none", () =>
-    Effect.gen(function* () {
-      // launchd and systemd start the background service with no LANG or LC_*.
-      const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { PATH: "/usr/bin:/bin", TEST_TERMINAL_KEEP: "keep-me" },
-      });
-      yield* manager.open(openInput());
-      const env = ptyAdapter.spawnInputs[0]?.env;
-      expect(env).toBeDefined();
-      if (!env) return;
-
-      const characterLocale = env.LC_ALL || env.LC_CTYPE || env.LANG;
-      expect(characterLocale).toMatch(/UTF-?8/i);
-    }).pipe(Effect.provide(layerWithHostPlatform("darwin"))),
+  it.effect.each([
+    ["darwin", false, "en_US.UTF-8"],
+    ["linux", true, "C.UTF-8"],
+    ["linux", false, undefined],
+  ] as const)(
+    "a %s server with no locale, C.UTF-8 installed: %s, gives terminal shells %s",
+    ([platform, installed, expected]) =>
+      Effect.gen(function* () {
+        // launchd and systemd start the background service with no LANG or LC_*.
+        const fs = yield* FileSystem.FileSystem;
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: { PATH: "/usr/bin:/bin" },
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            exists: (path) =>
+              path === "/usr/lib/locale/C.utf8/LC_CTYPE"
+                ? Effect.succeed(installed)
+                : fs.exists(path),
+          }),
+        );
+        yield* manager.open(openInput());
+        expect(ptyAdapter.spawnInputs).toHaveLength(1);
+        expect(ptyAdapter.spawnInputs[0]?.env.LC_CTYPE).toBe(expected);
+      }).pipe(Effect.provide(layerWithHostPlatform(platform))),
   );
 
   it.effect("strips AppImage runtime env from terminal sessions", () =>
@@ -2395,6 +2409,7 @@ it.layer(
         env: { OPENAI_API_KEY: "host-value", TEST_TERMINAL_KEEP: "keep-me" },
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
@@ -2450,6 +2465,7 @@ it.layer(
       const path = yield* Path.Path;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+        stateDir: path.resolve("/state"),
         deriveProviderInstanceConfigMap,
         serverSettings,
         path,
@@ -2473,6 +2489,51 @@ it.layer(
     ),
   );
 
+  it.effect.each(["nested", "separate"] as const)(
+    "keeps a switched account's terminal in its managed home with %s server state",
+    (location) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const profile = yield* fs.makeTempDirectoryScoped({ prefix: "terminal-profile-" });
+        const host = yield* fs.makeTempDirectoryScoped({ prefix: "terminal-host-" });
+        const stateDir = path.join(location === "nested" ? profile : host, "userdata");
+        const providerInstanceId = ProviderInstanceId.make("codex_secondary");
+        const env = { AGENT_NATIVE_PROFILE_ROOT: profile, CODEX_HOME: host };
+        const managed = yield* resolveManagedCodexHomeLayout(
+          stateDir,
+          providerInstanceId,
+          managedSettings,
+        ).pipe(Effect.provideService(HostProcess.Environment, env));
+        const terminal = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings: yield* ServerSettings.ServerSettingsService,
+          path,
+          stateDir,
+          rawProviderInstanceId: providerInstanceId,
+          env: undefined,
+        }).pipe(Effect.provideService(HostProcess.Environment, env));
+        expect(managed.mode).toBe("authOverlay");
+        expect(managed.effectiveHomePath).toBe(
+          path.join(profile, "userdata", "providers", "codex", providerInstanceId, "shadow"),
+        );
+        expect(terminal.env.CODEX_HOME).toBe(managed.effectiveHomePath);
+        expect(terminal.env.CODEX_SQLITE_HOME).toBe(path.join(profile, ".codex"));
+        expect(yield* fs.readDirectory(host)).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("codex_secondary")]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { setupMode: "existing", switchedFromChatGpt: true },
+              },
+            },
+          }),
+        ),
+      ),
+  );
+
   it.effect.each([
     { name: "keeps an inherited SQLite home", host: { CODEX_SQLITE_HOME: "/db" }, expected: "/db" },
     { name: "points a shadow home at the shared databases", host: {}, expected: "shared" },
@@ -2484,6 +2545,7 @@ it.layer(
         env: host,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
@@ -2524,6 +2586,7 @@ it.layer(
         env: host,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
@@ -3063,6 +3126,51 @@ it.layer(
       yield* emitAndWait("done");
       recovered.push(...(yield* pullUntil(web, output("done"))));
       expect(recovered.some(output(query))).toBe(false);
+    }),
+  );
+
+  it.effect.each([
+    { writer: "no viewer", resent: false },
+    { writer: "a refused caller", resent: true },
+    { writer: "an unattached viewer", resent: true },
+  ])("a write from $writer leaves a missed query to resend: $resent", ({ writer, resent }) =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, { historyByteLimit: 1024 });
+      const input = openInput();
+      yield* manager.open(input);
+      const process = ptyAdapter.processes[0]!;
+      const query = "\u001b]11;?\u001b\\";
+      const isOutput = (text: string) => (event: TerminalAttachStreamEvent) =>
+        event.type === "output" && event.data.includes(text);
+      const pullUntil = Effect.fnUntraced(function* <E>(
+        pull: Effect.Effect<ReadonlyArray<TerminalAttachStreamEvent>, E>,
+        done: (event: TerminalAttachStreamEvent) => boolean,
+      ) {
+        const events: TerminalAttachStreamEvent[] = [];
+        while (!events.some(done)) events.push(...(yield* pull));
+        return events;
+      });
+
+      const web = yield* Stream.toPull(manager.attachOutputStream(input, "web"));
+      yield* web;
+      // Overflow the web stream so it misses the query that follows.
+      yield* publishPastOutputBudget(manager, process);
+      const mobile = yield* Stream.toPull(manager.attachOutputStream(input, "mobile"));
+      yield* mobile;
+      process.emitData(query);
+      yield* pullUntil(mobile, isOutput(query));
+
+      const write = { threadId: input.threadId, terminalId: input.terminalId, data: "ls\r" };
+      if (writer === "a refused caller") {
+        expect(yield* manager.writeAuthorized(write, Effect.succeed(false))).toBe(false);
+      } else {
+        yield* manager.write(write, writer === "no viewer" ? undefined : "unattached");
+      }
+
+      const recovered = yield* pullUntil(web, (event) => event.type === "snapshot");
+      process.emitData("done");
+      recovered.push(...(yield* pullUntil(web, isOutput("done"))));
+      expect(recovered.some(isOutput(query))).toBe(resent);
     }),
   );
 

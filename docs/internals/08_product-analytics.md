@@ -64,6 +64,9 @@ Apply the host policy, environment opt-outs and saved telemetry level before del
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
+  For thread sends, thread reads and HTML previews, group invocation codes beginning with
+  `orchestration_error` across releases. Newer senders append the route and stage to the invocation
+  code. Feedback retains the original code so the same problem stays deduplicated.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
   event, except `agent.feedback`, out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`

@@ -210,7 +210,7 @@ export function McpServerSheet(props: {
     >
       <SheetFormScrollView ref={scroll}>
         {mode.kind === "add" ? (
-          <ListSection title={gt`How T3 Code reaches it`} separated>
+          <ListSection title={gt`Connection method`} separated>
             <ListChoiceRow
               label={gt`Command`}
               selected={!http}

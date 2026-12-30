@@ -38,7 +38,7 @@ import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
-import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
+import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
 
 const encodeUpdateState = Schema.encodeEffect(DesktopUpdateStateSchema);
 
@@ -54,9 +54,9 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
+  it.effect("updates dpkg-owned Linux installs but leaves repackaged copies off", () =>
     Effect.gen(function* () {
-      const linuxState = (packageType: string | undefined) =>
+      const linuxState = (options: UpdatesHarnessOptions) =>
         Effect.scoped(
           Effect.gen(function* () {
             const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -67,13 +67,27 @@ describe("DesktopUpdates", () => {
               canInstallUpdates: yield* Ref.get(desktopState.canInstallUpdates),
             };
           }),
-        ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
+        ).pipe(Effect.provide(makeHarness({ platform: "linux", ...options }).layer));
 
-      const deb = yield* linuxState("deb\n");
+      const listed = yield* linuxState({
+        packageType: "deb\n",
+        dpkgFileList: "/usr/share/doc/t3code\n/opt/Agent-Native Desktop/t3code\n",
+      });
+      assert.equal(listed.state.status, "idle");
+      assert.isTrue(listed.canInstallUpdates);
+
+      const deb = yield* linuxState({ packageType: "deb\n", dpkgSearchFinds: true });
       assert.equal(deb.state.status, "idle");
       assert.isTrue(deb.canInstallUpdates);
 
-      const unmarked = yield* linuxState(undefined);
+      const repackaged = yield* linuxState({
+        packageType: "deb\n",
+        dpkgFileList: "/opt/Agent-Native Desktop (Nightly)/t3code\n",
+      });
+      assert.equal(repackaged.state.status, "disabled");
+      assert.isFalse(repackaged.canInstallUpdates);
+
+      const unmarked = yield* linuxState({ dpkgSearchFinds: true });
       assert.equal(unmarked.state.status, "disabled");
       assert.isFalse(unmarked.canInstallUpdates);
     }),
@@ -1278,6 +1292,26 @@ describe("DesktopUpdates", () => {
       }),
   );
 
+  it.effect("checks again after a malformed download without discarding a later installer", () => {
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.5" })),
+    });
+    return Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      yield* nextPublishedState(() => harness.emit("update-available", { version: "1.2.4" }));
+      yield* updates.download;
+      assert.equal((yield* updates.getState).status, "downloading");
+      yield* nextPublishedState(() => harness.emit("update-downloaded", {}));
+      assert.equal((yield* updates.getState).errorContext, "download");
+      assert.isTrue((yield* updates.check("manual")).checked);
+      yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.5" }));
+      harness.emit("update-downloaded", {});
+      yield* flushCallbacks;
+      assert.equal((yield* updates.getState).downloadedVersion, "1.2.5");
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
   it.effect("preserves a queued installer after a background updater error", () => {
     const harness = makeHarness({
       checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
@@ -1929,7 +1963,7 @@ describe("DesktopUpdates", () => {
   it.effect.each(["darwin", "win32", "linux"] as const)(
     "allows a slow %s quit but restores the window and servers if it never exits",
     (platform) => {
-      const harness = makeHarness({ platform, packageType: "deb" });
+      const harness = makeHarness({ platform, packageType: "deb", dpkgSearchFinds: true });
       return Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         const state = yield* DesktopState.DesktopState;
@@ -2073,12 +2107,12 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
 
         const result = yield* updates.install;
-        assert.equal(
-          result.state.message,
-          "Desktop couldn’t install the update. Please try again.",
-        );
         assert.isTrue(result.state.canRetry);
         assert.isTrue(result.accepted);
+        assert.equal(
+          result.state.message,
+          "Desktop couldn’t install the update. Please try again. Error: installer refused",
+        );
         assert.isFalse(yield* Ref.get(desktopState.quitting));
         assert.deepEqual(harness.installSteps, [
           "closeSshTunnels",
@@ -2140,8 +2174,16 @@ describe("DesktopUpdates", () => {
         const { changes } = yield* updates.subscribe;
         const recovered = yield* Stream.runHead(changes).pipe(Effect.forkChild);
         yield* flushCallbacks;
-        harness.emit("error", new Error("native installer refused"));
-        assert.equal(Option.getOrThrow(yield* Fiber.join(recovered)).errorContext, "install");
+        harness.emit(
+          "error",
+          new Error("native installer refused https://example.invalid/install\nprivate details"),
+        );
+        const failed = Option.getOrThrow(yield* Fiber.join(recovered));
+        assert.equal(failed.errorContext, "install");
+        assert.equal(
+          failed.message,
+          "Desktop couldn’t install the update. Please try again. Error: native installer refused [redacted URL]",
+        );
 
         assert.deepEqual(starts, [wsl.id]);
         assert.isFalse((yield* primary.snapshot).desiredRunning);

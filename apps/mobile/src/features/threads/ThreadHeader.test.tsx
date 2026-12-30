@@ -36,6 +36,7 @@ vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
 vi.mock("../layout/workspace/useAndroidWorkspaceNavigation", () => ({
   useWorkspaceBackNavigation: () => vi.fn(),
 }));
+vi.mock("./useThreadServersMenu", () => ({ useThreadServersMenu: () => null }));
 vi.mock("./ThreadGitControls", () => ({
   threadTerminalMenu: () => null,
   useThreadGitMenuDefinition: () => null,

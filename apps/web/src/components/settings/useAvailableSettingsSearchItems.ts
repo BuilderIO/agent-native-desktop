@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useMessages } from "gt-react";
+import { hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
 
@@ -79,6 +80,7 @@ export function useAvailableSettingsSearchItems() {
     (settings) => settings.workspaceConnectionsEnabled,
   );
   const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
+  const showsHiddenSettings = useClientSettings(hiddenSettingsVisible);
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -112,6 +114,7 @@ export function useAvailableSettingsSearchItems() {
     hasFastWorktreeCheckoutEnvironment,
     hasComputerUseEnvironment,
     hasDeleteOldToolCallsEnvironment,
+    hiddenSettingsVisible: showsHiddenSettings,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,

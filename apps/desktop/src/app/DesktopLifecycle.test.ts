@@ -201,6 +201,7 @@ describe("DesktopLifecycle", () => {
         quitClosedWindows: yield* Ref.make(false),
         closeToTray: yield* Ref.make(false),
         restoreAfterUpdateQuit: yield* Ref.make(Effect.void),
+        restoreTrayIcon: yield* Ref.make(Effect.void),
         backendReady: yield* Ref.make(false),
         canInstallUpdates: yield* Ref.make(false),
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({

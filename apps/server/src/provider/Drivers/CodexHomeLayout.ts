@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
+import { watchPath } from "../../darwinWatchBackend.ts";
 
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { CodexSettings } from "@t3tools/contracts/settings";
@@ -7,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as PlatformError from "effect/PlatformError";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -14,6 +16,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export interface CodexHomeLayout {
   readonly mode: "direct" | "authOverlay";
+  readonly profileScoped?: true;
   readonly sharedHomePath: string;
   readonly effectiveHomePath: string | undefined;
   readonly continuationKey: string;
@@ -62,24 +65,87 @@ function resolveHomePath(path: Path.Path, home: string, value: string | undefine
   return path.resolve(expanded);
 }
 
+const isolatedEntry = (file: string) =>
+  NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+
 export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(function* (
   config: CodexSettings,
 ): Effect.fn.Return<CodexHomeLayout, never, Path.Path> {
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const sharedHomePath = resolveHomePath(path, home, config.homePath);
+  // The desktop process keeps the OS home for Keychain access. An isolated
+  // profile owns its Codex directories even after a sign-in mode switch.
+  const env = yield* HostProcess.Environment;
+  const root = env.AGENT_NATIVE_PROFILE_ROOT?.trim();
+  if (root && !path.isAbsolute(root)) {
+    return yield* Effect.die(new Error("Missing absolute profile directory for isolated Codex."));
+  }
+  const home = root || (yield* HostProcess.HomeDirectory);
+  const sharedHomePath = resolveHomePath(path, home, root ? undefined : config.homePath);
+  if (root) {
+    // A profile copied from another machine may contain links. Never follow
+    // a linked home or configuration back to a different profile.
+    yield* Effect.promise(async () => {
+      await NodeFSP.mkdir(sharedHomePath, { recursive: true, mode: 0o700 });
+      for (const file of [sharedHomePath, path.join(sharedHomePath, "config.toml")]) {
+        const stat = await isolatedEntry(file);
+        if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
+          throw new Error("Isolated Codex cannot use a linked home or settings file.");
+        }
+      }
+    });
+  }
+  const scope = root ? { profileScoped: true as const } : {};
   const shadowHomePath = config.shadowHomePath.trim();
   if (shadowHomePath.length === 0) {
     return {
       mode: "direct",
       sharedHomePath,
-      effectiveHomePath: config.homePath.trim().length > 0 ? sharedHomePath : undefined,
+      ...scope,
+      effectiveHomePath: root || config.homePath.trim().length > 0 ? sharedHomePath : undefined,
       continuationKey: `codex:home:${sharedHomePath}`,
     };
   }
 
   const effectiveHomePath = path.resolve(expandHomePath(shadowHomePath, home));
+  if (root) {
+    const relative = path.relative(root, effectiveHomePath);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith(".." + path.sep) ||
+      path.isAbsolute(relative)
+    ) {
+      return yield* Effect.die(
+        new Error("Codex account directory is outside the isolated profile."),
+      );
+    }
+    // A secondary account may link its settings to this profile's shared
+    // config. Reject a redirected directory before creating or changing files.
+    yield* Effect.promise(async () => {
+      let directory = root;
+      for (const part of relative.split(path.sep)) {
+        directory = path.join(directory, part);
+        const stat = await isolatedEntry(directory);
+        if (!stat) return;
+        if (stat.isSymbolicLink())
+          throw new Error("Isolated Codex cannot use a linked account directory.");
+      }
+      const configPath = path.join(effectiveHomePath, "config.toml");
+      const settings = await isolatedEntry(configPath);
+      if (settings?.isSymbolicLink()) {
+        const link = await NodeFSP.readlink(configPath);
+        if (path.resolve(effectiveHomePath, link) === path.join(sharedHomePath, "config.toml"))
+          return;
+      }
+      if (settings?.isSymbolicLink() || (settings?.isFile() && settings.nlink > 1)) {
+        throw new Error("Isolated Codex cannot use external account settings.");
+      }
+    });
+  }
   return {
+    ...scope,
     mode: "authOverlay",
     sharedHomePath,
     effectiveHomePath,
@@ -107,6 +173,13 @@ export function withCodexSqliteHome(
   layout: CodexHomeLayout,
   environment: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
+  if (layout.profileScoped) {
+    return {
+      ...environment,
+      CODEX_HOME: layout.effectiveHomePath ?? layout.sharedHomePath,
+      CODEX_SQLITE_HOME: layout.sharedHomePath,
+    };
+  }
   // A root sqlite_home in the shared config.toml still wins over this, for every instance alike.
   if (layout.mode !== "authOverlay" || environment.CODEX_SQLITE_HOME?.trim()) return environment;
   return { ...environment, CODEX_SQLITE_HOME: layout.sharedHomePath };
@@ -529,6 +602,19 @@ export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome"
     effectiveHomePath,
   });
 });
+
+/** Edits of the shared config.toml. Watches its folder, because editors often replace the file. */
+export const codexSharedConfigChanges = (layout: CodexHomeLayout) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      return watchPath(fileSystem, layout.sharedHomePath).pipe(
+        Stream.filter((event) => path.basename(event.path) === "config.toml"),
+        Stream.as(undefined),
+      );
+    }),
+  ).pipe(Stream.ignoreCause({ log: true }));
 
 export function codexContinuationIdentity(layout: CodexHomeLayout) {
   return {

@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as CliError from "effect/cli/CliError";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
@@ -219,6 +220,7 @@ describe("runMigrations", () => {
       const failure = yield* Effect.flip(runMigrations());
       assert.equal(failure._tag, "MigrationError");
       assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+      assert.equal(CliError.getUserMessage(failure), failure.message);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -298,6 +300,42 @@ describe("runMigrations", () => {
           "orchestration_v2_projection_messages_resuming_idx",
         ],
       );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("adds the subagent owner index after Desktop launch notices only once", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      const previous = yield* history;
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      assert.deepStrictEqual(yield* history, [...previous, [201, "SubagentThreadIndex"]]);
+      const columns = yield* sql<{ name: string }>`
+        SELECT name FROM pragma_index_info('orchestration_v2_projection_subagents_id_thread_idx')
+        ORDER BY seqno
+      `;
+      assert.deepStrictEqual(
+        columns.map((row) => row.name),
+        ["subagent_id", "thread_id"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("preserves Desktop history and pending launch notices across restarts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 199 });
+      const previous = yield* history;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      yield* sql`INSERT INTO launch_notices
+        (notice_key, caller_thread_id, thread_id, project_id, run_id, expires_at)
+        VALUES ('notice', 'caller', 'child', 'project', 'run', '2030-01-01T00:00:00Z')`;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      assert.deepStrictEqual(yield* history, [...previous, [200, "LaunchNotices"]]);
+      const rows =
+        yield* sql`SELECT caller_thread_id FROM launch_notices WHERE notice_key = 'notice'`;
+      assert.strictEqual(rows[0]?.caller_thread_id, "caller");
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

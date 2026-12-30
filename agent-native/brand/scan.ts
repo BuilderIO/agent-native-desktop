@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
-import { brand } from "./brand.ts";
+import { brand, isBrandTextFile } from "./brand.ts";
 
 const require = NodeModule.createRequire(
   new URL("../../scripts/build-desktop-artifact.ts", import.meta.url),
@@ -28,7 +28,13 @@ export type Finding = { path: string; rule: string; count: number };
 export async function scan(root: string): Promise<Finding[]> {
   const findings: Finding[] = [];
   const inspect = (name: string, data: Buffer) => {
-    if (notice(name) || !textFile.test(name) || name.endsWith(".map") || data.includes(0)) return;
+    if (
+      notice(name) ||
+      !textFile.test(name) ||
+      name.endsWith(".map") ||
+      !isBrandTextFile(name, data)
+    )
+      return;
     const text = data.toString("utf8").split(brand.credit).join("");
     for (const [rule, regex] of rules) {
       const count = [...text.matchAll(regex)].length;

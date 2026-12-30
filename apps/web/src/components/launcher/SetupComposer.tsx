@@ -147,6 +147,7 @@ function SetupComposer({
           <ComposerSurface.Host>
             <ChatComposer
               setupPrompt
+              embedded={false}
               composerRef={composer}
               promptRef={prompt}
               composerImagesRef={images}

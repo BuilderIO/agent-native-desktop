@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { formatBuildVersion } from "@t3tools/shared/buildVersion";
+import { savedHostVersionLabel } from "./ConnectionsSettings.logic";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -252,11 +252,17 @@ export function SavedBackendListRow({
       (lastDescriptor === undefined ? null : { environment: lastDescriptor }),
   );
   const routeCount = connectionRoutes(environment.entry).length;
+  const versionLabel = savedHostVersionLabel(
+    serverVersion,
+    environment.serverConfig?.environment.serverBuildTime,
+    isConnected,
+    messages,
+  );
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? gt`Restarting` : status.text,
-    enabled && versionMismatch ? serverVersion : null,
+    enabled && versionMismatch ? (isConnected ? serverVersion : versionLabel) : null,
   ]
     .filter((value): value is string => value !== null)
     .join(" · ");
@@ -274,8 +280,8 @@ export function SavedBackendListRow({
       : enabled
         ? connectionStatusText(environment.connection, messages)
         : gt`Switched off`
-  }${serverVersion === null ? "" : `\n${formatBuildVersion(serverVersion, environment.serverConfig?.environment.serverBuildTime)}`}${
-    versionMismatch
+  }${versionLabel === null ? "" : `\n${versionLabel}`}${
+    isConnected && versionMismatch
       ? `\n${gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}`}`
       : ""
   }`;

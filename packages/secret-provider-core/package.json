@@ -8,7 +8,7 @@
     "./server/SecretResolver": "./src/server/SecretResolver.ts"
   },
   "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "test": "vp test run"
   },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",

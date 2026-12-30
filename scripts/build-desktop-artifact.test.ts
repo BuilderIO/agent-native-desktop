@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher to verify electron-builder exclusions.
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 import Plist from "plist";
+import brandManifest from "../agent-native/brand/assets.manifest.json" with { type: "json" };
 import { macCapturePermissions } from "./lib/mac-capture-permissions.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -37,6 +38,7 @@ import thirdPartyLicenseConfig from "../third-party-licenses.config.json" with {
 import {
   runCommand,
   buildDesktopBundles,
+  bundleWindowsUndici,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   readWorkspaceConfig,
@@ -54,6 +56,7 @@ import {
   stageEditorResources,
   stageMacConnector,
   StagePackageMutationOutsideStageError,
+  stageWindowsServerDist,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -941,6 +944,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("packages the pinned Agent-Native icon catalog on macOS for both channels", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const from = NodePath.resolve(import.meta.dirname, "../agent-native/brand/assets/Assets.car");
+      const catalog = yield* fs.readFile(from);
+      assert.equal(
+        NodeCrypto.createHash("sha256").update(catalog).digest("hex"),
+        brandManifest.assets["Assets.car"],
+      );
+      for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
+        const config = yield* createBuildConfig(
+          "mac",
+          "dmg",
+          version,
+          true,
+          false,
+          undefined,
+          undefined,
+        );
+        const mac = config.mac as {
+          icon: string;
+          extraResources: unknown[];
+          extendInfo: Record<string, unknown>;
+        };
+        assert.equal(mac.icon, "icon.icns");
+        assert.equal(mac.extendInfo.CFBundleIconName, "app-icon");
+        assert.deepInclude(mac.extraResources, { from, to: "Assets.car" });
+      }
+    }),
+  );
+
   it.effect(
     "declares write-only Calendar and Apple Events access for hosted commands in macOS builds",
     () =>
@@ -1275,6 +1309,89 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.isFalse(excludes("universal", file), file);
     }
   });
+
+  it.effect("bundles the staged Windows dispatcher without changing its hard-linked source", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const stage = path.join(root, "server");
+        const dir = path.join(stage, "node_modules/undici");
+        const original = path.join(root, "store.js");
+        const source = 'module.exports = require("./proxy.js");';
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.writeFileString(original, source);
+        yield* fs.link(original, path.join(dir, "index.js"));
+        const proxy = path.join(dir, "proxy.js");
+        yield* fs.writeFileString(proxy, "module.exports = class EnvHttpProxyAgent {};");
+
+        yield* bundleWindowsUndici(stage, path.join(root, "server.asar"));
+        yield* fs.remove(proxy);
+        const requireFromStage = NodeModule.createRequire(path.join(stage, "server.cjs"));
+        assert.equal(requireFromStage("undici").name, "EnvHttpProxyAgent");
+        assert.equal(yield* fs.readFileString(original), source);
+      }),
+    ),
+  );
+
+  it.effect(
+    "stages both Windows server workers alongside their entry points and client assets",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped();
+          const source = path.join(root, "source");
+          const stage = path.join(root, "stage");
+          const entries = [
+            "bin.mjs",
+            "server.mjs",
+            "claude-history-worker.mjs",
+            "precision-model-worker.mjs",
+          ];
+          yield* fs.makeDirectory(path.join(source, "client"), { recursive: true });
+          yield* fs.writeFileString(path.join(source, "client/index.html"), "client");
+          for (const name of entries) {
+            yield* fs.writeFileString(
+              path.join(source, name),
+              `export const entry = ${JSON.stringify(name)};`,
+            );
+          }
+          yield* stageWindowsServerDist(source, stage, path.join(root, "server.asar"));
+          for (const name of entries) {
+            assert.include(yield* fs.readFileString(path.join(stage, name)), name);
+          }
+          assert.equal(yield* fs.readFileString(path.join(stage, "client/index.html")), "client");
+        }),
+      ),
+  );
+
+  it.effect("copies an untrusted Windows preview without resolving its imports", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const source = path.join(root, "shared");
+        const stage = path.join(root, "stage");
+        const archive = path.join(root, "server.asar");
+        const code = 'import "../outside-the-bundle.mjs";';
+        yield* fs.makeDirectory(source);
+        yield* fs.writeFileString(path.join(source, "bin.mjs"), code);
+        yield* stageWindowsServerDist(source, stage, archive);
+        yield* bundleWindowsUndici(stage, archive);
+        assert.equal(yield* fs.readFileString(path.join(stage, "bin.mjs")), code);
+      }),
+    ).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
+        ),
+      ),
+    ),
+  );
 
   it.effect("unpacks target Windows natives while excluding the other architecture", () =>
     Effect.scoped(
