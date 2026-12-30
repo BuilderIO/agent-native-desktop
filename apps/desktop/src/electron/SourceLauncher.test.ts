@@ -5537,6 +5537,27 @@ it("drives missing app listing generation, malformed recovery, delayed previews 
   }
 });
 
+it("clears a failed Mac sync once reopening syncs the saved T3 edition", async () => {
+  await using app = await fixture();
+  const owner = windowOwner();
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.current.mockResolvedValueOnce("saved").mockResolvedValueOnce("saved");
+  desktop.buildMac.mockRejectedValueOnce(
+    new Error("Quit T3 (Custom) before updating its Mac app."),
+  );
+  desktop.applyDraft.mockResolvedValueOnce("saved");
+  await app.handle(
+    { action: "applyDraft", id: "t3", workspace: "managed", reviewedPatch: "exact diff" },
+    owner,
+  );
+  expect(await app.handle({ action: "status" })).toMatchObject({
+    updateError: expect.stringContaining("Could not sync"),
+  });
+  await app.handle({ action: "standaloneOpen", background: true }, owner);
+  expect(desktop.syncMac).toHaveBeenCalledWith(expect.any(String), { clientDir: "saved" });
+  expect(await app.handle({ action: "status" })).toMatchObject({ updateError: undefined });
+});
+
 it("activates a committed T3 edition once, even if the renderer requests Reopen too", async () => {
   await using data = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "native-data-"),
