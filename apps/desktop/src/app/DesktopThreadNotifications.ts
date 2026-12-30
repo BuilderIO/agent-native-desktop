@@ -223,6 +223,7 @@ const make = Effect.gen(function* () {
               environmentId: input.environmentId,
               threadId: input.threadId,
               visitedAtMs: input.visitedAtMs,
+              appApprovalId: input.appApprovalId,
             })),
           });
           for (const entry of pending.values()) {

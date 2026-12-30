@@ -1509,6 +1509,7 @@ export type DesktopThreadNotificationTarget = typeof DesktopThreadNotificationTa
 export const DesktopThreadNotification = Schema.Struct({
   ...DesktopThreadNotificationTarget.fields,
   visitedAtMs: Schema.NullOr(Schema.Finite),
+  appApprovalId: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   completion: Schema.Boolean,
   tag: Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/)),
   title: Schema.String.check(Schema.isMaxLength(128)),
@@ -1522,7 +1523,10 @@ export type DesktopThreadNotificationEvent =
   | {
       type: "restore";
       notifications: ReadonlyArray<
-        Pick<DesktopThreadNotification, "id" | "tag" | "environmentId" | "threadId" | "visitedAtMs">
+        Pick<
+          DesktopThreadNotification,
+          "id" | "tag" | "environmentId" | "threadId" | "visitedAtMs" | "appApprovalId"
+        >
       >;
     };
 

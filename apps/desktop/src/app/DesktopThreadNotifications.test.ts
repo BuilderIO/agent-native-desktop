@@ -168,16 +168,17 @@ it.effect(
         notifications[2]!.emit("click", {});
         assert.strictEqual(sent.length, 3);
         assert.strictEqual(native.mainActivations, 2);
-        yield* service.show(input);
+        const approval = { ...input, completion: false, appApprovalId: "approval-1" };
+        yield* service.show(approval);
         webContents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
         yield* service.setRendererReady(true);
-        const { id, tag, environmentId, threadId, visitedAtMs } = input;
+        const { id, tag, environmentId, threadId, visitedAtMs, appApprovalId } = approval;
         assert.deepStrictEqual(sent.at(-1), {
           type: "restore",
-          notifications: [{ id, tag, environmentId, threadId, visitedAtMs }],
+          notifications: [{ id, tag, environmentId, threadId, visitedAtMs, appApprovalId }],
         });
         notifications[3]!.emit("failed", {});
-        assert.deepStrictEqual(sent.at(-1), { type: "failed", notification: input });
+        assert.deepStrictEqual(sent.at(-1), { type: "failed", notification: approval });
         notifications[2]!.emit("failed", {});
         assert.strictEqual(sent.length, 5);
       }),

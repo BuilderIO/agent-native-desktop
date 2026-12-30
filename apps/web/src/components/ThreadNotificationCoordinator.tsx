@@ -192,10 +192,13 @@ export function startThreadNotifications(
       environmentId,
       threadId,
       visitedAtMs,
-    }: Pick<DesktopThreadNotification, "tag" | "environmentId" | "threadId" | "visitedAtMs">,
+      appApprovalId,
+    }: Pick<
+      DesktopThreadNotification,
+      "tag" | "environmentId" | "threadId" | "visitedAtMs" | "appApprovalId"
+    >,
     notification: PendingNotification,
     restoring = false,
-    appApprovalId?: string,
   ) => {
     pending.get(tag)?.notification.close();
     pending.set(tag, {
@@ -331,10 +334,7 @@ export function startThreadNotifications(
       params: resolveThreadOpenRoute(threadRef, thread, false),
     });
   };
-  const presentBrowserNotification = (
-    input: Omit<DesktopThreadNotification, "id">,
-    appApprovalId?: string,
-  ) => {
+  const presentBrowserNotification = (input: Omit<DesktopThreadNotification, "id">) => {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const { tag } = input;
     try {
@@ -349,7 +349,7 @@ export function startThreadNotifications(
         // Electron on Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: input.completion && windowsDesktop,
       });
-      trackNotification(input, notification, false, appApprovalId);
+      trackNotification(input, notification);
       notification.addEventListener("click", () => {
         notification.close();
         forgetNotification(tag, notification);
@@ -362,7 +362,7 @@ export function startThreadNotifications(
   const fallback = (input: DesktopThreadNotification) => {
     const current = pending.get(input.tag)?.notification;
     if (current?.nativeId !== input.id) return;
-    presentBrowserNotification(input, pending.get(input.tag)?.appApprovalId);
+    presentBrowserNotification(input);
     forgetNotification(input.tag, current);
   };
   const nativeHandle = (nativeId: string) => ({
@@ -512,12 +512,13 @@ export function startThreadNotifications(
       sideChatParentId: thread.lineage.sideChat ? thread.lineage.parentThreadId : null,
       title,
       body: description,
+      appApprovalId: approval?.id,
       visitedAtMs: thread.lastVisitedAt ? visitedAtMs(thread) : null,
       completion: kind === "completion",
     };
-    if (!nativeNotifications) return presentBrowserNotification(input, approval?.id);
+    if (!nativeNotifications) return presentBrowserNotification(input);
     const native = { ...input, id: randomUUID(), body: input.body.slice(0, 1024) };
-    trackNotification(native, nativeHandle(native.id), false, approval?.id);
+    trackNotification(native, nativeHandle(native.id));
     void nativeNotifications
       .show(native)
       .then((accepted) => {
@@ -535,6 +536,10 @@ export function startThreadNotifications(
         raw &&
         !raw.archivedAt &&
         inSidebarScope(environmentId, raw) &&
+        (item.appApprovalId === undefined ||
+          visibleAppActionApprovals(raw.pendingAppActionApprovals).some(
+            (approval) => approval.id === item.appApprovalId,
+          )) &&
         (raw.lastVisitedAt?.epochMilliseconds ?? -Infinity) <= item.visitedAtMs
       )
         continue;

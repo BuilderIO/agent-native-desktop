@@ -450,6 +450,18 @@ it("uses native Windows completion notifications without a persistent browser ba
   expect(close).toHaveBeenCalledWith(retained.id);
   emit!({ type: "failed", notification: retained });
   expect(TestNotification.sent).toEqual([]);
+
+  // An approval may have settled while the renderer was reloading.
+  app.setEnvironmentIds(["two", "one"]);
+  const expired = {
+    ...shown,
+    id: "67d759be-a977-4781-a234-87f6513f25f5",
+    completion: false,
+    appApprovalId: "expired",
+  };
+  emit!({ type: "restore", notifications: [expired] });
+  expect(close).toHaveBeenCalledWith(expired.id);
+  expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
 it("falls back to a tracked browser notification when native delivery fails", async () => {
