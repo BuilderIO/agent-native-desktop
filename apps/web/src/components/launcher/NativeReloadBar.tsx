@@ -131,6 +131,11 @@ export function NativePaneAction({
           </div>
         </div>
       </div>
+      {app.id === "handy" && managed && state?.running && state.handyNeedsAccessibility && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {gt`If you already allowed Accessibility and Continue is still disabled, quit Handy (⌘Q) and reopen it here.`}
+        </p>
+      )}
       {app.id === "handy" && managed && state?.earlierLibrary && (
         <p
           role="status"

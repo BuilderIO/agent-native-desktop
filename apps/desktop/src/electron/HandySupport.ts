@@ -108,8 +108,12 @@ export async function handySession(
   if (result === "personal") throw new Error(handyPersonal);
   if (result === "running") throw new Error(handyQuit);
   if (result === "idle" && action !== "open") return null;
-  const match = /^([1-9]\d*):(\d{9,12}\.\d{6})$/.exec(result);
+  const match = /^([1-9]\d*):(\d{9,12}\.\d{6})(:accessibility)?$/.exec(result);
   if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) < 2)
     throw new Error("Could not verify the Handy process.");
-  return { pid: Number(match[1]), started: match[2]! };
+  return {
+    pid: Number(match[1]),
+    started: match[2]!,
+    needsAccessibility: action === "status" && !!match[3],
+  };
 }

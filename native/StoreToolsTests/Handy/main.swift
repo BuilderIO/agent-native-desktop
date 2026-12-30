@@ -42,6 +42,15 @@ MainActor.assumeIsolated {
     }
     precondition(!blocked([]))
 
+    // Microphone is still pending, then only Accessibility remains, then both work.
+    precondition(!HandySession.needsAccessibility([("Allow", true), ("Allow", false), ("Continue", false)]))
+    precondition(!HandySession.needsAccessibility([("Allow", true), ("Relaunch Handy", true), ("Continue", false)]))
+    precondition(HandySession.needsAccessibility([("Allow", true), ("Continue", false)]))
+    precondition(HandySession.needsAccessibility([("許可", true), ("続ける", false)]))
+    precondition(!HandySession.needsAccessibility([("Allow", false), ("Continue", false)]))
+    precondition(!HandySession.needsAccessibility([("Continue", true)]))
+    precondition(!HandySession.needsAccessibility([("Allow", true)]))
+
     // Right after a launch the identity or the app list may not be there yet.
     precondition(HandySession.check(nil, copies: 1, terminated: false) == .waiting)
     precondition(HandySession.check("7:1.000000", copies: 0, terminated: false) == .waiting)

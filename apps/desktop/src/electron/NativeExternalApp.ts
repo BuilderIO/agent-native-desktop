@@ -3201,6 +3201,7 @@ function run([id]) {
   }
 
   async function readRecordedLaunch(): Promise<{
+    readonly handyNeedsAccessibility?: boolean;
     readonly pid: number;
     readonly started?: string | undefined;
     readonly source: "managed" | "system";
@@ -3274,6 +3275,13 @@ function run([id]) {
           return null;
         const live = await handySession(runner, managedAppPath, "status");
         if (live?.pid !== parsed.pid || live.started !== parsed.started) return null;
+        return {
+          pid: live.pid,
+          started: live.started,
+          appPath: managedAppPath,
+          source: "managed",
+          handyNeedsAccessibility: live.needsAccessibility,
+        };
       } else if (manifest.id === "anarlog") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
@@ -3486,7 +3494,11 @@ function run([id]) {
   }
 
   async function statusImpl(): Promise<
-    DesktopNativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+    DesktopNativeExternalAppStatus & {
+      hasProfileChanges: boolean;
+      earlierLibrary?: boolean;
+      handyNeedsAccessibility?: boolean;
+    }
   > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
@@ -3528,6 +3540,9 @@ function run([id]) {
       verified: detected?.verified ?? false,
       teamId: detected?.teamId ?? null,
       running: Boolean(running),
+      ...(running &&
+        "handyNeedsAccessibility" in running &&
+        running.handyNeedsAccessibility && { handyNeedsAccessibility: true }),
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
       canRollbackEdit,
