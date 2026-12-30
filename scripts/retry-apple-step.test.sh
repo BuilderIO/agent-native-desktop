@@ -95,6 +95,12 @@ notarize() { nscript=("$@"); ncalls=0; subcommands=""; sleeps=""; apple_notarize
 notarize "0|status: Accepted"; check "notarize happy path submits once" "$subcommands/$rc" " submit/0"
 notarize "1|The network connection was lost." "0|status: Accepted"
 check "no ID issued, so the DMG is submitted again" "$subcommands/$rc" " submit submit/0"
+notarize "1|NSURLErrorDomain Code=-1009" "0|status: Accepted"
+check "offline before upload retries the DMG" "$subcommands/$rc" " submit submit/0"
+notarize "1|No network route https://appstoreconnect.apple.com/notary/v2/submissions/$ID" "1|appears to be offline" "0|status: Accepted"
+check "DMG poll URL preserves the submission across network loss" "$subcommands/$rc" " submit wait wait/0"
+notarize "1|NSURLErrorDomain Code=-1009 status: Rejected"
+check "rejection takes priority over offline" "$subcommands/$rc" " submit/1"
 notarize "1|Successfully uploaded file
   id: $ID
 Error: The request timed out." "0|status: Accepted"
