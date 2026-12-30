@@ -339,7 +339,7 @@ describe("runMigrations", () => {
         }>`SELECT name FROM pragma_index_info(${index}) ORDER BY seqno`;
         assert.deepStrictEqual(
           columns.map((column) => column.name),
-          expected,
+          [...expected],
         );
       }
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
