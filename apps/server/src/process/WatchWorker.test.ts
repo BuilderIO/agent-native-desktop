@@ -29,8 +29,12 @@ it.live("reports a file's creation, update and removal in a folder that can then
     const next = (tag: string, change: Effect.Effect<void, PlatformError.PlatformError>) =>
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
+        // macOS folder watches can report a write to a newly created file as another
+        // rename. Watch the file itself for that write to exercise a real change event.
+        const target =
+          tag === "Update" && (yield* HostProcess.Platform) === "darwin" ? file : folder;
         const seen = yield* fs
-          .watch(folder, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
+          .watch(target, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
           .pipe(
             Stream.filter((event) => event._tag === tag && event.path === "settings.json"),
             Stream.runHead,

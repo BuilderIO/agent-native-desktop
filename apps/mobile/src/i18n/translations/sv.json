@@ -8343,7 +8343,7 @@
   "8086fca8d9783d64": ["Could not load changes from ", ["mac"], "."],
   "59fd27d239a5d70d": "Allow app notifications?",
   "f20e73138487a40a": [["path"], " wants to send local notifications."],
-  "32c306ce68923ffe": ["Version", " ", { "i": 1, "v": "v" }],
+  "3acb3ded546dd009": ["Version ", { "i": 1, "v": "v" }],
   "7f0f5e75a0213658": "Connect workspace",
   "3174626fbc9adddc": "Paste sign-in code",
   "a93b0d32fb70ca53": [["product"], ", Settings"],
