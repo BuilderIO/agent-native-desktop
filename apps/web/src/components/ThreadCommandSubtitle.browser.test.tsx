@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 import "../index.css";
 import { render } from "../../test/render";
@@ -40,4 +41,30 @@ it("keeps a real project's name", async () => {
     <ThreadCommandSubtitle {...base} projectTitle="agent-native" />,
   );
   expect(screen.container.textContent).toContain("agent-native");
+});
+
+it("shows a grouped project's icon when this checkout has none", async () => {
+  const project = {
+    environmentId: EnvironmentId.make("test"),
+    workspaceRoot: "/checkout",
+    title: "Documentation",
+    faviconPath: null,
+    projectIcon: null,
+  };
+  await using screen = await render(
+    <ThreadCommandSubtitle
+      {...base}
+      project={project}
+      projectTitle={project.title}
+      projectIconFallbacks={[
+        {
+          ...project,
+          workspaceRoot: "/sibling",
+          projectIcon: { kind: "monogram", text: "XY", color: "blue" },
+        },
+      ]}
+    />,
+  );
+  expect(screen.container.textContent).toContain("XY");
+  expect(screen.container.textContent).toContain(project.title);
 });
