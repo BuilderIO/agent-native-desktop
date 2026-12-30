@@ -49,6 +49,21 @@ Verify every result is 1024×1024 and has the classic macOS safe area: an 824×8
 
 Do not edit the generated PNG or ICO files directly.
 
+Both Agent-Native desktop channels use the same macOS 26 icon catalog. Older systems
+use the existing ICNS. After updating the logo, rebuild the catalog with Xcode 26
+or newer and update its SHA-256 in `agent-native/brand/assets.manifest.json`.
+
+```sh
+cd agent-native/brand
+cp assets/icon-on-dark.svg app-icon.icon/Assets/
+out=$(mktemp -d)
+xcrun actool app-icon.icon --compile "$out" --app-icon app-icon \
+  --output-partial-info-plist "$out/info.plist" --target-device mac --platform macosx \
+  --minimum-deployment-target 26.0
+cp "$out/Assets.car" assets/Assets.car
+shasum -a 256 assets/Assets.car
+```
+
 ## Android launcher artwork
 
 Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be

@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher to verify electron-builder exclusions.
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 import Plist from "plist";
+import brandManifest from "../agent-native/brand/assets.manifest.json" with { type: "json" };
 import { macCapturePermissions } from "./lib/mac-capture-permissions.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -941,6 +942,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect("packages the pinned Agent-Native icon catalog on macOS for both channels", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const from = NodePath.resolve(import.meta.dirname, "../agent-native/brand/assets/Assets.car");
+      const catalog = yield* fs.readFile(from);
+      assert.equal(
+        NodeCrypto.createHash("sha256").update(catalog).digest("hex"),
+        brandManifest.assets["Assets.car"],
+      );
+      for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
+        const config = yield* createBuildConfig(
+          "mac",
+          "dmg",
+          version,
+          true,
+          false,
+          undefined,
+          undefined,
+        );
+        const mac = config.mac as {
+          icon: string;
+          extraResources: unknown[];
+          extendInfo: Record<string, unknown>;
+        };
+        assert.equal(mac.icon, "icon.icns");
+        assert.equal(mac.extendInfo.CFBundleIconName, "app-icon");
+        assert.deepInclude(mac.extraResources, { from, to: "Assets.car" });
+      }
+    }),
   );
 
   it.effect(
