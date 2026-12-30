@@ -10,7 +10,6 @@ import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
@@ -59,6 +58,7 @@ import {
   useSidebarWorkspaceTabs,
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
+import { usePageKeyboardHeight } from "../../keyboard/usePageKeyboardHeight";
 import { openSettings } from "../../settings/settings-navigation";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
@@ -133,7 +133,7 @@ function WorkspaceRootContent() {
   const bottomRowHeight = useBottomRowHeight();
   const appBackgroundColor = useActiveAppBackgroundColor(colorScheme);
   const darkStatusBackground = hasDarkStatusBackground(appBackgroundColor, colorScheme);
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const keyboardHeight = usePageKeyboardHeight();
   const workspace = useWorkspaceTabs()!;
   const controls = useWorkspaceTabControls()!;
   const activeAgentNativeThread = useActiveAgentNativeThread();

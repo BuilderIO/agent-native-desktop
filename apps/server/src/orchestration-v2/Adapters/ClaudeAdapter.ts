@@ -6442,9 +6442,11 @@ function providerFailureFromResult(
       ((apiErrorStatus === null && (authenticationFailed || signInRejected(message.result))) ||
         (apiErrorStatus === 400 && /\binvalid_grant\b/i.test(message.result))),
     code:
-      apiErrorStatus !== null
-        ? `api_error_${apiErrorStatus}`
-        : (message.terminal_reason ?? "sdk_result_error"),
+      apiErrorStatus === null
+        ? message.stop_reason === "refusal"
+          ? "refusal"
+          : (message.terminal_reason ?? "sdk_result_error")
+        : `api_error_${apiErrorStatus}`,
     class: failureClass,
     retryable: !creditsRequired && (apiErrorStatus === 429 || apiErrorStatus === 529) ? true : null,
     resetAt: resetAt ?? null,
