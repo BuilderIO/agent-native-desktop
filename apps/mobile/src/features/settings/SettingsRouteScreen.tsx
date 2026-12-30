@@ -80,6 +80,7 @@ function SettingsBrandTitle() {
 
 function WorkspaceSettingsSearch() {
   const gt = useGT();
+  const openHiddenSettings = useOpenHiddenSettings();
   const workspace = useWorkspaceTabControls()!;
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const inputRef = useRef<TextInputInstance>(null);
@@ -92,7 +93,13 @@ function WorkspaceSettingsSearch() {
         clearAccessibilityLabel={gt`Clear search`}
         placeholder={gt`Search settings`}
         value={query}
-        onChangeText={(next) => workspace.dispatch({ type: "query", tab: "settings", query: next })}
+        onChangeText={(next) =>
+          workspace.dispatch({
+            type: "query",
+            tab: "settings",
+            query: openHiddenSettings(next) ? "" : next,
+          })
+        }
       />
     </View>
   );
