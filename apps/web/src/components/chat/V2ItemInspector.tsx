@@ -125,6 +125,7 @@ function StructuredValue({
   const Tag = inline ? "span" : "pre";
   return (
     <Tag
+      aria-keyshortcuts={inline ? undefined : "Space Shift+Space"}
       className={
         inline ? undefined : cn("max-h-80 overflow-auto text-muted-foreground", monoClassName)
       }
@@ -566,7 +567,10 @@ const RawV2ItemInspector = memo(function RawV2ItemInspector(props: V2ItemInspect
       ) : null}
 
       {fileSearchFailure ? (
-        <pre className={cn("max-h-80 overflow-auto text-destructive", monoClassName)}>
+        <pre
+          aria-keyshortcuts="Space Shift+Space"
+          className={cn("max-h-80 overflow-auto text-destructive", monoClassName)}
+        >
           {fileSearchFailure}
         </pre>
       ) : item.type === "file_search" && item.results?.length ? (
