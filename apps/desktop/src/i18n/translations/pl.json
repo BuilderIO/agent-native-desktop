@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["Zainstaluj tylko wtedy, gdy ufasz @", ["account"], ". Ten kod nie został niezależnie zweryfikowany. Kod społeczności może zmienić dowolną część aplikacji. Może odczytywać Twoje pliki, uruchamiać polecenia lub wysyłać dane przez internet."],
   "db7af60c99ab5b4a": "Zainstaluj tylko wtedy, gdy ufasz osobie, która udostępniła ten plik. Ten kod nie został niezależnie zweryfikowany. Może odczytywać Twoje pliki, uruchamiać polecenia lub wysyłać dane przez internet.",
   "3cdc82d6554f7846": "Kontynuuj",
+  "15f913e6b551c2f3": "Po ponownym zbudowaniu aplikacji z modami macOS może poprosić o hasło pęku kluczy. Zwykle jest to hasło logowania do Maca. Wpisz je tylko w oknie macOS.",
   "6cc2f8bec5d5ada7": ["Zainstalować „", ["name"], "” z GitHuba?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

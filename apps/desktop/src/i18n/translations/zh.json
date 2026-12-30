@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["仅在信任 @", ["account"], " 时才安装。此代码尚未经过独立审核。社区代码可以更改应用的任何部分。它可能会读取你的文件、运行命令或通过互联网发送数据。"],
   "db7af60c99ab5b4a": "仅在信任分享此文件的人时才安装。此代码尚未经过独立审核。它可能会读取你的文件、运行命令或通过互联网发送数据。",
   "3cdc82d6554f7846": "继续",
+  "15f913e6b551c2f3": "使用模组重新构建后，macOS 可能会要求你输入钥匙串密码，通常是你的 Mac 登录密码。请仅在 macOS 窗口中输入。",
   "6cc2f8bec5d5ada7": ["从 GitHub 安装“", ["name"], "”吗？"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

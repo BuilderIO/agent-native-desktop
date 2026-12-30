@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["Só instale se você confiar em @", ["account"], ". Este código não foi revisado de forma independente. O código da comunidade pode alterar qualquer parte do app. Ele pode ler seus arquivos, executar comandos ou enviar dados pela internet."],
   "db7af60c99ab5b4a": "Só instale se você confiar na pessoa que compartilhou este arquivo. Este código não foi revisado de forma independente. Ele pode ler seus arquivos, executar comandos ou enviar dados pela internet.",
   "3cdc82d6554f7846": "Continuar",
+  "15f913e6b551c2f3": "Após recompilar o app com mods, o macOS pode pedir a senha das chaves, geralmente a senha de início de sessão do Mac. Digite-a apenas na janela do macOS.",
   "6cc2f8bec5d5ada7": ["Instalar “", ["name"], "” do GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

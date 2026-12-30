@@ -51,6 +51,7 @@ const desktop = vi.hoisted(() => ({
   nativeBusy: vi.fn(() => false),
   macExists: vi.fn(async () => false),
   macPending: vi.fn(async () => false),
+  keychainPrompt: vi.fn(async () => false),
   check: vi.fn(async () => ({ available: null as string | null })),
   updateShortcut: vi.fn<(enabled: () => boolean) => void>(),
   syncMac: vi.fn(async () => {}),
@@ -159,6 +160,7 @@ vi.mock("./T3Standalone.ts", () => ({
   buildT3Standalone: desktop.buildMac,
   isT3Standalone: desktop.macExists,
   standaloneUpdatePending: desktop.macPending,
+  standaloneKeychainPrompt: desktop.keychainPrompt,
   hostElectronApp: () => "/Applications/Agent-Native.app",
   writeT3StandaloneConfig: desktop.syncMac,
 }));
@@ -2485,6 +2487,20 @@ it("returns status without a runnable URL for a blocked fallback", async () => {
   });
 });
 
+it("mentions the Keychain prompt only for a rebuilt Mac copy with saved storage", async () => {
+  await using app = await fixture();
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  desktop.current.mockResolvedValueOnce(undefined).mockResolvedValueOnce("saved");
+  desktop.keychainPrompt.mockResolvedValueOnce(true);
+  await expect(app.handle({ action: "standaloneStatus" })).resolves.not.toHaveProperty(
+    "keychainNotice",
+  );
+  expect(desktop.keychainPrompt).not.toHaveBeenCalled();
+  await expect(app.handle({ action: "standaloneStatus" })).resolves.toMatchObject({
+    keychainNotice: expect.stringContaining("Mac login password"),
+  });
+});
+
 it("repairs a stale native edition without its sidecar and does not double-open the replacement", async () => {
   await using data = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "missing-config-"),
@@ -2529,7 +2545,7 @@ it("uses the approved upgrade flow from the sidebar and defers a newly active co
   desktop.status
     .mockResolvedValueOnce({ saved: true, updatePending: true })
     .mockResolvedValueOnce({ saved: true, updatePending: true });
-  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.macExists.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
   desktop.upgrade.mockImplementationOnce(async () => {
     desktop.workActive.mockReturnValue(true);
     desktop.current.mockResolvedValue("next");

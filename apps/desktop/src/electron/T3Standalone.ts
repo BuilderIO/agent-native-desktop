@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Generating a real macOS bundle needs file copies, hashes and the system signing tools.
-import { signMacBundle } from "./MacLocalSigning.ts";
+import { mayPromptForKeychain, signMacBundle } from "./MacLocalSigning.ts";
 import * as NodeTimersPromises from "node:timers/promises";
 import { guestIcon, t3Guest } from "@agent-native/shell/t3Guest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,7 +11,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import { removeBundleTree } from "./NativeBundle.ts";
 import { runBundleCommand as execFile, withBundleDeadline } from "./T3BundleCommand.ts";
-import { stageNativeT3, nativeBuild } from "./T3Native.ts";
+import { customStorageName, stageNativeT3, nativeBuild } from "./T3Native.ts";
 import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
 
 /**
@@ -312,6 +312,13 @@ function matchesEdition(
     info["T3StandaloneBuild"] === version &&
     info["T3Edition"] === (client ? NodePath.basename(NodePath.dirname(client)) : "stock") &&
     (!client || !!profileRoot || info["T3SidebarUpdate"] === true)
+  );
+}
+
+export function standaloneKeychainPrompt() {
+  return mayPromptForKeychain(
+    execFile,
+    (profileRoot ? standaloneBundleId : customStorageName) + " Safe Storage",
   );
 }
 
