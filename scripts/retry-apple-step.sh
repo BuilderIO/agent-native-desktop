@@ -16,7 +16,7 @@
 
 _apple_permanent_re='Invalid|Rejected|Unauthorized|[Ss]tatus code: 40[0-3]|[Ii]nvalid credentials|no identity found|item could not be found|[Aa]uthentication'
 _apple_timestamp_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted'
-_apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
+_apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket|NSURLErrorDomain Code=-1009([^0-9]|$)|appears to be offline|No network route'
 
 # _apple_should_retry <output-file> <attempt> <attempts-allowed> [app-signing]
 _apple_should_retry() {
@@ -96,7 +96,7 @@ apple_notarize() {
     fi
     if [ "$rc" -eq 0 ]; then rm -f "$out"; return 0; fi
     if [ -z "$id" ]; then
-      id=$(grep -Eo 'id:[[:space:]]+[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$out" | awk 'NR == 1 { print $2 }' || true)
+      id=$(grep -Eo '(id:[[:space:]]+|https://appstoreconnect[.]apple[.]com/notary/v2/submissions/)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$out" | awk 'NR == 1 { print substr($0, length($0) - 35) }' || true)
     fi
     if _apple_should_retry "$out" "$attempt" "$attempts"; then
       rm -f "$out"

@@ -20,6 +20,7 @@ const offline =
   "NSURLErrorDomain Code=-1009 https://appstoreconnect.apple.com/notary/v2/submissions/" + id;
 
 it.each([
+  { result: "upload", waits: 0 },
   { result: "Accepted", waits: 1 },
   { result: "Rejected", waits: 1 },
   { result: "offline", waits: 3 },
@@ -32,6 +33,12 @@ it.each([
       const [, action, target] = args;
       if (action === "log") return { code: 0, output: "" };
       calls.push(action!);
+      if (result === "upload") {
+        if (calls.length === 2)
+          return { code: 0, output: JSON.stringify({ id, status: "Accepted" }) };
+        setImmediate(() => vi.runOnlyPendingTimers());
+        return { code: 1, output: offline.slice(0, -id.length - 1) };
+      }
       if (action === "wait") {
         expect(target).toBe(id);
         expect(args).toContain("--timeout");
@@ -47,9 +54,11 @@ it.each([
         appPath: "fixture.dmg",
         keychainProfile: "fixture",
       });
-      if (result === "Accepted") await run;
+      if (result === "Accepted" || result === "upload") await run;
       else await expect(run).rejects.toThrow();
-      expect(calls).toEqual(["submit", ...Array(waits).fill("wait")]);
+      expect(calls).toEqual(
+        result === "upload" ? ["submit", "submit"] : ["submit", ...Array(waits).fill("wait")],
+      );
     } finally {
       vi.useRealTimers();
       spawn.mockRestore();
