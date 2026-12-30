@@ -294,11 +294,10 @@ import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import {
   isAutomaticCompletionRun,
   lastQueuePosition,
+  currentQueueSlots,
   moveQueuedRun,
   queuedRunsInDeliveryOrder,
   steerQueuePosition,
-  reserveSteerPosition,
-  reorderQueuedRun,
 } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -4731,9 +4730,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const afterRunOrdinal =
         steer?.steerFollowUpAfterRunOrdinal ??
         Math.max(...projection.runs.map((candidate) => candidate.ordinal));
-      const queuePosition =
-        projection.runs.findLast((candidate) => candidate.userMessageId === message.id)
-          ?.queuePosition ?? steerQueuePosition(afterRunOrdinal, item.ordinal);
+      const queuePosition = steerQueuePosition(
+        afterRunOrdinal,
+        item.ordinal,
+        projection.runs.findLast((candidate) => candidate.userMessageId === message.id),
+      );
       placed.push({ run, message, steer, afterRunOrdinal, queuePosition });
     }
     // Each requeue starts the queue once it commits, so earlier places go first.
@@ -10448,10 +10449,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? { queueHeld: true }
           : {}),
         queuePosition:
-          promotedRun?.queuePosition ??
-          (command.steerFollowUpAfterRunOrdinal === undefined
-            ? lastQueuePosition(ordinal)
-            : steerQueuePosition(command.steerFollowUpAfterRunOrdinal, existingItem?.ordinal ?? 0)),
+          command.steerFollowUpAfterRunOrdinal === undefined
+            ? (promotedRun?.queuePosition ?? lastQueuePosition(ordinal))
+            : steerQueuePosition(
+                command.steerFollowUpAfterRunOrdinal,
+                existingItem?.ordinal ?? 0,
+                promotedRun,
+              ),
         requestedAt: promotedRun?.requestedAt ?? now,
         startedAt: null,
         completedAt: null,
@@ -14854,6 +14858,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // Only the latest attempt for each message can return. A provider that does
+  // not acknowledge reads can still decline after the target turn finishes.
+  const loadQueueSlots = Effect.fn("Orchestrator.loadQueueSlots")(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "queued-message.promote-to-steer" | "queued-run.reorder" }
+    >,
+  ) {
+    const { runs, turnItems } = yield* loadProjectionForCommand(command, ["runs", "turnItems"], {
+      runStatuses: ["queued", "cancelled"],
+      turnItemTypes: ["user_message"],
+      turnItemStatuses: ["pending"],
+    });
+    const waiting = new Set<MessageId>();
+    for (const item of turnItems) {
+      if (item.type === "user_message" && isUnreadSteer(item)) waiting.add(item.messageId);
+    }
+    const unsettled = yield* effectOutbox
+      .listUnsettledSteerEffectIds(command.threadId)
+      .pipe(mapDispatchError(command));
+    for (const id of unsettled) {
+      const entry = yield* effectOutbox.get(id).pipe(mapDispatchError(command));
+      if (Option.isSome(entry) && entry.value.request.type === "provider-turn.steer") {
+        waiting.add(entry.value.request.messageId);
+      }
+    }
+    return currentQueueSlots(runs, waiting);
+  });
+
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
@@ -15058,7 +15091,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         goalCommandStopsActiveRun(goalCommand, goal?.status ?? null) &&
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id));
+      const slots = yield* loadQueueSlots(command);
       const alreadyFirst =
+        !slots.some(
+          (r) =>
+            r.status === "cancelled" &&
+            (r.queuePosition ?? r.ordinal) < (queuedRun.queuePosition ?? queuedRun.ordinal),
+        ) &&
         queuedRunsInDeliveryOrder(projection).find(
           (run) => !isAutomaticCompletionRun(projection, run),
         )?.id === queuedRun.id;
@@ -15077,8 +15116,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
         events,
         effects,
-        projection,
+        projection: { ...projection, runs: slots },
         queuedRun,
+        commandFirst: true,
         targetRunId: stops ? target.id : undefined,
         reason: "Stopped to apply /goal",
         now,
@@ -15087,12 +15127,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Parked steers are dispatched again when the turn starts. Only the initial
     // Send now command reserves priority, never an ordinary or automatic steer.
     const reserve = Effect.gen(function* () {
-      if (command.unattended === true || queuedRun.steerWhenReadyRunId !== undefined)
+      if (
+        command.unattended === true ||
+        (command.deferred === true && queuedRun.steerWhenReadyRunId === command.targetRunId)
+      )
         return queuedRun;
-      const { runs } = yield* loadProjectionForCommand(command, ["runs"], {
-        runStatuses: ["queued", "cancelled"],
+      const runs = yield* loadQueueSlots(command);
+      const changed = moveQueuedRun(runs, queuedRun, {
+        type: "send-now",
+        targetRunId: command.targetRunId,
       });
-      const changed = reserveSteerPosition(runs, queuedRun, command.targetRunId);
       for (const run of changed) {
         if (run.id === queuedRun.id) continue;
         yield* emitEvent({
@@ -15226,9 +15270,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     // Promoted runs are cancelled but keep their place until their steer is answered.
-    const { runs } = yield* loadProjectionForCommand(command, ["runs"], {
-      runStatuses: ["queued", "cancelled", "preparing", "starting", "running", "waiting"],
-    });
+    const runs = yield* loadQueueSlots(command);
     const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
       messageIds: runs.flatMap((run) => (run.status === "queued" ? [run.userMessageId] : [])),
       messageRoles: ["user"],
@@ -15285,7 +15327,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    for (const run of reorderQueuedRun(runs, moving, withoutMoving[beforeIndex])) {
+    for (const run of moveQueuedRun(runs, moving, {
+      type: "drag",
+      before: withoutMoving[beforeIndex],
+    })) {
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -17806,13 +17851,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;
       readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">;
       readonly queuedRun: OrchestrationV2Run;
+      readonly commandFirst?: boolean;
       readonly targetRunId: RunId | undefined;
       readonly reason: string;
       readonly now: DateTime.Utc;
     }) {
       const { command, events, effects, projection, now, targetRunId } = input;
       // Place the command ahead of every queued run, including promotions currently in flight.
-      for (const run of moveQueuedRun(projection.runs, input.queuedRun, "first")) {
+      for (const run of moveQueuedRun(
+        projection.runs,
+        input.queuedRun,
+        input.commandFirst ? "command" : "first",
+      )) {
         yield* emit(
           events,
           command,
@@ -21631,7 +21681,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId,
         queuedRunId: queued.id,
         targetRunId: run.id,
-        ...(parked ? {} : { unattended: true }),
+        ...(parked ? { deferred: true as const } : { unattended: true }),
       }).pipe(
         Effect.as(true),
         Effect.catchTags({

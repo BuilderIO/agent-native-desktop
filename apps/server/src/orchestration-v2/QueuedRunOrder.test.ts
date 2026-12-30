@@ -1,7 +1,15 @@
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import {
+  steerQueuePosition,
+  currentQueueSlots,
+  lastQueuePosition,
+  moveQueuedRun,
+  queuedRunsInDeliveryOrder,
+} from "./QueuedRunOrder.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(`2026-01-01T${time}Z`);
 const delegatedCompletion = {
@@ -16,6 +24,164 @@ const notification = {
 };
 
 describe("queued run delivery order", () => {
+  it("preserves message identity, priority and manual order across seeded queue actions", () => {
+    const targetRunId = RunId.make("target");
+    const ids = (runs: readonly OrchestrationV2Run[]) => runs.map((r) => r.userMessageId).join(",");
+    for (let seed = 1; seed <= 1024; seed++) {
+      let state = seed;
+      const random = (n: number) => {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        return Math.floor((state / 4294967296) * n);
+      };
+      let ordinal = 1;
+      const makeRun = () => {
+        const id = String(++ordinal);
+        return {
+          id: RunId.make(id),
+          userMessageId: MessageId.make(id),
+          ordinal,
+          status: "queued",
+          queuePosition: lastQueuePosition(ordinal),
+        } as OrchestrationV2Run;
+      };
+      let runs = Array.from({ length: 5 }, makeRun);
+      const history: OrchestrationV2Run[] = [];
+      const messages = new Set(runs.map((r) => r.userMessageId));
+      const actions: string[] = [];
+      const check = (ok: boolean, rule: string) => {
+        if (!ok)
+          throw new Error(`seed=${seed} ${rule} after ${actions.join(" / ")}. Order: ${ids(runs)}`);
+      };
+      const apply = (changes: readonly OrchestrationV2Run[]) => {
+        runs = runs
+          .map((r) => changes.find((change) => change.id === r.id) ?? r)
+          .sort((a, b) => Number(a.queuePosition) - Number(b.queuePosition));
+      };
+      for (let step = 0; step < 24; step++) {
+        const previous = runs;
+        const visible = runs.filter((r) => r.status === "queued");
+        const hidden = runs.filter((r) => r.status === "cancelled");
+        const action = [
+          "queue",
+          "park",
+          "automatic",
+          "send",
+          "command",
+          "drag",
+          "decline",
+          "accept",
+        ][random(8)];
+        const moving = visible[random(visible.length)];
+        const returning = hidden[random(hidden.length)];
+        if ((action === "decline" || action === "accept") && returning) {
+          actions.push(action + " " + returning.userMessageId);
+          history.push(returning);
+          if (action === "accept") {
+            runs = runs.filter((r) => r !== returning);
+            messages.delete(returning.userMessageId);
+          } else {
+            // A late decline creates a fresh run for the same message, at its current slot.
+            runs = runs
+              .map((r) =>
+                r === returning
+                  ? {
+                      ...makeRun(),
+                      userMessageId: r.userMessageId,
+                      queuePosition: steerQueuePosition(ordinal, step, r),
+                    }
+                  : r,
+              )
+              .sort((a, b) => Number(a.queuePosition) - Number(b.queuePosition));
+          }
+          check(
+            ids(runs) === ids(previous.filter((r) => messages.has(r.userMessageId))),
+            "late result moved a message",
+          );
+        } else if (moving && action === "drag" && visible.length > 1) {
+          const rest = visible.filter((r) => r !== moving);
+          const index = random(rest.length + 1);
+          actions.push("drag " + moving.userMessageId + " to " + index);
+          apply(moveQueuedRun(runs, moving, { type: "drag", before: rest[index] }));
+          check(
+            ids(runs.filter((r) => r.status === "queued")) ===
+              ids(rest.toSpliced(index, 0, moving)),
+            "drag lost",
+          );
+          check(!runs.some((r) => r.steerPromotion || r.commandFirst), "stale priority after drag");
+        } else if (
+          moving &&
+          (action === "command" || action === "send" || action === "automatic") &&
+          !moving.commandFirst
+        ) {
+          actions.push(action + " " + moving.userMessageId);
+          if (action === "command") {
+            apply(moveQueuedRun(runs, moving, "command"));
+            check(runs[0]?.id === moving.id, "command did not lead");
+          } else {
+            if (action === "send") {
+              apply(moveQueuedRun(runs, moving, { type: "send-now", targetRunId }));
+              const rank = runs.findIndex((r) => r.id === moving.id);
+              const prefix = runs.slice(0, rank);
+              check(
+                rank === 0 ||
+                  prefix.at(-1)?.commandFirst === true ||
+                  prefix.at(-1)?.steerPromotion !== undefined,
+                "ordinary message jumped ahead",
+              );
+              for (const [i, other] of runs.entries()) {
+                if (other.id === moving.id) continue;
+                if (other.commandFirst) check(i < rank, "passed a promoted command");
+                else if (other.steerPromotion) {
+                  const cameFirst =
+                    other.steerPromotion.originalPosition < Number(moving.queuePosition);
+                  check(i < rank === cameFirst, "overlap reversed");
+                }
+              }
+            }
+            runs = runs.map((r) => (r.id === moving.id ? { ...r, status: "cancelled" } : r));
+            if (action === "automatic")
+              check(ids(runs) === ids(previous), "automatic promotion moved");
+          }
+          check(
+            ids(runs.filter((r) => r.id !== moving.id)) ===
+              ids(previous.filter((r) => r !== moving)),
+            "other messages reordered",
+          );
+        } else {
+          const added = makeRun();
+          actions.push((action === "park" ? "park " : "queue ") + added.userMessageId);
+          messages.add(added.userMessageId);
+          runs = [
+            ...runs,
+            action === "park" ? { ...added, steerWhenReadyRunId: targetRunId } : added,
+          ];
+        }
+        const waiting = new Set(
+          runs.filter((r) => r.status === "cancelled").map((r) => r.userMessageId),
+        );
+        const slots = currentQueueSlots([...runs, ...history], waiting);
+        check(
+          slots.length === runs.length && slots.every((r) => runs.includes(r)),
+          "superseded attempt returned",
+        );
+        check(
+          runs.length === messages.size &&
+            runs.every((r) => messages.has(r.userMessageId)) &&
+            new Set(runs.map((r) => r.userMessageId)).size === messages.size,
+          "message lost or duplicated",
+        );
+        check(
+          runs.every(
+            (run, i) =>
+              Number.isSafeInteger(run.queuePosition) &&
+              Number(run.queuePosition) > Number(runs[i - 1]?.queuePosition ?? 0),
+          ),
+          "duplicate or invalid position",
+        );
+      }
+    }
+  });
+
   it.each([
     ["completions", { delegatedCompletion }],
     ["wake notifications", { notification }],
