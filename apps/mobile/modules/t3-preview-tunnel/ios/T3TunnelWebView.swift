@@ -340,8 +340,7 @@ private final class T3EnvironmentProxy {
   @MainActor static func removeUnpaired(_ paired: Set<String>) {
     for page in pages.allObjects {
       guard let mac = page.mac, !paired.contains(mac) else { continue }
-      page.listener?.stop()
-      for entry in page.views { entry.view?.revoke() }
+      page.revoke()
     }
   }
 
@@ -351,10 +350,18 @@ private final class T3EnvironmentProxy {
 
   @MainActor static func close(_ profile: String) {
     for page in pages.allObjects where page.profile == profile {
-      page.listener?.stop()
-      for entry in page.views { entry.view?.revoke() }
-      page.dataStore = nil
+      page.revoke()
     }
+  }
+
+  @MainActor private func revoke() {
+    // A delayed startup retry can retain the page across unpairing and foregrounding.
+    Self.pages.remove(self)
+    waiting.removeAll()
+    listener?.stop()
+    listener = nil
+    for entry in views { entry.view?.revoke() }
+    dataStore = nil
   }
 
   static func storeID(_ profile: String) -> UUID {
