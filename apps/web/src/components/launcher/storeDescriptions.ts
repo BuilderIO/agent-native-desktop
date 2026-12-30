@@ -4,6 +4,10 @@ import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg, type Msg } from "gt-react";
 
+export const univerCompareSheetsDescription = msg(
+  "See exactly which values changed between two versions of a sheet.",
+);
+
 const descriptions: Readonly<Record<string, string | Msg>> = {
   ...Object.fromEntries(staticEditorListings.map((m) => [m.promoId, m.summary])),
   "forms-2": msg(
@@ -478,7 +482,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "univer-match-names": msg(
     "Pair 'Acme, Inc.' with 'ACME Incorporated' across two lists and leave ambiguous matches for review.",
   ),
-  "univer-compare-sheets": msg("See exactly which prices changed between two versions of a quote."),
+  "univer-compare-sheets": univerCompareSheetsDescription,
   "univer-split-rows": msg(
     "Turn a comma-separated guest list into one row per person with the event details copied down.",
   ),

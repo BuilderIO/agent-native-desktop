@@ -1,5 +1,6 @@
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorPatchIntents } from "@agent-native/shell/editorSources";
+import { univerCompareSheetsDescription } from "./storeDescriptions";
 import { msg } from "gt-react";
 import {
   ApertureIcon,
@@ -902,7 +903,7 @@ const ideas = new Map(
         name: msg("Compare sheets"),
         capture: "univer-compare-sheets" as const,
         patchSha256: sourcePackages["univer-compare-sheets"].patchId,
-        patchSummary: msg("See exactly which prices changed between two versions of a quote."),
+        patchSummary: univerCompareSheetsDescription,
         icon: Columns2Icon,
         instructions: sourcePackages["univer-compare-sheets"].manifest.metadata.intent,
       },
