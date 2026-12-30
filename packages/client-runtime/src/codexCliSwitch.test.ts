@@ -69,6 +69,26 @@ describe("codexCliSwitch", () => {
     expect(back).toEqual({ ...instance, config: { setupMode: "managed", ...expected } });
   });
 
+  it.each([codex, work])(
+    "never saves profile-owned paths when switching %s in either direction",
+    (instanceId) => {
+      const input = {
+        instanceId,
+        instance: connection(),
+        provider: provider({
+          homePath: HOME,
+          shadowHomePath: instanceId === work ? WORK_HOME : null,
+          profileScoped: true,
+        }),
+        policy: undefined,
+      };
+      const offer = codexCliSwitch(input);
+      if (offer?.kind !== "ready") throw new Error("expected a switch");
+      expect(offer.next.config).toEqual({ setupMode: "existing", switchedFromChatGpt: true });
+      expect(chatGptSwitchBack({ ...input, instance: offer.next })).toEqual(input.instance);
+    },
+  );
+
   it("refuses an account whose folder an older server does not report", () => {
     expect(
       codexCliSwitch({

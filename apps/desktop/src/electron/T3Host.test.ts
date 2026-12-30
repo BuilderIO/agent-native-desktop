@@ -62,6 +62,7 @@ async function makeRuntimeTarball(
           : []),
         ...(options?.checkHomes
           ? [
+              'test "$AGENT_NATIVE_PROFILE_ROOT" = "$HOME" || exit 72',
               'test "$CODEX_HOME" = "$HOME/.codex" && test -d "$CODEX_HOME" || exit 70',
               'test "$CLAUDE_CONFIG_DIR" = "$HOME/.claude" && test -d "$CLAUDE_CONFIG_DIR" || exit 71',
             ]

@@ -61,6 +61,72 @@ const onWindowsWithoutSymlinks = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
   describe("resolveCodexHomeLayout", () => {
+    it.effect.each(["set", "unset", "removed"] as const)(
+      "keeps managed and switched CLI writes in the profile when CODEX_HOME is %s",
+      (mode) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const real = yield* makeTempDir("codex-host-");
+          const profile = yield* makeTempDir("codex-profile-");
+          const host = path.join(real, ".codex");
+          const scoped = path.join(profile, ".codex");
+          const settings = path.join(host, "config.toml");
+          yield* writeTextFile(settings, "untouched");
+          if (mode === "removed") {
+            yield* fs.makeDirectory(scoped);
+            yield* fs.remove(scoped);
+          }
+          const env = {
+            AGENT_NATIVE_PROFILE_ROOT: profile,
+            AGENT_NATIVE_ISOLATED: "1",
+            ...(mode === "unset" ? {} : { CODEX_HOME: mode === "set" ? host : scoped }),
+          };
+          for (const setupMode of ["managed", "existing"] as const) {
+            const layout = yield* resolveCodexHomeLayout(
+              decodeCodexSettings({
+                setupMode,
+                ...(setupMode === "existing" ? { homePath: env.CODEX_HOME ?? "" } : {}),
+              }),
+            ).pipe(
+              Effect.provideService(HostProcess.HomeDirectory, real),
+              Effect.provideService(HostProcess.Environment, env),
+            );
+            expect(layout.sharedHomePath).toBe(scoped);
+            expect(yield* fs.exists(scoped)).toBe(true);
+            expect(layout.effectiveHomePath).toBe(scoped);
+            const runtime = withCodexSqliteHome(layout, { ...env, CODEX_SQLITE_HOME: host });
+            expect(runtime.CODEX_HOME).toBe(scoped);
+            expect(runtime.CODEX_SQLITE_HOME).toBe(scoped);
+            yield* writeTextFile(path.join(layout.sharedHomePath, "config.toml"), setupMode);
+            expect(yield* fs.readFileString(settings)).toBe("untouched");
+          }
+        }),
+    );
+    for (const link of ["home", "config"] as const) {
+      it.effect.skipIf(!symlinksSupported)(`refuses a profile with a linked Codex ${link}`, () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const real = yield* makeTempDir("codex-host-");
+          const profile = yield* makeTempDir("codex-profile-");
+          const host = path.join(real, ".codex");
+          const scoped = path.join(profile, ".codex");
+          yield* writeTextFile(path.join(host, "config.toml"), "untouched");
+          if (link === "home") yield* fs.symlink(host, scoped);
+          else {
+            yield* fs.makeDirectory(scoped);
+            yield* fs.symlink(path.join(host, "config.toml"), path.join(scoped, "config.toml"));
+          }
+          const result = yield* resolveCodexHomeLayout(decodeCodexSettings({})).pipe(
+            Effect.provideService(HostProcess.Environment, { AGENT_NATIVE_PROFILE_ROOT: profile }),
+            Effect.exit,
+          );
+          expect(result._tag).toBe("Failure");
+          expect(yield* fs.readFileString(path.join(host, "config.toml"))).toBe("untouched");
+        }),
+      );
+    }
     it.effect("uses the shared home for continuation and the shadow home for runtime", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
