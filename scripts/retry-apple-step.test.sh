@@ -86,7 +86,7 @@ run_build "$notary_offline" OK; check "notary network loss retries the build onc
 run_build "$notary_offline" "$notary_offline" OK; check "notary network loss retries only once" "$calls/$rc" "2/7"
 run_build "$notary_offline
 Invalid credentials"; check "notary network loss with bad credentials stops" "$calls/$rc" "1/7"
-run_build "Error: NSURLErrorDomain Code=-1009 The Internet connection appears to be offline."; check "offline text without notarization stops the build" "$calls/$rc" "1/7"
+run_build "network failed: NSURLErrorDomain Code=-1009 The Internet connection appears to be offline."; check "offline text without notarization stops the build" "$calls/$rc" "1/7"
 
 # apple_notarize with a scripted xcrun. Each entry is "<exit>|<text>". Records the notarytool subcommand used.
 ID=1a2b3c4d-1111-2222-3333-444455556666

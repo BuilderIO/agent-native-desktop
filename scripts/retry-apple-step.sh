@@ -26,15 +26,17 @@ _apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was 
 _apple_should_retry() {
   [ "$2" -lt "$3" ] || return 1
   if [ "${4:-false}" = true ]; then
-    # Only the final codesign failure can justify rebuilding. Earlier output includes
+    # Scope retries to the failing codesign or notarization step. Earlier output includes
     # unrelated identifiers like UNAUTHORIZED_RETRY_CAP and invalidate_cache.
     awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" -v notarynet="$_apple_notary_network_re" '
-      /Command failed:/ { signing = /Command failed: codesign /; retry = 0 }
-      signing && $0 ~ timestamp { retry = 1 }
-      signing && tolower($0) ~ tolower(permanent) { exit 1 }
-      /work failed|Failed to notarize/ { notaryfail = 1 }
-      notaryfail && $0 ~ notarynet { retry = 1 }
-      notaryfail && tolower($0) ~ tolower(permanent) { exit 1 }
+      /Command failed:/ { signing = /Command failed: codesign /; notary = 0; retry = 0 }
+      /electron-notarize:helpers work failed|Failed to notarize/ {
+        if (!notary) retry = 0
+        signing = 0
+        notary = 1
+      }
+      (signing || notary) && tolower($0) ~ tolower(permanent) { exit 1 }
+      (signing && $0 ~ timestamp) || (notary && $0 ~ notarynet) { retry = 1 }
       END { if (!retry) exit 1 }
     ' "$1"
     return $?
