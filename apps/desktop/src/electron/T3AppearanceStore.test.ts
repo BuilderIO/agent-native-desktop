@@ -333,3 +333,42 @@ it("blocks idle install immediately and drains drafts accepted during quit", asy
   expect(cold.readDrafts()).toContain("revision");
   expect(cold.readDrafts()).toContain("unsent B");
 });
+
+it("opens settings only for a focused, trusted guest with a confirmed block", async () => {
+  const { bindBanners } = await import("./T3BannerSettings.ts");
+  const { readBanners, openBanners, bannerState } = await import("./T3BannerChannels.ts");
+  const { contents } = guest(7138);
+  let focused = true;
+  let enabled: boolean | null = null;
+  const open = vi.fn(async () => undefined);
+  const event = { reply: vi.fn() };
+  const read = vi.fn(async () => enabled);
+  bindBanners(
+    Object.assign(contents, { isFocused: () => focused }) as unknown as Electron.WebContents,
+    (request) => request.reply === event.reply,
+    read,
+    open,
+  );
+  const refresh = async () => {
+    const result = Promise.withResolvers<boolean>();
+    event.reply.mockImplementationOnce((channel, off) => {
+      expect(channel).toBe(bannerState);
+      result.resolve(off);
+    });
+    contents.ipc.emit(readBanners, event);
+    return result.promise;
+  };
+  contents.ipc.emit(readBanners, {});
+  expect(read).not.toHaveBeenCalled();
+  for (enabled of [null, false, true, false, null]) {
+    expect(await refresh()).toBe(enabled === false);
+    contents.ipc.emit(openBanners, {});
+    focused = false;
+    contents.ipc.emit(openBanners, event);
+    focused = true;
+    expect(open).not.toHaveBeenCalled();
+    contents.ipc.emit(openBanners, event);
+    expect(open).toHaveBeenCalledTimes(enabled === false ? 1 : 0);
+    open.mockClear();
+  }
+});

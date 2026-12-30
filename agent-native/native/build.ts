@@ -16,6 +16,18 @@ const swiftTarget = (version: string) => [
   "-target",
   (arch === "x64" ? "x86_64" : "arm64") + "-apple-macosx" + version,
 ];
+NodeChildProcess.execFileSync("/usr/bin/clang", [
+  ...swiftTarget(MINIMUM_MACOS),
+  "-dynamiclib",
+  "-fobjc-arc",
+  "-framework",
+  "Foundation",
+  "-framework",
+  "UserNotifications",
+  NodePath.join(root, "agent-native/native/NotificationSettings.m"),
+  "-o",
+  NodePath.join(output, "notification-settings.dylib"),
+]);
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
