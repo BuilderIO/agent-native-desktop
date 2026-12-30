@@ -327,6 +327,8 @@ NodeTest.test("a held on-device window stays unread until Keep", async (t) => {
 });
 
 NodeTest.test("Keep replays a local frame when the hold begins before it is sent", async (t) => {
+  // Keep the polling interval from reading frame two before onRead simulates ownership loss.
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const path = await directory(t);
   const speech = fakeSpeech(["socket"]);
   const read = MeetingPcmTailer.prototype.read;
