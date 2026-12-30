@@ -1,0 +1,12 @@
+Backport ghostty-org/ghostty#15531 until the libghostty-vt pin includes it.
+Resolve aro eagerly from Ghostty's mirror. Otherwise translate_c requests
+the same package from Codeberg and Zig 0.17 can abort if that fetch fails.
+
+diff --git a/build.zig.zon b/build.zig.zon
+--- a/build.zig.zon
++++ b/build.zig.zon
+@@ -20,4 +20,3 @@
+             .url = "https://deps.files.ghostty.org/aro-d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b.tar.gz",
+             .hash = "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa",
+-            .lazy = true,
+         },
