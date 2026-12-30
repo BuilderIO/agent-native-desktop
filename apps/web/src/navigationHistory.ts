@@ -1,3 +1,4 @@
+import { navigateWorkspaceAppHistory } from "@agent-native/shell";
 import type { RouterHistory } from "@tanstack/react-router";
 
 import { isElectron } from "./env";
@@ -65,6 +66,11 @@ function moveThroughAppPages(delta: number): boolean {
   window.addEventListener("pageshow", forgetPendingMoves, { once: true });
   trackMove(pendingMoves, result);
   return true;
+}
+
+/** Shortcuts and native swipes target the selected workspace app before the shell. */
+export function navigateAppHistory(direction: HistoryDirection) {
+  if (!navigateWorkspaceAppHistory(direction)) navigateHistory(direction);
 }
 
 export function navigateHistory(direction: HistoryDirection) {

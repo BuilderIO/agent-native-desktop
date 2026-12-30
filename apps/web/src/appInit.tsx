@@ -36,7 +36,7 @@ import { subscribeAppChatPromotions } from "./appChatStore";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
-import { navigateHistory, skipEmbeddedPages } from "./navigationHistory";
+import { navigateAppHistory, skipEmbeddedPages } from "./navigationHistory";
 import { registerMenuAction } from "./shortcuts/dispatcher";
 import {
   subscribeComposerDraftModelReconciliation,
@@ -297,9 +297,9 @@ export function startAppServices(): AppRouter {
   const router = getRouter(
     skipEmbeddedPages(isElectron ? createHashHistory() : createBrowserHistory()),
   );
-  // The desktop app sends these for macOS swipe gestures.
-  registerMenuAction("navigation.back", () => navigateHistory("back"));
-  registerMenuAction("navigation.forward", () => navigateHistory("forward"));
+  // Desktop forwards macOS swipes and shortcuts from focused workspace apps here.
+  registerMenuAction("navigation.back", () => navigateAppHistory("back"));
+  registerMenuAction("navigation.forward", () => navigateAppHistory("forward"));
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
