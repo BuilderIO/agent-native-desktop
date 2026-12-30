@@ -407,6 +407,67 @@ describe("Spec: Steering & Completion Races", () => {
     },
   );
 
+  it.effect("keeps a command already first ahead of a later declined Send now", () => {
+    const t = Thread.ref("command-already-first");
+    return story(
+      Story.runningTurn(t, "first"),
+      Story.when(Thread.queue(t, "/help")),
+      Story.when(Thread.queue(t, "two")),
+      Story.when(Thread.promoteQueued(t, 0)),
+      Story.when(Thread.promoteQueued(t, 1)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "two" }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "/help"),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "two"),
+    );
+  });
+
+  it.effect("a repeated parked promotion keeps its original place for a later drag", () => {
+    const t = Thread.ref("park-repeat-drag");
+    return story(
+      Story.when(Thread.create(t)),
+      Story.when(Thread.send(t, "first")),
+      Story.call(Provider.startTurn, { threadId: t }),
+      ...["one", "two", "three"].map((text) => Story.when(Thread.queue(t, text))),
+      Story.when(Thread.promoteQueued(t, 2)),
+      Story.when(Thread.promoteQueued(t, 0)),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(t)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "three" }),
+      Story.when(Thread.reorderQueued(t, 1, 0)),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      ...["two", "one", "three"].flatMap((text) => [
+        Story.emit(Provider.turnCompleted(t)),
+        Story.turnStarts(t, text),
+      ]),
+    );
+  });
+
+  it.effect("an explicit start takes a unique slot ahead of a pending late decline", () => {
+    const t = Thread.ref("start-late-decline");
+    return story(
+      Story.runningTurn(t, "first"),
+      ...["one", "two", "three", "four"].map((text) => Story.when(Thread.queue(t, text))),
+      Story.when(Thread.promoteQueued(t, 2)),
+      Story.call(Provider.steerTurn, { threadId: t, text: "three" }),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.when(Thread.startQueued(t, 2)),
+      Story.projection(t, (p) => {
+        const slots = p.runs
+          .filter((r) => r.status === "queued" || r.steerPromotion !== undefined)
+          .map((r) => r.queuePosition);
+        assert.equal(new Set(slots).size, slots.length);
+      }),
+      Story.fail(Provider.steerTurn, Provider.steerError("turn already completed")),
+      ...["four", "three", "one", "two"].flatMap((text) => [
+        Story.turnStarts(t, text),
+        Story.emit(Provider.turnCompleted(t)),
+      ]),
+    );
+  });
+
   it.effect("reserves a front command ahead of an ordinary steer still awaiting a reply", () => {
     const t = Thread.ref("command-before-ordinary");
     return story(

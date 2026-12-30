@@ -112,6 +112,9 @@ export function moveQueuedRun(
   if (action === "command") {
     changes.set(moving.id, { ...moving, commandFirst: true });
   } else if (action !== "first" && action.type === "send-now") {
+    // A second click while the same delivery waits for startup is idempotent.
+    // Its current position is the reservation, not its original place.
+    if (moving.steerPromotion?.targetRunId === action.targetRunId) return [];
     const originalPosition = positionOf(moving);
     const { targetRunId } = action;
     // Insert immediately after the last prior reservation, even if another

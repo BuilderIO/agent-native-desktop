@@ -15065,7 +15065,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const loadQueueSlots = Effect.fn("Orchestrator.loadQueueSlots")(function* (
     command: Extract<
       OrchestrationV2Command,
-      { readonly type: "queued-message.promote-to-steer" | "queued-run.reorder" }
+      {
+        readonly type:
+          | "queued-message.promote-to-steer"
+          | "queued-run.reorder"
+          | "queued-run.start"
+          | "queue.resume";
+      }
     >,
   ) {
     const { runs, turnItems } = yield* loadProjectionForCommand(command, ["runs", "turnItems"], {
@@ -15086,7 +15092,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         waiting.add(entry.value.request.messageId);
       }
     }
-    return { runs: currentQueueSlots(runs, waiting), waiting };
+    return currentQueueSlots(runs, waiting);
   });
 
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
@@ -15318,10 +15324,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         goalCommandStopsActiveRun(goalCommand, goal?.status ?? null) &&
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id));
-      const { runs: slots, waiting } = yield* loadQueueSlots(command);
-      // An ordinary steer has no run yet. It can still return ahead of a visible command.
+      const slots = yield* loadQueueSlots(command);
+      // First in the visible list is not yet a reservation. Persist that first
+      // request so a later declined Send now cannot jump the command.
       const alreadyFirst =
-        waiting.size === 0 &&
+        queuedRun.commandFirst === true &&
         queuedRunsInDeliveryOrder(projection).find(
           (run) => !isAutomaticCompletionRun(projection, run),
         )?.id === queuedRun.id;
@@ -15353,7 +15360,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Send now command reserves priority, never an ordinary or automatic steer.
     const reserve = Effect.gen(function* () {
       if (command.unattended === true || command.deferred === true) return queuedRun;
-      const { runs } = yield* loadQueueSlots(command);
+      const runs = yield* loadQueueSlots(command);
       const changed = moveQueuedRun(runs, queuedRun, {
         type: "send-now",
         targetRunId: command.targetRunId,
@@ -15491,7 +15498,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     // Promoted runs are cancelled but keep their place until their steer is answered.
-    const { runs } = yield* loadQueueSlots(command);
+    const runs = yield* loadQueueSlots(command);
     const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
       messageIds: runs.flatMap((run) => (run.status === "queued" ? [run.userMessageId] : [])),
       messageRoles: ["user"],
@@ -20660,8 +20667,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         }
         // A turn-end capture can defer the start; the selected message stays next in line.
-        const moved = selectedRun === undefined ? [] : moveQueuedRun(runs, selectedRun, "first");
-        for (const run of queued) {
+        const moved =
+          selectedRun === undefined
+            ? []
+            : moveQueuedRun(yield* loadQueueSlots(command), selectedRun, "first");
+        // A pending promotion can outlive its turn. Persist its shifted slot
+        // without reviving it or changing the hold on its original run.
+        for (const run of [...queued, ...moved.filter((r) => r.status === "cancelled")]) {
           const ordered = moved.find(({ id }) => id === run.id) ?? run;
           const updated =
             selection && run === selectedRun
@@ -20676,7 +20688,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runId: run.id,
             providerInstanceId: updated.providerInstanceId,
             occurredAt: now,
-            payload: { ...updated, queueHeld: false },
+            payload: updated.status === "queued" ? { ...updated, queueHeld: false } : updated,
           });
         }
         if (queued.length === 0) {
