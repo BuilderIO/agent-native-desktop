@@ -20,7 +20,7 @@ import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/au
 import audacityTameSibilance from "../../../../../agent-native/upstream/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import dbgateConfirmWrites from "../../../../../agent-native/upstream/mods/dbgate/dbgate-confirm-writes/mod.json" with { type: "json" };
 import dbgateExplainPlan from "../../../../../agent-native/upstream/mods/dbgate/dbgate-explain-plan/mod.json" with { type: "json" };
-import { descriptionFor, univerCompareSheetsDescription } from "./storeDescriptions";
+import { descriptionFor, summaryFor, univerCompareSheetsDescription } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -738,7 +738,7 @@ export function modDescription(id: string) {
 export function modSummary(id: string, resolve: MessageResolver = m) {
   const key = keyFor(id) ?? "";
   const summary = summaries.get(key);
-  return summary ? resolve(summary) : packaged.get(key)?.summary;
+  return summary ? resolve(summary) : (summaryFor(key) ?? packaged.get(key)?.summary);
 }
 
 // Only these specific frames in the app gallery show the feature enabled.

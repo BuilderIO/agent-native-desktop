@@ -1,4 +1,6 @@
 {
+  "4210f5679d7f91d8": "Högerklicka på en tråd och välj ”Compaction”. Med ”Loop” börjar varje körning med en ny session och en kort anteckning som du kan redigera.",
+  "8fc2ebc4b9848dac": "Välj hur mycket historik varje tråd ska behålla.",
   "0b6ed43f326125f2": "Bildkällor",
   "95c4c927c320b49e": "Öppna Meetily från det här fönstret och välj en lokal inspelning på högst 2 GB. Kontrollera hur mycket ledigt utrymme du har och försök igen.",
   "a4181cda112f8a6c": "Aktivera ”Import Audio & Retranscribe” under ”Settings > Beta” i Meetily. Dra den markerade kopian från Finder till Meetily och välj ”Import”. Sedan kan du radera kopian.",

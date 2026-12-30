@@ -1,4 +1,6 @@
 {
+  "4210f5679d7f91d8": "右键点击对话，选择“Compaction”。在“Loop”模式下，每次运行都会开启新会话，并附上一条可编辑的简短备注。",
+  "8fc2ebc4b9848dac": "选择每个对话要保留多少历史记录。",
   "0b6ed43f326125f2": "图片署名",
   "95c4c927c320b49e": "请从此窗口打开 Meetily，然后选择不超过 2 GB 的本地录音。请检查可用空间后重试。",
   "a4181cda112f8a6c": "在 Meetily 的“Settings > Beta”中启用“Import Audio & Retranscribe”。将访达中选中的副本拖到 Meetily，然后选择“Import”。导入后即可删除副本。",
