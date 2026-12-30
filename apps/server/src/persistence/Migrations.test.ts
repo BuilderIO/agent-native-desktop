@@ -312,7 +312,8 @@ describe("runMigrations", () => {
         VALUES ('notice', 'caller', 'child', 'project', 'run', '2030-01-01T00:00:00Z')`;
       yield* runMigrations({ toMigrationInclusive: 200 });
       assert.deepStrictEqual(yield* history, [...previous, [200, "LaunchNotices"]]);
-      const rows = yield* sql`SELECT caller_thread_id FROM launch_notices WHERE notice_key = 'notice'`;
+      const rows =
+        yield* sql`SELECT caller_thread_id FROM launch_notices WHERE notice_key = 'notice'`;
       assert.strictEqual(rows[0]?.caller_thread_id, "caller");
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
