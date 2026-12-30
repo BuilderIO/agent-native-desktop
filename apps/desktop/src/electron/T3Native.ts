@@ -12,6 +12,7 @@ import { macCliBins } from "./T3MacAgents.ts";
 import { standaloneUpdateScript } from "./T3SidebarUpdate.ts";
 
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
+export const customStorageName = "agent-native-t3-custom";
 export const nativeBuild = "3";
 const release = {
   version: "0.1.16",
@@ -164,7 +165,7 @@ export async function nativeArchive(
     throw new Error("Check the native profile layout for this release.");
   // Electron session/cache storage and macOS Safe Storage Keychain service name must not collide with a separately installed T3.
   const pkg = JSON.parse(read(find("package.json"))) as Record<string, unknown>;
-  const identity = isolatedId ?? "agent-native-t3-custom";
+  const identity = isolatedId ?? customStorageName;
   pkg["name"] = identity;
   header.files!["package.json"] = append(Buffer.from(JSON.stringify(pkg, null, 2) + "\n"));
   desktop["main.cjs"] = append(

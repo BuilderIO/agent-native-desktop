@@ -426,6 +426,9 @@ function T3Actions({
             <span className="font-medium">{title}</span>
             <span id={description} className="text-xs text-muted-foreground">
               {subtitle}
+              {pending && !deferred && !latest && app?.keychainNotice && (
+                <span className="block max-w-64 whitespace-normal">{app.keychainNotice}</span>
+              )}
             </span>
           </span>
         </MenuItem>

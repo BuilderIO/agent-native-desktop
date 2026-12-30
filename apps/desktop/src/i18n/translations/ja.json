@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["@", ["account"], " を信頼できる場合にのみインストールしてください。このコードは独立したレビューを受けていません。コミュニティコードはアプリのあらゆる部分を変更できます。ファイルの読み取り、コマンドの実行、インターネット経由でのデータ送信を行う可能性があります。"],
   "db7af60c99ab5b4a": "このファイルを共有した相手を信頼できる場合にのみインストールしてください。このコードは独立したレビューを受けていません。ファイルの読み取り、コマンドの実行、インターネット経由でのデータ送信を行う可能性があります。",
   "3cdc82d6554f7846": "続行",
+  "664630a95642cf33": "アプリを Mod とともに再ビルドしたため、macOS が Mac のログインパスワードを一度求めることがあります。パスワードは macOS のウインドウにのみ入力してください。",
   "6cc2f8bec5d5ada7": ["GitHub から「", ["name"], "」をインストールしますか？"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

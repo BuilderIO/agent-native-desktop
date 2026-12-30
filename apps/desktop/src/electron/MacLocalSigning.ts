@@ -4,7 +4,7 @@ type SigningCommand = (
   options?: { timeout: number },
 ) => Promise<{ stdout: string }>;
 
-async function signingArguments(execFile: SigningCommand, bundleId?: string) {
+async function signingArguments(execFile: SigningCommand, bundleId?: string, probe = false) {
   const override = process.env.AGENT_NATIVE_CODESIGN_IDENTITY?.trim();
   const name = override || "Agent Native Local";
   if (name !== "-") {
@@ -14,7 +14,10 @@ async function signingArguments(execFile: SigningCommand, bundleId?: string) {
       {
         timeout: 5000,
       },
-    ).catch(() => ({ stdout: "" }));
+    ).catch((error: unknown) => {
+      if (probe) throw error;
+      return { stdout: "" };
+    });
     for (const line of identities.stdout.split("\n")) {
       const match = /^\s*\d+\)\s+([\da-f]{40})\s+"([^"\\]+)"\s*$/i.exec(line);
       const fingerprint = match?.[1];
@@ -39,6 +42,18 @@ async function signingArguments(execFile: SigningCommand, bundleId?: string) {
     if (override) throw new Error("Configured macOS signing identity is unavailable.");
   }
   return bundleId ? ["-", "--identifier", bundleId] : ["-"];
+}
+
+export async function mayPromptForKeychain(exec: SigningCommand, service: string) {
+  try {
+    const run: SigningCommand = (file, args) => exec(file, args, { timeout: 1500 });
+    if ((await signingArguments(run, undefined, true))[0] !== "-") return false;
+    // Query only the existing service metadata. Never request the password.
+    await run("/usr/bin/security", ["find-generic-password", "-s", service]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Keep the same designated requirement across local rebuilds for Keychain and TCC. */
