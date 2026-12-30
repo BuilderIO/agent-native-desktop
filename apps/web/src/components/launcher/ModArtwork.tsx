@@ -20,7 +20,7 @@ import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/au
 import audacityTameSibilance from "../../../../../agent-native/upstream/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import dbgateConfirmWrites from "../../../../../agent-native/upstream/mods/dbgate/dbgate-confirm-writes/mod.json" with { type: "json" };
 import dbgateExplainPlan from "../../../../../agent-native/upstream/mods/dbgate/dbgate-explain-plan/mod.json" with { type: "json" };
-import { descriptionFor } from "./storeDescriptions";
+import { descriptionFor, univerCompareSheetsDescription } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -473,10 +473,7 @@ const summaries = new Map([
     "univer-agent-mentions",
     msg("Ask Claude or ChatGPT about a cell and get a reply in the same thread."),
   ],
-  [
-    "univer-compare-sheets",
-    msg("See exactly which prices changed between two versions of a quote."),
-  ],
+  ["univer-compare-sheets", univerCompareSheetsDescription],
   [
     "univer-split-rows",
     msg(
