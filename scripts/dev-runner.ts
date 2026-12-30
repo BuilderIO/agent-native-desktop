@@ -25,9 +25,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-memory-limit.ts";
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
 import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
-import { loadRepoEnv } from "./lib/public-config.ts";
+import { applyRepoEnv } from "./lib/public-config.ts";
 
-Object.assign(process.env, loadRepoEnv());
+applyRepoEnv();
 
 const BASE_SERVER_PORT = 13773;
 const BASE_WEB_PORT = 5733;
