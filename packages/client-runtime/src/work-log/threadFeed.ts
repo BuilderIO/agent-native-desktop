@@ -2579,7 +2579,7 @@ export function deriveThreadFeedPresentation(
   );
   const foldRetainedAssistantIds = deriveFeedFoldRetainedAssistantIds(
     groupsByRunId,
-    finalAnswerIds(start === 0 ? feed : feed.slice(start)),
+    retainedReplyIds(start === 0 ? feed : feed.slice(start)),
     foldBackgroundUpdates,
   );
   const zenAnswerIds = zen
@@ -2686,7 +2686,7 @@ export function deriveThreadFeedPresentation(
         latestRun,
         isWorking && runlessWorkActive,
         resolve,
-        new Set([...retainedReplyIds(sourceFeed), ...foldRetainedAssistantIds]),
+        foldRetainedAssistantIds,
         display.hasSubagents === true,
         display.cutOffRun,
         foldBackgroundUpdates,
