@@ -301,6 +301,34 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("adds covering indexes after the existing Desktop migration history", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 198 });
+      const previous = yield* history;
+      yield* runMigrations({ toMigrationInclusive: 199 });
+      assert.deepStrictEqual(yield* history, [...previous, [199, "SharedSessionSubagentIndexes"]]);
+      for (const [index, expected] of [
+        [
+          "orchestration_v2_projection_provider_threads_session_idx",
+          ["provider_session_id", "provider_thread_id"],
+        ],
+        [
+          "orchestration_v2_projection_subagents_provider_thread_idx",
+          ["provider_thread_id", "thread_id"],
+        ],
+      ] as const) {
+        const columns = yield* sql<{
+          name: string;
+        }>`SELECT name FROM pragma_index_info(${index}) ORDER BY seqno`;
+        assert.deepStrictEqual(
+          columns.map((column) => column.name),
+          expected,
+        );
+      }
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
