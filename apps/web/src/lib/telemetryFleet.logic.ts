@@ -144,6 +144,12 @@ export const telemetryHostWriter =
       () => undefined,
     );
 
+// A host may have stopped after a read error. Use its lower live level for
+// explicit increases, without turning that restriction into a fleet choice.
+function hostConsentTier(host: TelemetryHost): TelemetryTier {
+  return lowerTelemetryTier(host.choice?.tier ?? "off", host.status?.effectiveTier ?? "full");
+}
+
 /** Editable hosts where `tier` collects more than their saved choice. Each needs the user's yes. */
 function hostsRaisedBy(
   tier: TelemetryTier,
@@ -153,7 +159,7 @@ function hostsRaisedBy(
     (host) =>
       host.state === "editable" &&
       host.choice !== undefined &&
-      isTelemetryTierBelow(host.choice.tier, tier),
+      isTelemetryTierBelow(hostConsentTier(host), tier),
   );
 }
 
@@ -222,11 +228,11 @@ export function planTelemetryChange(
       unchanged.push({ host, reason: host.state === "editable" ? "unsupported" : host.state });
       continue;
     }
-    if (host.choice.tier === tier) {
+    if (host.choice.tier === tier && hostConsentTier(host) === tier) {
       unchanged.push({ host, reason: "same" });
       continue;
     }
-    const raise = isTelemetryTierBelow(host.choice.tier, tier);
+    const raise = isTelemetryTierBelow(hostConsentTier(host), tier);
     // Full never raises a paused host, so the preview and the write agree on it.
     const fullWhilePaused = tier === "full" && host.status?.paused === true;
     if (raise && (fullWhilePaused || !selectedRaises.has(host.environmentId))) {
@@ -257,7 +263,7 @@ export function telemetryChangeStep(
   if (tier === "full") {
     const targets = fullTelemetryTargets(hosts);
     // A computer the user turned off is never turned on without a question.
-    if (targets.some((host) => host.choice?.tier === "off")) return "review";
+    if (targets.some((host) => hostConsentTier(host) === "off")) return "review";
     return changes || targets.length > 0 ? "apply" : "none";
   }
   const raisesLocal = local === null || isTelemetryTierBelow(local, tier);

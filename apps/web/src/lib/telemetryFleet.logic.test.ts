@@ -136,6 +136,23 @@ describe("telemetryChangeStep", () => {
 });
 
 describe("planTelemetrySync", () => {
+  it("never spreads a temporary Off and requires review to resume Full after the file recovers", () => {
+    const local = { tier: "full", updatedAt: MARCH } as const;
+    const other = host("other", "full", { updatedAt: APRIL });
+    const recovered = host("studio", "full", {
+      updatedAt: MAY,
+      status: { configuredTier: "off", effectiveTier: "off" },
+    });
+    for (const primary of [host("studio", "off"), recovered]) {
+      expect(planTelemetrySync(local, [primary, other])).toEqual({ local: undefined, writes: [] });
+      expect(telemetryChangeStep("full", "full", [primary])).toBe("review");
+      expect(planTelemetryChange("full", [primary]).writes).toHaveLength(0);
+      expect(
+        planTelemetryChange("full", [primary], new Set([primary.environmentId])).writes,
+      ).toEqual([{ host: primary, raise: true }]);
+    }
+  });
+
   it("spreads a newer stricter choice to this device and to editable hosts", () => {
     const plan = planTelemetrySync({ tier: "full", updatedAt: MARCH }, [
       host("studio", "off", { updatedAt: MAY }),

@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts/server";
 import {
   isTelemetryTierBelow,
+  lowerTelemetryTier,
   type ServerSettingsError,
   type TelemetryTier,
 } from "@t3tools/contracts/settings";
@@ -366,7 +367,8 @@ export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const hostEnvironment = yield* HostProcess.Environment;
   // A managed policy can switch analytics off over the environment, never on.
-  const deniedByPolicy = ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry");
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  let deniedByPolicy = ManagedPolicy.deniedBy(policy, "telemetry");
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   // A saved choice that cannot be read never turns telemetry on.
   const readSavedTier = Option.match(settings, {
@@ -400,6 +402,9 @@ export const make = Effect.gen(function* () {
       ? { ...status, paused: true }
       : status;
   };
+  const settingsChanges = Option.isSome(settings)
+    ? yield* settings.value.subscribeChanges
+    : undefined;
   const statusRef = yield* SubscriptionRef.make(resolveStatus(yield* readSavedTier));
   const httpClient = yield* HttpClient.HttpClient;
   const serverConfig = yield* ServerConfig.ServerConfig;
@@ -414,6 +419,9 @@ export const make = Effect.gen(function* () {
   >(new Map());
   // One tier write at a time, so an older fleet sync cannot land after a newer opt-out.
   const setTierLock = yield* Semaphore.make(1);
+  // updateSettings publishes and returns the same snapshot. A delayed echo of our
+  // own write must not undo a later approved raise. External snapshots still apply.
+  const ownWrites = new WeakSet<object>();
   let distinctId: string | null = null;
   let installId: string | null = null;
   const loadIdentity = Effect.gen(function* () {
@@ -542,22 +550,6 @@ export const make = Effect.gen(function* () {
       Effect.result,
     );
 
-  /** What `events` may still send at `tier`: Full events lose their Full fields at Minimal. */
-  const fitToTier = (
-    events: ReadonlyArray<BufferedAnalyticsEvent>,
-    tier: TelemetryTier,
-  ): ReadonlyArray<BufferedAnalyticsEvent> => {
-    if (tier === "off") return [];
-    if (tier === "full") return events;
-    return events.flatMap((event) => {
-      if (event.tier === "minimal") return [event];
-      const projected = projectEvent("minimal", event.event, event.properties);
-      return projected === undefined
-        ? []
-        : [{ ...event, tier: "minimal" as const, properties: projected.properties }];
-    });
-  };
-
   // Counts the reductions so far. Work that began before one, such as a send still waiting for
   // its answer or an event being written, compares its count afterwards and is dropped when it
   // changed. A tier that is back by then does not bring the work back.
@@ -572,25 +564,26 @@ export const make = Effect.gen(function* () {
    * tier no longer allows: queued events, the batch waiting for a retry, and at `off` the
    * owners already linked.
    */
-  const applyStatus = Effect.fnUntraced(function* (configuredTier?: TelemetryTier) {
+  const statusLock = yield* Semaphore.make(1);
+  const updateStatus = Effect.fnUntraced(function* (configuredTier?: TelemetryTier) {
     const previous = yield* SubscriptionRef.get(statusRef);
     const status = resolveStatus(configuredTier ?? previous.configuredTier);
     const tier = sendingTelemetryTier(status);
     const resumed = sendingTelemetryTier(previous) === "off" && tier !== "off";
-    if (isTelemetryTierBelow(tier, sendingTelemetryTier(previous))) {
+    if (
+      isTelemetryTierBelow(tier, sendingTelemetryTier(previous)) ||
+      (previous.paused && status.effectiveTier === "off")
+    ) {
       revoked.full += 1;
       if (tier === "off") revoked.all += 1;
       for (const sink of sinks) {
-        yield* Ref.update(sink.bufferRef, (events) => fitToTier(events, tier));
-        yield* Ref.update(sink.deliveryRef, (delivery) => {
-          const failedBatch = fitToTier(delivery.failedBatch, tier);
-          return failedBatch.length === 0 ? INITIAL_DELIVERY_STATE : { ...delivery, failedBatch };
-        });
+        yield* Ref.set(sink.bufferRef, []);
+        yield* Ref.set(sink.deliveryRef, INITIAL_DELIVERY_STATE);
       }
       // Repeat counts from before the reduction never ride on a later opt-in.
       yield* Ref.set(errorReportsRef, new Map());
+      if (!status.paused) yield* clearWaiting;
       if (tier === "off") {
-        if (!status.paused) yield* clearWaiting;
         yield* Ref.set(recordedOwnersRef, { server: new Set<string>(), client: new Set<string>() });
       }
     }
@@ -603,7 +596,11 @@ export const make = Effect.gen(function* () {
     ) {
       yield* SubscriptionRef.set(statusRef, status);
     }
-    // After the new status is set, so the observations are recorded at it.
+    return resumed;
+  });
+  const applyStatus = Effect.fnUntraced(function* (configuredTier?: TelemetryTier) {
+    const resumed = yield* statusLock.withPermit(updateStatus(configuredTier));
+    // Recording owners reads status again, so do it outside the transition lock.
     if (resumed) yield* observeOwnersAgain;
     // The level can drop while the owners are read, so the caller gets the status as it is now.
     return yield* SubscriptionRef.get(statusRef);
@@ -744,8 +741,13 @@ export const make = Effect.gen(function* () {
     });
   }
 
-  const enqueueToSink = (sink: DeliverySink, entry: BufferedAnalyticsEvent) =>
+  const enqueueToSink = (
+    sink: DeliverySink,
+    entry: BufferedAnalyticsEvent,
+    before: typeof revoked,
+  ) =>
     Ref.modify(sink.bufferRef, (current) => {
+      if (revokedSince(before, entry.tier)) return [undefined, current] as const;
       const appended = [...current, entry];
       const next =
         appended.length > telemetryConfig.maxBufferedEvents
@@ -817,13 +819,11 @@ export const make = Effect.gen(function* () {
       }
       if (revokedSince(before, tier)) return;
       if (retryable.length > 0 && now - firstFailedAt < MAX_BATCH_RETRY_MS) {
-        yield* Ref.set(sink.deliveryRef, {
-          failedBatch: retryableEvents,
-          batchAttempts,
-          firstFailedAt,
-          failures,
-          retryAt,
-        });
+        yield* Ref.update(sink.deliveryRef, (current) =>
+          revokedSince(before, tier)
+            ? current
+            : { failedBatch: retryableEvents, batchAttempts, firstFailedAt, failures, retryAt },
+        );
         yield* Effect.logDebug("Failed to send telemetry batch; will retry", {
           sink: sink.name,
           attempt: batchAttempts,
@@ -875,10 +875,14 @@ export const make = Effect.gen(function* () {
 
   // Outside the queues, whose batches arrive together with the install's other events. Sent
   // once: the saved copy is removed for good first, so a crash loses it rather than repeating it.
-  const sendLater = (entry: BufferedAnalyticsEvent, saved: string | undefined) =>
+  const sendLater = (
+    entry: BufferedAnalyticsEvent,
+    saved: string | undefined,
+    generation = waitingGeneration,
+  ) =>
     Effect.suspend(() => {
+      if (generation !== waitingGeneration) return Effect.void;
       delayedEvents += 1;
-      const generation = waitingGeneration;
       const wait = Effect.gen(function* () {
         yield* Effect.sleep(
           UNLINKABLE_MIN_DELAY_MS +
@@ -916,11 +920,11 @@ export const make = Effect.gen(function* () {
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties, options) {
+      const before = { ...revoked };
       const tier = yield* sendingTier;
       if (tier === "off") return false;
       const projected = projectEvent(tier, event, properties);
       if (projected === undefined) return false;
-      const before = { ...revoked };
       if (!(yield* loadIdentity)) return false;
 
       const unlinkable = event === UNLINKABLE_EVENT;
@@ -932,7 +936,7 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       if (revokedSince(before, tier)) return false;
       const feedback = event === "agent.feedback";
-      const anonymous = feedback || unlinkable || options?.anonymous;
+      const anonymous = projected.omitInstallId || options?.anonymous;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
         ...(anonymous ? { anonymous: true as const } : {}),
@@ -957,6 +961,7 @@ export const make = Effect.gen(function* () {
       if (unlinkable) {
         if (delayedEvents >= MAX_DELAYED_EVENTS) return false;
         // Kept in memory only when it cannot be saved.
+        const generation = waitingGeneration;
         const saved = yield* waiting.save({
           uuid: entry.uuid,
           day: entry.capturedAt.slice(0, 10),
@@ -967,12 +972,12 @@ export const make = Effect.gen(function* () {
           return false;
         }
         if (saved !== undefined) mayHaveSaved = true;
-        yield* sendLater(entry, saved);
+        yield* sendLater(entry, saved, generation);
         return true;
       }
       for (const sink of targets) {
-        if (revokedSince(before, tier)) return false;
-        const enqueueResult = yield* enqueueToSink(sink, entry);
+        const enqueueResult = yield* enqueueToSink(sink, entry, before);
+        if (enqueueResult === undefined) return false;
         if (enqueueResult.dropped) {
           yield* Effect.logDebug("analytics buffer full; dropping oldest event", {
             sink: sink.name,
@@ -981,7 +986,12 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      yield* Effect.forkIn(reportStoreInstall(event, properties), scope);
+      yield* Effect.forkIn(
+        Effect.suspend(() =>
+          revokedSince(before, tier) ? Effect.void : reportStoreInstall(event, properties),
+        ),
+        scope,
+      );
       return true;
     },
   );
@@ -1039,7 +1049,13 @@ export const make = Effect.gen(function* () {
       const given = input.updatedAt ?? DateTime.formatIso(yield* DateTime.now);
       const stale = Date.parse(given) < Date.parse(saved?.telemetryTierUpdatedAt ?? "");
       // The saved level can be newer than the status: a settings push may still be queued.
-      const current = saved?.telemetryTier ?? before.configuredTier;
+      // A file edit cannot authorize a raise, even if the file already names the requested tier.
+      const current =
+        saved === undefined
+          ? before.configuredTier
+          : lowerTelemetryTier(saved.telemetryTier, before.configuredTier);
+      // A saved opt-out must clear existing work even when this call explicitly opts back in.
+      if (current !== before.configuredTier) yield* applyStatus(current);
       const lowers = isTelemetryTierBelow(input.tier, current);
       // Another device's choice only lowers, and only when it has the time the user made it: a
       // default is not a choice. Any write raises only when the user reviewed this host for it,
@@ -1047,7 +1063,7 @@ export const make = Effect.gen(function* () {
       const timed = Number.isFinite(Date.parse(input.updatedAt ?? ""));
       const raises = isTelemetryTierBelow(current, input.tier);
       if (fleetSync ? stale || !lowers || !timed : raises && (stale || input.raise !== true)) {
-        return before;
+        return yield* applyStatus(current);
       }
       // The saved time never moves back, so a raise older than it stays stale. A stale reduction
       // and one with no time on a host whose clock is behind both keep the saved time.
@@ -1055,10 +1071,12 @@ export const make = Effect.gen(function* () {
       const updatedAt =
         savedAt != null && Date.parse(given) < Date.parse(savedAt) ? savedAt : given;
       if (Option.isSome(settings)) {
-        yield* settings.value.updateSettings({
-          telemetryTier: input.tier,
-          telemetryTierUpdatedAt: updatedAt,
-        });
+        ownWrites.add(
+          yield* settings.value.updateSettings({
+            telemetryTier: input.tier,
+            telemetryTierUpdatedAt: updatedAt,
+          }),
+        );
       }
       return yield* applyStatus(input.tier);
     },
@@ -1126,6 +1144,32 @@ export const make = Effect.gen(function* () {
     }
     for (const { owners, observedBy } of watched) yield* recordOwners(owners, observedBy);
   });
+
+  if (settingsChanges !== undefined) {
+    // Only setTier can approve a raise. A later write must not hide a brief opt-out.
+    const applyReduction = (saved: { readonly telemetryTier: TelemetryTier }) =>
+      setTierLock.withPermit(
+        Effect.gen(function* () {
+          if (ownWrites.delete(saved)) return;
+          const current = yield* SubscriptionRef.get(statusRef);
+          if (isTelemetryTierBelow(saved.telemetryTier, current.configuredTier)) {
+            yield* applyStatus(saved.telemetryTier);
+          }
+        }),
+      );
+    yield* Stream.runForEach(settingsChanges, applyReduction).pipe(Effect.forkScoped);
+  }
+
+  if (policy.telemetryDenials !== undefined) {
+    yield* Stream.runForEach(policy.telemetryDenials, (organization) =>
+      setTierLock.withPermit(
+        Effect.suspend(() => {
+          deniedByPolicy = organization;
+          return syncStatus;
+        }),
+      ),
+    ).pipe(Effect.forkScoped);
+  }
 
   // Signals saved by an earlier run wait again from now, or are deleted if usage data is off.
   yield* Effect.gen(function* () {
