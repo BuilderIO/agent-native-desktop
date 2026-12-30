@@ -25,6 +25,12 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true
   cd apps/desktop
   rustup toolchain install --profile minimal
   cargo build --locked --release --bin desktop-gpui
+  cargo test --locked --release --lib -- \
+    onboarding_is_durable_and_reuses_the_welcome_session \
+    open_meeting_on_a_reminder_only_opens_its_link_even_while_recording \
+    late_active_event_after_failed_start_does_not_resurrect_listening_or_block_new_capture \
+    account_change_before_root_start_cleans_up_prepared_records_and_allows_retry \
+    aborted_retry_start_restores_previous_pending_marker
 )
 python3 "$scripts/package.py" "$out"
 cd "$out"
