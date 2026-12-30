@@ -30,6 +30,7 @@ async function installed(
   args: readonly string[] = [],
   location = "/Applications",
   arch = "arm64",
+  platform = "darwin",
 ) {
   const execPath = NodePath.join(location, "Agent-Native.app/Contents/MacOS/Agent-Native");
   vi.spyOn(NodeOS, "userInfo").mockReturnValue({ ...NodeOS.userInfo(), homedir: home });
@@ -37,7 +38,7 @@ async function installed(
     "process",
     Object.create(process, {
       execPath: { value: execPath },
-      platform: { value: "darwin" },
+      platform: { value: platform },
       arch: { value: arch },
       argv: { value: [execPath, ...args] },
       isMainFrame: { value: true },
@@ -299,7 +300,13 @@ it("drops pending requests when the first window is classic and ignores a detach
   expect(open).not.toHaveBeenCalled();
 });
 
-it.each(["moved", "intel", "isolated", "unbranded", "alternate profile", "smoke", "preview flags"])(
+it("supports installed Intel Mac releases for T3 shortcuts and standalone apps", async () => {
+  await using home = await tempHome();
+  const app = await installed(home.path, [], "/Applications", "x64", "darwin");
+  expect(app.supportsT3Shortcut()).toBe(true);
+});
+
+it.each(["moved", "linux", "isolated", "unbranded", "alternate profile", "smoke", "preview flags"])(
   "refuses an ineligible release (%s)",
   async (reason) => {
     await using home = await tempHome();
@@ -307,7 +314,8 @@ it.each(["moved", "intel", "isolated", "unbranded", "alternate profile", "smoke"
       home.path,
       reason === "smoke" ? [flag, "--agent-native-desktop-smoke"] : [flag],
       reason === "moved" ? NodePath.join(home.path, "Downloads") : "/Applications",
-      reason === "intel" ? "x64" : "arm64",
+      reason === "linux" ? "x64" : "arm64",
+      reason === "linux" ? "linux" : "darwin",
     );
     if (reason === "isolated") vi.stubEnv("AGENT_NATIVE_ISOLATED", "1");
     if (reason === "unbranded") vi.stubEnv("AGENT_NATIVE_PROOF_MODE", undefined);

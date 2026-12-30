@@ -1940,7 +1940,7 @@ it("allows projects on other desktop platforms but blocks T3 before starting a C
   const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
   try {
     expect(await launcher.handle({ action: "create" })).toHaveProperty("workspace");
-    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("macOS or Linux");
     expect(desktop.open).not.toHaveBeenCalled();
   } finally {
     await launcher.dispose();
@@ -1988,7 +1988,7 @@ it("keeps portable Windows tabs and mod choices available across restart", async
   }
 });
 
-it("allows Intel tab teardown without opening the unsupported T3 guest", async () => {
+it("allows Intel tab teardown without opening the unsupported T3 guest when disabled", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "intel-tabs-"));
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
@@ -1998,12 +1998,77 @@ it("allows Intel tab teardown without opening the unsupported T3 guest", async (
       await expect(launcher.handle({ action: "close", id })).resolves.toEqual({ closed: true });
     for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
       await expect(launcher.handle({ action })).resolves.toEqual({});
-    await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
+    await expect(launcher.handle({ action: "open" })).rejects.toThrow("macOS or Linux");
     expect(desktop.open).not.toHaveBeenCalled();
   } finally {
     await launcher.dispose();
   }
 });
+
+it.each([
+  { label: "Intel Mac", platform: "darwin" as const, arch: "x64" as const, macTools: true },
+  { label: "Linux x64", platform: "linux" as const, arch: "x64" as const, macTools: false },
+])(
+  "enables T3 mods on $label without enabling Apple-silicon-only apps",
+  async ({ platform, arch, macTools }) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "t3-host-scope-"),
+    );
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue(platform);
+    using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue(arch);
+    const launcher = createSourceLauncher(
+      root.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+    );
+    try {
+      await expect(launcher.handle({ action: "status" })).resolves.toMatchObject({
+        saved: false,
+      });
+      await expect(launcher.handle({ action: "catalog" })).resolves.toMatchObject({
+        mods: expect.any(Array),
+      });
+      await expect(launcher.handle({ action: "blenderStatus" })).resolves.toMatchObject({
+        blender: { supported: false },
+      });
+      await expect(launcher.handle({ action: "appflowyStatus" })).resolves.toMatchObject({
+        appflowy: { supported: false },
+      });
+      await expect(launcher.handle({ action: "dbeaverStatus" })).resolves.toMatchObject({
+        dbeaver: { supported: false },
+      });
+      await expect(launcher.handle({ action: "mailspringStatus" })).resolves.toMatchObject({
+        mailspring: { supported: false },
+      });
+      await expect(
+        launcher.handle({ action: "nativeExternalStatus", id: "zed" }),
+      ).resolves.toMatchObject({
+        nativeExternal: { supported: false },
+      });
+      await expect(launcher.handle({ action: "nativeWindow" })).rejects.toThrow("Apple silicon");
+      await expect(launcher.handle({ action: "nativeSelection" })).rejects.toThrow("Apple silicon");
+      if (macTools) {
+        await expect(launcher.handle({ action: "close", id: "hyperframes" })).resolves.toEqual({
+          closed: true,
+        });
+      } else {
+        await expect(launcher.handle({ action: "close", id: "hyperframes" })).rejects.toThrow();
+      }
+    } finally {
+      await launcher.dispose();
+    }
+  },
+);
 
 it("keeps style drafts separate and refuses to apply one to a newly installed release", async () => {
   await using root = await NodeFSP.mkdtempDisposable(

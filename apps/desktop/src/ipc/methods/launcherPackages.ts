@@ -19,6 +19,7 @@ import type { CommunityTransport } from "../../electron/CommunityApps.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
+import { supportsT3Guest } from "@agent-native/shell/t3Guest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -335,8 +336,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     const { createSourceLauncher, sourceRequest, decodeEditionSwitch } = yield* Effect.promise(
       () => import("../../electron/SourceLauncher.ts"),
     );
-    const t3Supported =
-      (yield* HostProcess.Platform) === "darwin" && (yield* HostProcess.Architecture) === "arm64";
+    const platform = yield* HostProcess.Platform;
+    const arch = yield* HostProcess.Architecture;
+    const appleSiliconSupported = platform === "darwin" && arch === "arm64";
+    const t3Supported = supportsT3Guest(platform, arch);
     // Team mods read the signed-in Labs session in the Dispatch partition, when the preview
     // manager exists (it does in the app, not in bare IPC tests).
     const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
@@ -424,6 +427,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       ghosttyHudBackend,
       (env) => transportFor?.(env, true),
       posthogHost.phone,
+      appleSiliconSupported,
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorRemove = launcher.beforeEditorRemove;

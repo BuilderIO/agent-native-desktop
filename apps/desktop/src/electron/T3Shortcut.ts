@@ -21,10 +21,10 @@ const name = "T3 (Agent Native).app";
 function supportedHost() {
   return (
     process.env.AGENT_NATIVE_PROOF_MODE === "1" &&
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- Only Apple silicon has a supported T3 guest.
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone Mac shortcuts and bundles require macOS.
     process.platform === "darwin" &&
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- The host architecture must match the guest release.
-    process.arch === "arm64" &&
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- The host architecture must match a verified macOS guest release.
+    (process.arch === "arm64" || process.arch === "x64") &&
     !process.argv.includes("--agent-native-desktop-smoke")
   );
 }

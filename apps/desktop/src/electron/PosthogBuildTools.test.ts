@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Isolate build-tool discovery from the developer's Mac.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -53,9 +54,10 @@ it("offers private PostHog tools on Node 18 without pnpm, cleans failed download
     });
     expect(request).not.toHaveBeenCalled();
     await expect(tools.ensure(spec, true, async () => true)).rejects.toThrow("checksum");
+    const host = `${HostProcess.Platform.defaultValue()}-${HostProcess.Architecture.defaultValue()}`;
     expect(request.mock.calls.map(([url]) => url.split("/").pop()).sort()).toEqual([
-      expect.stringMatching(/^exe\.darwin-.*\.tgz$/),
-      expect.stringMatching(/^node-v26\..*\.tar\.gz$/),
+      `exe.${host}-12.26.0.tgz`,
+      `node-v26.14.0-${host}.tar.gz`,
     ]);
     expect(await NodeFSP.readdir(root)).toEqual([]);
     await tool("node", "v26.14.0");

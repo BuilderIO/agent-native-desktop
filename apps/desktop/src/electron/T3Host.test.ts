@@ -854,3 +854,236 @@ it("checks turns in a standalone guest, including startup, idle and stop", async
   }
   expect(localModWorkActive()).toBe(false);
 });
+
+it.each([
+  { platform: "linux" as const, arch: "x64" as const, archiveName: "t3-0.1.16-linux-x64.tar.gz" },
+  {
+    platform: "linux" as const,
+    arch: "arm64" as const,
+    archiveName: "t3-0.1.16-linux-arm64.tar.gz",
+  },
+  {
+    platform: "darwin" as const,
+    arch: "x64" as const,
+    archiveName: "T3-Code-0.1.16-x64.zip",
+  },
+])(
+  "selects the pinned $platform-$arch runtime archive and supports Linux lib symlinks",
+  async ({ platform, arch, archiveName }) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), `t3-host-${platform}-${arch}-`),
+    );
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue(platform);
+    using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue(arch);
+    const download = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", download);
+    const defaultHost = createT3Host(root.path);
+    try {
+      await expect(defaultHost.open()).rejects.toThrow("503");
+      expect(download).toHaveBeenCalledWith(
+        expect.stringContaining("/" + archiveName),
+        expect.objectContaining({ credentials: "omit" }),
+      );
+      if (platform === "linux") {
+        // Verify modded client/server launch symlinks optional lib/ (for libatomic.so.1) on Linux.
+        const { spec, tarball } = await makeRuntimeTarball(root.path, "0.1.35");
+        const linuxPkg = NodePath.join(root.path, "t3-0.1.35");
+        await NodeFSP.mkdir(NodePath.join(linuxPkg, "lib"), { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(linuxPkg, "lib", "libatomic.so.1"), "stub");
+        const tarPath = NodePath.join(root.path, "t3-0.1.35-with-lib.tar.gz");
+        await execFile("/usr/bin/tar", ["-czf", tarPath, "-C", root.path, "t3-0.1.35"]);
+        const tarballWithLib = await NodeFSP.readFile(tarPath);
+        const linuxSpec: T3RuntimeSpec = {
+          ...spec,
+          archiveHash: NodeCrypto.createHash("sha256").update(tarballWithLib).digest("hex"),
+        };
+        const client = NodePath.join(root.path, "edition", "dist");
+        const server = NodePath.join(root.path, "edition", "server");
+        await NodeFSP.mkdir(client, { recursive: true });
+        await NodeFSP.mkdir(server, { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
+        await NodeFSP.writeFile(
+          NodePath.join(server, "bin.mjs"),
+          `import fs from "node:fs";
+import path from "node:path";
+if (!fs.existsSync(path.join(import.meta.dirname, "lib", "libatomic.so.1"))) process.exit(42);
+const port = process.argv[process.argv.indexOf("--port") + 1];
+console.log("Pairing URL: http://127.0.0.1:" + port + "/pair#token=linux-modded");
+setInterval(() => {}, 1000);
+`,
+        );
+        const linuxHost = createT3Host(root.path, linuxSpec);
+        download.mockResolvedValueOnce(new Response(new Uint8Array(tarballWithLib)));
+        try {
+          await expect(linuxHost.open(client)).resolves.toContain("#token=linux-modded");
+        } finally {
+          await linuxHost.stop();
+        }
+        void tarball;
+      }
+    } finally {
+      await defaultHost.stop();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("rejects unsupported platforms such as Windows", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-win-"));
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+  using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  const host = createT3Host(root.path);
+  try {
+    await expect(host.open()).rejects.toThrow("macOS or Linux");
+    await expect(host.install(new AbortController().signal, () => {})).rejects.toThrow(
+      "macOS or Linux",
+    );
+  } finally {
+    await host.stop();
+  }
+});
+
+it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
+  "extracts a signed mac-desktop-zip runtime on Intel Mac and launches both stock and modded editions",
+  async () => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "t3-intel-zip-"),
+    );
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+    const buildDir = NodePath.join(root.path, "pkg");
+    const appDir = NodePath.join(buildDir, "Fixture.app");
+    const resources = NodePath.join(appDir, "Contents", "Resources");
+    await NodeFSP.mkdir(NodePath.join(appDir, "Contents", "MacOS"), { recursive: true });
+    await NodeFSP.mkdir(
+      NodePath.join(resources, "app.asar.unpacked", "node_modules", "native-pkg"),
+      {
+        recursive: true,
+      },
+    );
+    await NodeFSP.mkdir(
+      NodePath.join(resources, "app.asar.unpacked", "apps", "server", "dist", "client", "assets"),
+      { recursive: true },
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(appDir, "Contents", "Info.plist"),
+      `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>fixture</string>
+<key>CFBundleIdentifier</key><string>com.example.t3fixture</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>`,
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(appDir, "Contents", "MacOS", "fixture"),
+      "#!/bin/sh\nexit 0\n",
+      { mode: 0o755 },
+    );
+    const binSource = `import fs from "node:fs";
+import path from "node:path";
+if (!fs.existsSync(path.join(import.meta.dirname, "node_modules", "native-pkg", "addon.txt"))) process.exit(43);
+const html = fs.readFileSync(path.join(import.meta.dirname, "client", "index.html"), "utf8");
+const tag = html.includes("kept-mod") ? "kept" : "stock";
+const port = process.argv[process.argv.indexOf("--port") + 1];
+console.log("Pairing URL: http://127.0.0.1:" + port + "/pair#token=intel-" + tag);
+setInterval(() => {}, 1000);
+`;
+    const indexHtml = "<!doctype html><title>intel-stock</title>";
+    const binBuf = Buffer.from(binSource);
+    const indexBuf = Buffer.from(indexHtml);
+    const header = {
+      files: {
+        apps: {
+          files: {
+            server: {
+              files: {
+                dist: {
+                  files: {
+                    "bin.mjs": { offset: "0", size: binBuf.length },
+                    client: {
+                      files: {
+                        "index.html": { offset: String(binBuf.length), size: indexBuf.length },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        node_modules: {
+          files: {
+            "native-pkg": {
+              files: {
+                "addon.txt": { unpacked: true, size: 6 },
+              },
+            },
+          },
+        },
+      },
+    };
+    const headerJson = Buffer.from(JSON.stringify(header));
+    const padded = (headerJson.length + 3) & ~3;
+    const prefix = Buffer.alloc(16 + padded);
+    prefix.writeUInt32LE(4, 0);
+    prefix.writeUInt32LE(padded + 8, 4);
+    prefix.writeUInt32LE(padded + 4, 8);
+    prefix.writeUInt32LE(headerJson.length, 12);
+    headerJson.copy(prefix, 16);
+    await NodeFSP.writeFile(
+      NodePath.join(resources, "app.asar"),
+      Buffer.concat([prefix, binBuf, indexBuf]),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(resources, "app.asar.unpacked", "node_modules", "native-pkg", "addon.txt"),
+      "native",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(
+        resources,
+        "app.asar.unpacked",
+        "apps",
+        "server",
+        "dist",
+        "client",
+        "assets",
+        "font.woff2",
+      ),
+      "font",
+    );
+    await execFile("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", appDir]);
+    const zipPath = NodePath.join(root.path, "fixture-x64.zip");
+    await execFile("/usr/bin/ditto", ["-ck", "--keepParent", appDir, zipPath]);
+    const zipBuf = await NodeFSP.readFile(zipPath);
+    const spec: T3RuntimeSpec = {
+      version: "0.1.36",
+      kind: "mac-desktop-zip",
+      archive: "https://example.org/T3-Code-0.1.36-x64.zip",
+      archiveHash: NodeCrypto.createHash("sha256").update(zipBuf).digest("hex"),
+      executable: "bin.mjs",
+      executableHash: NodeCrypto.createHash("sha256").update(binBuf).digest("hex"),
+      clientHash: NodeCrypto.createHash("sha256").update(indexBuf).digest("hex"),
+    };
+    const download = vi.fn<typeof fetch>(async () => new Response(new Uint8Array(zipBuf)));
+    vi.stubGlobal("fetch", download);
+    const host = createT3Host(root.path, spec);
+    try {
+      await expect(host.open()).resolves.toContain("#token=intel-stock");
+      expect(
+        await NodeFSP.readFile(
+          NodePath.join(root.path, "runtime", "0.1.36", "client", "assets", "font.woff2"),
+          "utf8",
+        ),
+      ).toBe("font");
+      await host.stop();
+      const customClient = NodePath.join(root.path, "custom-edition", "dist");
+      await NodeFSP.mkdir(customClient, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(customClient, "index.html"), "kept-mod");
+      await expect(host.open(customClient)).resolves.toContain("#token=intel-kept");
+    } finally {
+      await host.stop();
+      vi.unstubAllGlobals();
+    }
+  },
+);
