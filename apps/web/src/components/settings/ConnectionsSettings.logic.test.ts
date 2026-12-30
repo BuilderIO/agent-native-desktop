@@ -2,6 +2,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 import {
   isServerNetworkAccessible,
+  savedHostVersionLabel,
   resolveLocalVersionStatusLabel,
 } from "./ConnectionsSettings.logic";
 
@@ -51,4 +52,15 @@ describe("resolveLocalVersionStatusLabel", () => {
       }),
     ).toBe(row.expected);
   });
+});
+
+it("qualifies cached host versions and preserves the build timestamp", () => {
+  const builtAt = "2026-12-29T16:00:00Z";
+  const live = savedHostVersionLabel("0.2.2647", builtAt, true);
+  expect(live).toMatch(/^0\.2\.2647 · built /);
+  expect(savedHostVersionLabel("0.2.2647", builtAt, false)).toBe(`Last known host version ${live}`);
+  expect(savedHostVersionLabel("0.2.2647", undefined, false)).toBe(
+    "Last known host version 0.2.2647",
+  );
+  expect(savedHostVersionLabel(null, builtAt, false)).toBeNull();
 });
