@@ -7,6 +7,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Tracer from "effect/Tracer";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
@@ -79,9 +80,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("telemetry identi
 
       yield* secrets.set(CLOUD_LINKED_USER_ID, new TextEncoder().encode("user_connect"));
 
-      assert.deepEqual(yield* Identify.getServerOwners, [
+      const ownerSpans: Tracer.NativeSpan[] = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          if (span.name === "getServerOwners") ownerSpans.push(span);
+          return span;
+        },
+      });
+      assert.deepEqual(yield* Identify.getServerOwners.pipe(Effect.withTracer(tracer)), [
         { source: "connect", ownerId: yield* sha256("user_connect") },
       ]);
+      assert.lengthOf(ownerSpans, 1);
+      assert.equal(ownerSpans[0]?.status._tag, "Ended");
+      assert.equal(ownerSpans[0]?.attributes.size, 0);
     }).pipe(Effect.provide(layerIdentity("t3-telemetry-identify-owners-"))),
   );
 });
