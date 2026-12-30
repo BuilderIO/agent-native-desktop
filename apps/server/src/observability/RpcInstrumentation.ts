@@ -198,6 +198,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.agentFeedbackModIdeaOffer]: "agentFeedback",
   [WS_METHODS.agentFeedbackSendModIdea]: "agentFeedback",
   [WS_METHODS.guestShareCreate]: "guest-share",
+  [WS_METHODS.guestShareList]: "guest-share",
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
   [WS_METHODS.pullRequestsList]: "pull-requests",

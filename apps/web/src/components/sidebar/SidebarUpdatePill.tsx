@@ -531,6 +531,9 @@ function SidebarUpdateControl() {
 
   if (!isElectron && !showsEverything && !isRunningEverything) return null;
 
+  // Updates start on the first click. Show checks that failed before the user starts the run.
+  const note = everything.uncheckedProvidersNote;
+  const providerNotice = note ? <p className="text-sm wrap-anywhere">{note}</p> : null;
   const manualVersion =
     state?.status === "manual" && !updatesDenial ? state.availableVersion : null;
 
@@ -599,6 +602,7 @@ function SidebarUpdateControl() {
           aria-label={
             idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip
           }
+          aria-description={note ?? undefined}
           aria-busy={preparingRestart || undefined}
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
@@ -696,6 +700,7 @@ function SidebarUpdateControl() {
                   ) : (
                     <span className="whitespace-pre-line">{tooltip}</span>
                   )}
+                  {providerNotice}
                 </TooltipPopup>
               ) : null}
             </Tooltip>
@@ -716,6 +721,7 @@ function SidebarUpdateControl() {
                 side="top"
                 tooltipStyle
               >
+                {providerNotice}
                 <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
               </PopoverPopup>
             ) : null}
@@ -740,6 +746,7 @@ function SidebarUpdateControl() {
           version={null}
           providerCount={0}
           rows={refusalRows}
+          notes={note ? [note] : []}
           restarts={[]}
           onConfirm={() => {}}
         />
