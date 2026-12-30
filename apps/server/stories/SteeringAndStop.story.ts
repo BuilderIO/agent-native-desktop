@@ -335,6 +335,76 @@ describe("Spec: Steering & Completion Races", () => {
     );
   });
 
+  it.effect.each(["send", "drag"] as const)(
+    "keeps manual rank across packed reservations and a later %s",
+    (action) => {
+      const t = Thread.ref(`packed-reservations-${action}`);
+      return story(
+        Story.runningTurn(t, "first"),
+        ...["a", "b", "c", "d"].map((text) => Story.when(Thread.queue(t, text))),
+        Story.when(Thread.promoteQueued(t, 0)),
+        Story.call(Provider.steerTurn, { threadId: t, text: "a" }),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        Story.when(Thread.reorderQueued(t, 1, 0)),
+        Story.when(Thread.promoteQueued(t, 1)),
+        Story.call(Provider.steerTurn, { threadId: t, text: "a" }),
+        Story.when(Thread.promoteQueued(t, 1)),
+        ...(action === "send"
+          ? [Story.when(Thread.promoteQueued(t, 0))]
+          : [Story.when(Thread.reorderQueued(t, 1, 0))]),
+        // Requests overlap in the outbox. The provider consumes them serially.
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        Story.call(Provider.steerTurn, { threadId: t, text: "c" }),
+        Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+        ...(action === "send"
+          ? [
+              Story.call(Provider.steerTurn, { threadId: t, text: "b" }),
+              Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+            ]
+          : []),
+        ...(action === "send" ? ["b", "a", "c", "d"] : ["d", "b", "a", "c"]).flatMap((text) => [
+          Story.emit(Provider.turnCompleted(t)),
+          Story.turnStarts(t, text),
+        ]),
+      );
+    },
+  );
+
+  it.effect("reserves a front command ahead of an ordinary steer still awaiting a reply", () => {
+    const t = Thread.ref("command-before-ordinary");
+    return story(
+      Story.runningTurn(t, "first"),
+      Story.when(Thread.steer(t, "other")),
+      Story.call(Provider.steerTurn, { threadId: t, text: "other" }),
+      Story.when(Thread.queue(t, "/help")),
+      Story.when(Thread.promoteQueued(t, 0)),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "/help"),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "other"),
+    );
+  });
+
+  it.effect("a drag supersedes Send now before the target starts", () => {
+    const t = Thread.ref("parked-drag");
+    return story(
+      Story.when(Thread.create(t)),
+      Story.when(Thread.send(t, "first")),
+      Story.call(Provider.startTurn, { threadId: t }),
+      Story.when(Thread.queue(t, "one")),
+      Story.when(Thread.queue(t, "two")),
+      Story.when(Thread.promoteQueued(t, 1)),
+      Story.when(Thread.reorderQueued(t, 1, 0)),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(t)),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "one"),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, "two"),
+    );
+  });
+
   it.effect("respects a manual move ahead of a returned Send now request", () => {
     const t = Thread.ref("explicit-move-before-returned");
     return story(
