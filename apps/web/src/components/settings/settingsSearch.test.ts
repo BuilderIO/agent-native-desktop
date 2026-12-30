@@ -160,6 +160,13 @@ describe("searchSettings", () => {
 
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
+    expect(ids("beta")).toEqual(
+      expect.arrayContaining([
+        "launcher-chat-style",
+        "always-on-agent",
+        "workspace-connections-beta",
+      ]),
+    );
     expect(ids("creation")).toEqual(
       expect.arrayContaining([
         "storage-worktrees-location",
@@ -176,6 +183,15 @@ describe("searchSettings", () => {
     expect(ids("updates")).toEqual(
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );
+    const german = (message: string | Msg) =>
+      mSource(message) === "Background activity" ? "Hintergrundaktivität" : mSource(message);
+    for (const query of ["Background activity", "Hintergrundaktivität"]) {
+      expect(searchSettings(query, undefined, german).map((item) => item.id)).toEqual([
+        "background-activity",
+        "keep-awake-while-agents-work",
+        "git-fetch-interval",
+      ]);
+    }
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
     expect(ids("checkouts")).toContain("project-overview");
     expect(ids("browsing")).toEqual(
