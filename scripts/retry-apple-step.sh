@@ -16,7 +16,11 @@
 
 _apple_permanent_re='Invalid|Rejected|Unauthorized|[Ss]tatus code: 40[0-3]|[Ii]nvalid credentials|no identity found|item could not be found|[Aa]uthentication'
 _apple_timestamp_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted'
-_apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
+# A runner that loses its network route mid-notarization fails the notarytool poll with
+# NSURLErrorDomain Code=-1009 ("appears to be offline", "No network route") after Apple already
+# issued a submission ID. That is transient, unlike other NSURLErrorDomain codes (e.g. -1202).
+_apple_notary_network_re='NSURLErrorDomain Code=-1009|appears to be offline|No network route'
+_apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket|'"$_apple_notary_network_re"
 
 # _apple_should_retry <output-file> <attempt> <attempts-allowed> [app-signing]
 _apple_should_retry() {
@@ -24,10 +28,13 @@ _apple_should_retry() {
   if [ "${4:-false}" = true ]; then
     # Only the final codesign failure can justify rebuilding. Earlier output includes
     # unrelated identifiers like UNAUTHORIZED_RETRY_CAP and invalidate_cache.
-    awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" '
+    awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" -v notarynet="$_apple_notary_network_re" '
       /Command failed:/ { signing = /Command failed: codesign /; retry = 0 }
       signing && $0 ~ timestamp { retry = 1 }
       signing && tolower($0) ~ tolower(permanent) { exit 1 }
+      /work failed|Failed to notarize/ { notaryfail = 1 }
+      notaryfail && $0 ~ notarynet { retry = 1 }
+      notaryfail && tolower($0) ~ tolower(permanent) { exit 1 }
       END { if (!retry) exit 1 }
     ' "$1"
     return $?

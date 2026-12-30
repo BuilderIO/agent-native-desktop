@@ -43,6 +43,7 @@ run "$TS" "$TS" "$TS" OK; check "gives up after three attempts" "$calls/$rc" "3/
 SCRIPT_RC=7 run "$TS" "$TS" "$TS"; check "keeps the command's own exit status" "$rc" "7"
 unset SCRIPT_RC
 run "The network connection was lost." OK; check "network drop retries" "$calls/$rc" "2/0"
+run "Error: NSURLErrorDomain Code=-1009 The Internet connection appears to be offline." OK; check "offline poll retries" "$calls/$rc" "2/0"
 run "HTTP status code: 503, service unavailable" OK; check "5xx retries" "$calls/$rc" "2/0"
 run "Error: Could not find base64 encoded ticket in response for 'x'" OK; check "staple ticket lag retries" "$calls/$rc" "2/0"
 run "status: Invalid"; check "invalid notarization is not retried" "$calls/$rc" "1/1"
@@ -79,6 +80,14 @@ run_build "$builder_ts
 Command failed: codesign another.dmg
 Unknown error"; check "latest codesign failure wins" "$calls/$rc" "1/7"
 
+# Runner loses its network route while electron-builder polls the notary submission (already issued).
+notary_offline=$'electron-notarize:helpers work failed\nError: HTTPError(statusCode: nil, error: Error Domain=NSURLErrorDomain Code=-1009 The Internet connection appears to be offline. UserInfo={_NSURLErrorNWPathKey=unsatisfied (No network route)})\nError: Failed to notarize via notarytool. Failed with unexpected result:'
+run_build "$notary_offline" OK; check "notary network loss retries the build once" "$calls/$rc" "2/0"
+run_build "$notary_offline" "$notary_offline" OK; check "notary network loss retries only once" "$calls/$rc" "2/7"
+run_build "$notary_offline
+Invalid credentials"; check "notary network loss with bad credentials stops" "$calls/$rc" "1/7"
+run_build "Error: NSURLErrorDomain Code=-1009 The Internet connection appears to be offline."; check "offline text without notarization stops the build" "$calls/$rc" "1/7"
+
 # apple_notarize with a scripted xcrun. Each entry is "<exit>|<text>". Records the notarytool subcommand used.
 ID=1a2b3c4d-1111-2222-3333-444455556666
 nscript=(); ncalls=0; subcommands=""
@@ -102,6 +111,9 @@ check "issued ID is waited on, never resubmitted" "$subcommands/$rc" " submit wa
 notarize "1|  id: $ID
 Error: The request timed out." "1|connection reset" "0|status: Accepted"
 check "keeps waiting on the same ID across attempts" "$subcommands/$rc" " submit wait wait/0"
+notarize "1|  id: $ID
+Error: NSURLErrorDomain Code=-1009 The Internet connection appears to be offline." "0|status: Accepted"
+check "offline poll keeps waiting on the same ID instead of resubmitting" "$subcommands/$rc" " submit wait/0"
 notarize "1|  id: $ID
   status: Invalid"; check "invalid status stops at once" "$subcommands/$rc" " submit/1"
 notarize "1|  id: $ID
