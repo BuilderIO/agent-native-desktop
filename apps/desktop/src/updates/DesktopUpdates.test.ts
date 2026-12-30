@@ -1278,6 +1278,26 @@ describe("DesktopUpdates", () => {
       }),
   );
 
+  it.effect("checks again after a malformed download without discarding a later installer", () => {
+    const harness = makeHarness({
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.5" })),
+    });
+    return Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      yield* nextPublishedState(() => harness.emit("update-available", { version: "1.2.4" }));
+      yield* updates.download;
+      assert.equal((yield* updates.getState).status, "downloading");
+      yield* nextPublishedState(() => harness.emit("update-downloaded", {}));
+      assert.equal((yield* updates.getState).errorContext, "download");
+      assert.isTrue((yield* updates.check("manual")).checked);
+      yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.5" }));
+      harness.emit("update-downloaded", {});
+      yield* flushCallbacks;
+      assert.equal((yield* updates.getState).downloadedVersion, "1.2.5");
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
   it.effect("preserves a queued installer after a background updater error", () => {
     const harness = makeHarness({
       checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
