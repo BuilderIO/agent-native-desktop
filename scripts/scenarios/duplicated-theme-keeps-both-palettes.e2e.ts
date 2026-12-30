@@ -10,7 +10,7 @@ test(
     await t3.open("/settings/appearance");
 
     // The standard theme has no stored definition, so its copy takes its palettes another way.
-    for (const name of ["Grove", "T3 Code"]) {
+    for (const name of ["Grove", "Agent-Native"]) {
       await screen.getByRole("button", `Duplicate ${name}`, { exact: true }).tap();
       await browser
         .locator("[data-theme-editor-panel]")
