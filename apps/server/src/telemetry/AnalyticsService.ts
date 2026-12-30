@@ -419,6 +419,9 @@ export const make = Effect.gen(function* () {
   >(new Map());
   // One tier write at a time, so an older fleet sync cannot land after a newer opt-out.
   const setTierLock = yield* Semaphore.make(1);
+  // updateSettings publishes and returns the same snapshot. A delayed echo of our
+  // own write must not undo a later approved raise. External snapshots still apply.
+  const ownWrites = new WeakSet<object>();
   let distinctId: string | null = null;
   let installId: string | null = null;
   const loadIdentity = Effect.gen(function* () {
@@ -1068,10 +1071,12 @@ export const make = Effect.gen(function* () {
       const updatedAt =
         savedAt != null && Date.parse(given) < Date.parse(savedAt) ? savedAt : given;
       if (Option.isSome(settings)) {
-        yield* settings.value.updateSettings({
-          telemetryTier: input.tier,
-          telemetryTierUpdatedAt: updatedAt,
-        });
+        ownWrites.add(
+          yield* settings.value.updateSettings({
+            telemetryTier: input.tier,
+            telemetryTierUpdatedAt: updatedAt,
+          }),
+        );
       }
       return yield* applyStatus(input.tier);
     },
@@ -1142,18 +1147,17 @@ export const make = Effect.gen(function* () {
 
   if (settingsChanges !== undefined) {
     // Only setTier can approve a raise. A later write must not hide a brief opt-out.
-    const applyReduction = (tier: TelemetryTier) =>
+    const applyReduction = (saved: { readonly telemetryTier: TelemetryTier }) =>
       setTierLock.withPermit(
         Effect.gen(function* () {
+          if (ownWrites.delete(saved)) return;
           const current = yield* SubscriptionRef.get(statusRef);
-          if (isTelemetryTierBelow(tier, current.configuredTier)) {
-            yield* applyStatus(tier);
+          if (isTelemetryTierBelow(saved.telemetryTier, current.configuredTier)) {
+            yield* applyStatus(saved.telemetryTier);
           }
         }),
       );
-    yield* Stream.runForEach(settingsChanges, (saved) => applyReduction(saved.telemetryTier)).pipe(
-      Effect.forkScoped,
-    );
+    yield* Stream.runForEach(settingsChanges, applyReduction).pipe(Effect.forkScoped);
   }
 
   if (policy.telemetryDenials !== undefined) {

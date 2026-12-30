@@ -1839,11 +1839,12 @@ const make = Effect.gen(function* () {
       const { settings } = yield* reloadSettings.pipe(
         // A read failure may hide an opt-out. Retain every other setting from the last
         // complete snapshot rather than broadcasting defaults or rewriting the file.
-        Effect.tapError(() =>
-          materialized === null
-            ? Effect.void
-            : emitChange({ ...materialized.value, telemetryTier: "off" }),
-        ),
+        Effect.tapError(() => {
+          if (materialized === null) return Effect.void;
+          // Only a timed choice can lower another device. This is a local read failure.
+          const { telemetryTierUpdatedAt: _previousChoice, ...last } = materialized.value;
+          return emitChange({ ...last, telemetryTier: "off" });
+        }),
       );
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>

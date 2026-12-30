@@ -156,6 +156,43 @@ const sendFor = <E = never>(
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+  it.effect(
+    "ignores a delayed echo of our own Off after a reviewed raise, but honors an external Off",
+    () =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const delayedSettings = Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.map(ServerSettings.ServerSettingsService, (service) => ({
+            ...service,
+            subscribeChanges: service.subscribeChanges.pipe(
+              Effect.map((changes) => changes.pipe(Stream.tap(() => Deferred.await(release)))),
+            ),
+          })),
+        ).pipe(Layer.provide(ServerSettings.layerTest({ telemetryTier: "full" })));
+        yield* Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const service = yield* AnalyticsService.AnalyticsService;
+          yield* service.setTier({ tier: "off" });
+          yield* service.setTier({ tier: "full", raise: true });
+          yield* Deferred.succeed(release, undefined);
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, "full");
+          assert.equal((yield* settings.getSettings).telemetryTier, "full");
+          yield* settings.updateSettings({ telemetryTier: "off" });
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, "off");
+        }).pipe(
+          Effect.provide(
+            analyticsLayerWith(HttpClient.make(respondWithStatus(204)), undefined, {}).pipe(
+              Layer.provideMerge(delayedSettings),
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+      }),
+  );
+
   it.effect.each(["minimal", "off"] as const)(
     "drops retries and queued events on an external reduction to %s",
     (tier) =>
@@ -236,9 +273,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       yield* waitForTier("off");
       yield* fs.writeFileString(settingsPath, '{"telemetryTier":"off"}');
       yield* analytics.setTier({ tier: "full", raise: true });
+      const changes = yield* settings.subscribeChanges;
       yield* fs.remove(settingsPath);
       yield* fs.makeDirectory(settingsPath);
       yield* waitForTier("off");
+      const fallback = yield* changes.pipe(
+        Stream.filter((s) => s.telemetryTier === "off"),
+        Stream.runHead,
+        Effect.timeout("4 seconds"),
+      );
+      assert.equal(fallback._tag, "Some");
+      if (fallback._tag === "Some") assert.isUndefined(fallback.value.telemetryTierUpdatedAt);
       assert.isFalse(yield* analytics.record("client.turn.requested"));
     }).pipe(
       Effect.provide(
