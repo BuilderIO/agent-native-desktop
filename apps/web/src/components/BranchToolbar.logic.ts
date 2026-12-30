@@ -10,11 +10,7 @@ import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
-export {
-  deriveLocalBranchNameFromRemoteRef,
-  resolveDefaultWorktreeBaseBranch,
-  sanitizeNewRefName,
-} from "@t3tools/shared/git";
+export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
 
 export function toBranchActionErrorMessage(error: unknown, m: M): string {
   return (
