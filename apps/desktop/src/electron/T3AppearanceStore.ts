@@ -7,6 +7,8 @@ import { flushAppearance, readAppearance, saveAppearance, t3Appearance } from ".
 import { draftLimit, readDrafts, saveDrafts, t3Drafts } from "./T3Drafts.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 
+import { bindBanners, readMacBanners } from "./T3BannerSettings.ts";
+
 const limit = 1024;
 const writes = new Set<Promise<void>>();
 
@@ -73,6 +75,15 @@ export function createT3AppearanceStore(root: string) {
           event.senderFrame === contents.mainFrame &&
           event.senderFrame.url.startsWith(origin + "/")
         );
+      }
+      // oxlint-disable-next-line t3code/no-global-process-runtime -- UserNotifications is specific to the running macOS host.
+      if (process.platform === "darwin") {
+        bindBanners(contents, trusted, readMacBanners, async () => {
+          const { shell } = await import("electron");
+          return shell.openExternal(
+            "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.agentnative.app",
+          );
+        });
       }
       // This synchronous read serves only the preloaded value, never disk I/O.
       contents.ipc.on(readAppearance, (event) => {
