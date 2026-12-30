@@ -2,7 +2,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
@@ -93,12 +95,36 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
     ? m(msg({ context: "release track" })`Nightly`)
     : m(msg({ context: "release track" })`Stable`);
 
-const checkForUpdatesFromMenu = Effect.gen(function* () {
+const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(function* (
+  checkLock: Semaphore.Semaphore,
+) {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const checkResult = yield* updates.check("menu");
+  const checked = yield* updates.check("menu").pipe(
+    Effect.flatMap((result) =>
+      Effect.gen(function* () {
+        if (result.state.status !== "checking") return result;
+        // Acknowledge the first click, then report the result once, even after repeated clicks.
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          message: m(msg("Checking for a newer version…")),
+          buttons: [m(msg("OK"))],
+        });
+        const state = yield* Effect.repeat(updates.getState, {
+          while: ({ status }) => status === "checking",
+          schedule: Schedule.spaced("1 second"),
+          times: 90,
+        });
+        return { checked: true, state };
+      }),
+    ),
+    checkLock.withPermitsIfAvailable(1),
+  );
+  if (Option.isNone(checked)) return false;
+  const checkResult = checked.value;
   let updateState = checkResult.state;
+  if (updateState.status === "checking") return false;
   while (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
     const { response } = yield* DesktopUpdates.promptRestart(
@@ -255,12 +281,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     return canRetry && response === 0;
   }
   return false;
-}).pipe(
-  Effect.repeat({ while: (retry) => retry }),
-  Effect.withSpan("desktop.menu.checkForUpdates"),
-);
+});
 
-const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
+const handleCheckForUpdatesClick = Effect.fn("desktop.menu.handleCheckForUpdatesClick")(function* (
+  checkLock: Semaphore.Semaphore,
+) {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const disabledReason = yield* updates.disabledReason; // placeholder-row: UB-desktop-17 owner=t3-integrate eta=11/07 - reads the reason before offering the menu action, not a stub
@@ -281,8 +306,8 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   // Opening a window before backend confirmation can strand it on failed auth bootstrap.
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   yield* desktopWindow.activate;
-  yield* checkForUpdatesFromMenu;
-}).pipe(Effect.withSpan("desktop.menu.handleCheckForUpdatesClick"));
+  yield* checkForUpdatesFromMenu(checkLock).pipe(Effect.repeat({ while: (retry) => retry }));
+});
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -297,6 +322,7 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
   const runSync = Effect.runSyncWith(context);
+  const updateCheckLock = yield* Semaphore.make(1);
 
   const runMenuEffect = <E>(
     action: string,
@@ -324,7 +350,7 @@ export const make = Effect.gen(function* () {
     );
 
     const checkForUpdatesClick = () => {
-      runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
+      runMenuEffect("check-for-updates", handleCheckForUpdatesClick(updateCheckLock));
     };
     const exportDiagnosticsClick = () => {
       runMenuEffect("export-diagnostics", Effect.asVoid(diagnostics.exportBundle));
