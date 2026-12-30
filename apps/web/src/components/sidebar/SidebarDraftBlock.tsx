@@ -1,4 +1,4 @@
-import { AppIcon, appTagsToPlainText, workspaceAppEntries } from "@agent-native/shell";
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/scratch-project-title";
@@ -6,9 +6,6 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
-import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
-import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -19,7 +16,7 @@ import {
 } from "react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useShallow } from "zustand/react/shallow";
-import { terminalContextDisplayLabels } from "~/lib/terminalContext";
+import { composerDraftPreview } from "~/lib/terminalContext";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection } from "~/textDirection";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
@@ -146,21 +143,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     />
   ) : null;
   const resolve = useMessages();
-  const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
-  const promptPreview =
-    assistantCitationsToPlainText(
-      composerFileLinksToPlainText(
-        replaceComposerContextReferences(
-          appTagsToPlainText(composer.prompt),
-          (occurrence) =>
-            (occurrence.kind === "terminal"
-              ? terminalLabels.get(occurrence.contextId)
-              : undefined) ?? occurrence.label,
-        ),
-      ),
-    )
-      .trim()
-      .split("\n", 1)[0] ?? "";
+  const promptPreview = composerDraftPreview(composer, resolve);
   // images mirrors persistedAttachments once rehydration finishes; before
   // that only the persisted list is populated, hence max not sum.
   const attachmentCount =
