@@ -335,6 +335,7 @@ export const ServerProvider = Schema.Struct({
     Schema.Struct({
       homePath: TrimmedNonEmptyString,
       shadowHomePath: Schema.NullOr(TrimmedNonEmptyString),
+      profileScoped: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   enabled: Schema.Boolean,
