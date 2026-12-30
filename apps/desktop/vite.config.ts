@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { rawAssets } from "./scripts/rawAssets.ts";
 import { packDrawDB } from "./scripts/pack-drawdb.ts";
 import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
@@ -58,17 +59,6 @@ const graphvizDefine = {
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
-};
-
-// vp pack uses Rolldown directly, without Vite's ?raw loader.
-const rawAssets: Rolldown.Plugin = {
-  name: "t3code:raw-assets",
-  async load(id) {
-    if (!id.endsWith("?raw")) return null;
-    const file = id.slice(0, -4);
-    this.addWatchFile(file);
-    return { code: await this.fs.readFile(file, { encoding: "utf8" }), moduleType: "text" };
-  },
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;

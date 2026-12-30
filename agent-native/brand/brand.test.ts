@@ -4,10 +4,49 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { Rolldown } from "vite-plus/pack";
+import { rawAssets } from "../../apps/desktop/scripts/rawAssets.ts";
 import { build } from "vite-plus";
 import { transformStage } from "./transform.ts";
 import { scan } from "./scan.ts";
 import { adHocProductName, brand } from "./brand.ts";
+
+NodeTest.test(
+  "branding preserves the exact patch bytes used to identify packaged T3 mods",
+  async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-patch-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(dir, "package.json"), JSON.stringify({ build: {} }));
+      const entry = NodePath.resolve("agent-native/upstream/packages/mods/desktop/PackagedT3.ts");
+      const bundle = await Rolldown.rolldown({
+        input: entry,
+        platform: "node",
+        plugins: [rawAssets],
+      });
+      const file = NodePath.join(dir, "mods.mjs");
+      try {
+        await bundle.write({ file, format: "es" });
+      } finally {
+        await bundle.close();
+      }
+      await transformStage(dir);
+      const entries = Object.values(await import(file)) as { name: string; patch: string }[];
+      const { sourcePackages } =
+        await import("../upstream/packages/mods/desktop/sourcePackages.ts");
+      for (const { manifest } of Object.values(sourcePackages)) {
+        if (manifest.app !== "t3") continue;
+        const mod = entries.find((item) => item.name === manifest.title);
+        const patch = await NodeFSP.readFile(
+          NodePath.join("agent-native/upstream/mods/t3", manifest.id, "changes.patch"),
+          "utf8",
+        );
+        NodeAssert.ok(mod?.patch === patch, manifest.id);
+      }
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 NodeTest.test(
   "the packaged Store keeps the guest name separate from the desktop host",
