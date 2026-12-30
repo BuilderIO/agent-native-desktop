@@ -169,6 +169,7 @@ it("round-trips public mod aliases and nested details", () => {
     "univer-keep-latest",
     "univer-highlight-duplicates",
     "simple-sidebar",
+    "thread-compaction",
     "squoosh-crop-freely",
     "squoosh-choose-background",
     "squoosh-limit-size",

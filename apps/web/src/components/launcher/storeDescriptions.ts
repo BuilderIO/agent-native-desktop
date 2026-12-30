@@ -29,6 +29,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
   "browser-element-picker": msg`Open the browser beside a ${{ appName: T3_APP_NAME }} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.`,
+  "thread-compaction": msg(
+    "Right-click a thread and choose Compaction. Loop starts each run with a fresh session and a short note you can edit.",
+  ),
   "simple-sidebar": msg(
     "Keep pinned chats in place as new messages arrive. Scan the sidebar for replies and open the conversation you want to continue.",
   ),
@@ -1850,6 +1853,7 @@ const notes: Readonly<Record<string, string>> = {
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
 const summaries: Readonly<Record<string, string>> = {
+  "thread-compaction": msg("Choose how much history each thread keeps."),
   "simple-sidebar": msg("Keep pinned chats in place and spot replies at a glance."),
   "browser-element-picker": msg("Point to a page element to show your agent what to change."),
   "agent-inbox": msg("See chats waiting on you."),

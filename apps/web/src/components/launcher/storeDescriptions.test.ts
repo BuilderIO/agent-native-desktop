@@ -7,6 +7,7 @@ import { categorizedAppIds } from "./storeCollections";
 
 const t3Kinds = [
   "simple-sidebar",
+  "thread-compaction",
   "browser-element-picker",
   "agent-inbox",
   "inbox",

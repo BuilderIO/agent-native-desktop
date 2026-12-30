@@ -6,6 +6,8 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import compactionIcon from "../../../../../agent-native/upstream/mods/t3/thread-compaction/assets/icon.png?url";
+import compactionPreview from "../../../../../agent-native/upstream/mods/t3/thread-compaction/assets/preview-1.webp?url";
 import threadCompactionPatch from "../../../../../agent-native/upstream/mods/t3/thread-compaction/changes.patch?raw";
 import threadNotificationsPatch from "../../../../../agent-native/upstream/mods/t3/thread-notifications/changes.patch?raw";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -14,7 +16,6 @@ import { act, render } from "../../../test/render";
 import { LauncherPaletteCatalog, useLauncherSearch } from "../CommandPaletteLauncher";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
-import { modIcon } from "./ModArtwork";
 import { modJobStore } from "./modJobs";
 import { BuiltInMods, featuredT3Mods, StoreMods } from "./StoreMods";
 import { modArtwork, orderedT3Mods, reviewedT3Id } from "./T3ModCard";
@@ -992,9 +993,6 @@ it.each([
 });
 
 it("finds Thread Compaction Mode for T3 Code in Apps & Mods and Command Palette even when T3 Code is not installed", async () => {
-  await removeEditor(t3App);
-  expect(isAppInstalled("t3")).toBe(false);
-
   const compactionManifest = sourcePackages["thread-compaction"].manifest;
   const notificationsManifest = sourcePackages["thread-notifications"].manifest;
   const compactionMod = {
@@ -1069,6 +1067,9 @@ it("finds Thread Compaction Mode for T3 Code in Apps & Mods and Command Palette 
     return { apps: [], listings: [], publicMods: [], revoked: [] };
   });
 
+  await removeEditor(t3App);
+  expect(isAppInstalled("t3")).toBe(false);
+
   function PaletteHarness() {
     const search = useLauncherSearch();
     return (
@@ -1123,7 +1124,7 @@ it("finds Thread Compaction Mode for T3 Code in Apps & Mods and Command Palette 
     await expect.element(compactionCard.getByText("for T3 Code")).toBeVisible();
     expect(
       Array.from(compactionCard.element().querySelectorAll("img")).some(
-        (img) => img.getAttribute("src") === modIcon("thread-compaction"),
+        (img) => img.getAttribute("src") === compactionIcon,
       ),
     ).toBe(true);
 
@@ -1136,9 +1137,19 @@ it("finds Thread Compaction Mode for T3 Code in Apps & Mods and Command Palette 
       .toBeEnabled();
     expect(
       Array.from(modsCompactionCard.element().querySelectorAll("img")).some(
-        (img) => img.getAttribute("src") === modIcon("thread-compaction"),
+        (img) => img.getAttribute("src") === compactionIcon,
       ),
     ).toBe(true);
+    await modsCompactionCard.getByText("Thread Compaction Mode", { exact: true }).click();
+    await expect
+      .element(screen.getByRole("heading", { name: "Thread Compaction Mode" }))
+      .toBeVisible();
+    await vi.waitFor(() =>
+      expect(
+        [...document.images].some((img) => img.getAttribute("src") === compactionPreview),
+      ).toBe(true),
+    );
+    await screen.getByRole("button", { name: "Back to mods" }).click();
     await searchInput.fill("thread notifications");
     await expect
       .element(screen.getByRole("button", { name: "Get Thread Notifications", exact: true }))
