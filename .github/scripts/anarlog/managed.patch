@@ -1,3 +1,302 @@
+diff --git a/apps/desktop/src/application.rs b/apps/desktop/src/application.rs
+index c439d97..d5e9d08 100644
+--- a/apps/desktop/src/application.rs
++++ b/apps/desktop/src/application.rs
+@@ -111,7 +111,6 @@ pub struct ApplicationView {
+     workspace: Entity<WorkspaceView>,
+     editor: Option<Entity<EditorPane>>,
+     meeting_host: MeetingHost,
+-    welcome_demo: Option<(SessionId, desktop_runtime::CancellationToken)>,
+     main_window_active: bool,
+     pending_floating_bar: Option<gpui::Task<()>>,
+     floating_pinned_session: Option<SessionId>,
+@@ -749,7 +748,6 @@ impl ApplicationView {
+             workspace,
+             editor: None,
+             meeting_host,
+-            welcome_demo: None,
+             main_window_active: window.is_window_active(),
+             pending_floating_bar: None,
+             floating_pinned_session: None,
+@@ -831,15 +829,7 @@ impl ApplicationView {
+                     Ok(desktop_runtime::deeplink::DeepLink::ShareHandoff { request_id }) => {
+                         self.open_shared(request_id, true, cx)
+                     }
+-                    Ok(desktop_runtime::deeplink::DeepLink::OnboardingComplete) => {
+-                        if let Some(session) = self
+-                            .services
+-                            .as_ref()
+-                            .and_then(|services| services.capture.take_update(u64::MAX).session)
+-                        {
+-                            self.stop_welcome_demo(session, cx)
+-                        }
+-                    }
++                    Ok(desktop_runtime::deeplink::DeepLink::OnboardingComplete) => {}
+                     Ok(desktop_runtime::deeplink::DeepLink::Integration(callback)) => {
+                         let Some(native) = &self.native else {
+                             return;
+@@ -1953,82 +1943,6 @@ impl ApplicationView {
+         }
+     }
+
+-    fn join_welcome_demo(&mut self, session: SessionId, cx: &mut Context<Self>) {
+-        let runtime = self.runtime.clone();
+-        let stop = desktop_runtime::CancellationToken::new();
+-        if let Some((_, previous)) = self.welcome_demo.replace((session.clone(), stop.clone())) {
+-            previous.cancel();
+-        }
+-        cx.spawn(async move |this, cx| {
+-            let result: desktop_runtime::Result<()> = async {
+-                if !crate::product::onboarding::demo::is_welcome(&runtime, session.clone()).await? {
+-                    return Ok(());
+-                }
+-                let token = crate::product::onboarding::demo::token();
+-                let (bound, port) = futures::channel::oneshot::channel();
+-                let ended = runtime.service({
+-                    let token = token.clone();
+-                    let stop = stop.clone();
+-                    move |services| async move {
+-                        tokio::select! {
+-                            _ = services.shutdown_requested.cancelled() => Ok(false),
+-                            ended = crate::product::onboarding::demo::wait_for_end(bound, token, stop) => ended,
+-                        }
+-                    }
+-                })?;
+-                let Ok(port) = port.await else {
+-                    return ended.receive().await.map(|_| ());
+-                };
+-                if stop.is_cancelled() {
+-                    return Ok(());
+-                }
+-                this.update(cx, |_, cx| {
+-                    cx.open_url(&crate::product::onboarding::demo::link(port, &token))
+-                })
+-                .map_err(|_| ServiceError::Closed)?;
+-                if ended.receive().await? {
+-                    this.update(cx, |this, cx| this.stop_welcome_demo(session, cx))
+-                        .map_err(|_| ServiceError::Closed)?;
+-                }
+-                Ok(())
+-            }
+-            .await;
+-            if let Err(error) = result {
+-                let _ = this.update(cx, |this, cx| this.status_error(&error, cx));
+-            }
+-        })
+-        .detach();
+-    }
+-
+-    fn stop_welcome_demo(&mut self, session: SessionId, cx: &mut Context<Self>) {
+-        let Some(services) = self.services.clone() else {
+-            return;
+-        };
+-        let runtime = self.runtime.clone();
+-        cx.spawn(async move |this, cx| {
+-            let result: desktop_runtime::Result<()> = async {
+-                if crate::product::onboarding::demo::is_welcome(&runtime, session.clone()).await?
+-                    && let Some(capture) = services
+-                        .capture
+-                        .active_capture()
+-                        .filter(|capture| *capture.session_id == *session.0)
+-                {
+-                    services
+-                        .capture
+-                        .stop_capture(capture)?
+-                        .await
+-                        .map_err(|_| ServiceError::Closed)??;
+-                }
+-                Ok(())
+-            }
+-            .await;
+-            if let Err(error) = result {
+-                let _ = this.update(cx, |this, cx| this.status_error(&error, cx));
+-            }
+-        })
+-        .detach();
+-    }
+-
+     fn live_changed(&mut self, cx: &mut Context<Self>) {
+         let changes = self.meeting_host.recording_changes(cx);
+         if !changes.is_empty() {
+@@ -2042,11 +1956,6 @@ impl ApplicationView {
+             });
+         }
+         for (session, active) in changes {
+-            if !active
+-                && let Some((_, stop)) = self.welcome_demo.take_if(|(demo, _)| *demo == session)
+-            {
+-                stop.cancel();
+-            }
+             self.workspace.update(cx, |workspace, cx| {
+                 workspace.set_recording(session, active, cx)
+             });
+@@ -2071,10 +1980,8 @@ impl ApplicationView {
+                 if let Some(session) = &started {
+                     this.start_answered(session, cx);
+                 }
+-                match (result, started) {
+-                    (Ok(()), Some(session)) => this.join_welcome_demo(session, cx),
+-                    (Ok(()), None) => {}
+-                    (Err(error), _) => this.capture_failed(&error, cx),
++                if let Err(error) = result {
++                    this.capture_failed(&error, cx);
+                 }
+             });
+         })
+@@ -4749,7 +4656,7 @@ mod attachment_pause_tests {
+             });
+             let start = (chrono::Utc::now() + chrono::TimeDelta::minutes(4)).to_rfc3339();
+             block_on(app.runtime.submit(move |services| async move {
+-                for id in ["ev-open", "ev-join", "ev-next"] {
++                for id in ["ev-open", "ev-join", "ev-next", "ev-fail"] {
+                     services.executor.execute(
+                         format!(
+                             "INSERT INTO events(id, title, started_at, ended_at, is_all_day, participants_json, meeting_link) \
+@@ -4762,7 +4669,7 @@ mod attachment_pause_tests {
+             }).unwrap().receive()).unwrap();
+             wait_until(cx.executor(), "the reminders", || {
+                 cx.executor().advance_clock(Duration::from_secs(1));
+-                platform.shown.lock().unwrap().len() == 3
++                platform.shown.lock().unwrap().len() == 4
+             });
+             let press = |event: &str, action| {
+                 let shown = platform.shown.lock().unwrap();
+@@ -4808,6 +4715,25 @@ mod attachment_pause_tests {
+             assert_eq!(settled(&capture), (Phase::Idle, None));
+             assert_eq!(notes(), before);
+
++            platform
++                .reject_links
++                .store(true, std::sync::atomic::Ordering::SeqCst);
++            press("ev-fail", Action::Accept);
++            wait_until(cx.executor(), "failed meeting handoff", || {
++                requests
++                    .lock()
++                    .unwrap()
++                    .iter()
++                    .any(|request| request == "JoinFailed")
++            });
++            assert_eq!(settled(&capture), (Phase::Idle, None));
++            assert!(capture.active_capture().is_none());
++            assert_eq!(notes(), before);
++            requests.lock().unwrap().clear();
++            platform
++                .reject_links
++                .store(false, std::sync::atomic::Ordering::SeqCst);
++
+             press("ev-join", Action::Accept);
+             wait_until(cx.executor(), "join and record", || {
+                 platform.opened.lock().unwrap().len() == 2
+diff --git a/apps/desktop/src/application/automation.rs b/apps/desktop/src/application/automation.rs
+index 86cd7f1..d293a14 100644
+--- a/apps/desktop/src/application/automation.rs
++++ b/apps/desktop/src/application/automation.rs
+@@ -8,6 +8,16 @@ use crate::{
+ };
+
+ impl ApplicationView {
++    pub(super) fn join_failed(&mut self, cx: &mut Context<Self>) {
++        self.status(
++            crate::i18n::t_resolved(
++                "Couldn’t open the meeting. Recording didn’t start. Check the link and try again.",
++                cx,
++            ),
++            cx,
++        );
++    }
++
+     pub(super) fn automation_request(
+         &mut self,
+         request: &Request,
+@@ -16,6 +26,10 @@ impl ApplicationView {
+     ) {
+         match request {
+             Request::AskToRecord { key, app } => self.offer_recording(key, app, window, cx),
++            Request::JoinFailed => {
++                self.show_main(window, cx);
++                self.join_failed(cx);
++            }
+             Request::ShowMain => {
+                 cx.activate(true);
+                 window.activate_window();
+diff --git a/apps/desktop/src/application/lifecycle.rs b/apps/desktop/src/application/lifecycle.rs
+index dd4a9d3..40e669d 100644
+--- a/apps/desktop/src/application/lifecycle.rs
++++ b/apps/desktop/src/application/lifecycle.rs
+@@ -620,9 +620,6 @@ impl ApplicationView {
+             return;
+         };
+         self.show_main(window, cx);
+-        if let Some(link) = link.filter(|link| !link.trim().is_empty()) {
+-            cx.open_url(&link);
+-        }
+         if self.writers_paused || self.closing {
+             self.status(
+                 crate::i18n::t_resolved("Finish pending work before starting capture.", cx),
+@@ -630,6 +627,12 @@ impl ApplicationView {
+             );
+             return;
+         }
++        if let Some(link) = link.filter(|link| !link.trim().is_empty())
++            && crate::platform::os::open(link.as_ref()).is_err()
++        {
++            self.join_failed(cx);
++            return;
++        }
+         let viewer = self
+             .native
+             .as_ref()
+diff --git a/apps/desktop/src/application/meeting_schedule.rs b/apps/desktop/src/application/meeting_schedule.rs
+index d8ac140..1961003 100644
+--- a/apps/desktop/src/application/meeting_schedule.rs
++++ b/apps/desktop/src/application/meeting_schedule.rs
+@@ -1034,6 +1034,29 @@ impl ApplicationView {
+         if current.ignored {
+             return Ok(Outcome::Ignored);
+         }
++        // Don't create a note or request either audio stream until the OS accepts the link.
++        let join = this
++            .update(cx, |this, cx| {
++                if let Some(outcome) = check(this, cx) {
++                    return Err(outcome);
++                }
++                let join = this.schedule.flag("auto_join_scheduled_meetings", false);
++                if join
++                    && !this.meeting_apps(cx).is_some_and(|apps| {
++                        !current.meeting_link.trim().is_empty()
++                            && apps.open_url(&current.meeting_link).is_ok()
++                    })
++                {
++                    this.join_failed(cx);
++                    return Err(Outcome::Ignored);
++                }
++                Ok(join)
++            })
++            .map_err(|_| closed())?;
++        let joined_link = match join {
++            Err(outcome) => return Ok(outcome),
++            Ok(join) => join.then(|| current.meeting_link.clone()),
++        };
+         let session = crate::workspace::calendar::open_event(&runtime, current.id.clone(), viewer)?
+             .receive()
+             .await?;
+@@ -1050,11 +1073,12 @@ impl ApplicationView {
+             if let Some(outcome) = check(this, cx) {
+                 return Ok(outcome);
+             }
+-            if this.schedule.flag("auto_join_scheduled_meetings", false)
+-                && let Some(apps) = this.meeting_apps(cx)
+-                && let Err(error) = apps.open_url(&current.meeting_link)
++            if joined_link
++                .as_ref()
++                .is_some_and(|link| link != &current.meeting_link)
+             {
+-                tracing::warn!(%error, "failed to open the meeting link");
++                this.join_failed(cx);
++                return Ok(Outcome::Ignored);
+             }
+             this.workspace.update(cx, |workspace, cx| {
+                 workspace.open_route(Route::Session(session.clone()), true, cx)
 diff --git a/apps/desktop/src/launch.rs b/apps/desktop/src/launch.rs
 index dab02dc..5c721b5 100644
 --- a/apps/desktop/src/launch.rs
@@ -163,6 +462,263 @@ index 0000000..0a11eb6
 +    }
 +    Some(profile)
 +}
+diff --git a/apps/desktop/src/meeting/automation/mod.rs b/apps/desktop/src/meeting/automation/mod.rs
+index d0cc06f..ed0f7df 100644
+--- a/apps/desktop/src/meeting/automation/mod.rs
++++ b/apps/desktop/src/meeting/automation/mod.rs
+@@ -96,6 +96,7 @@ pub enum Observed {
+ #[derive(Clone, Debug)]
+ pub enum Request {
+     ShowMain,
++    JoinFailed,
+     AskToRecord { key: String, app: MicApp },
+     OpenSession { session: SessionId, listen: bool },
+     NewMeeting(Vec<String>),
+@@ -653,8 +654,16 @@ impl MeetingAutomation {
+         };
+         let runtime = self.runtime.clone();
+         let viewer = self.viewer.clone();
++        let platform = self.platform.clone();
+         cx.spawn(async move |this, cx| {
+             let result = async {
++                if join {
++                    let link = meeting_link(&runtime, event.clone())?.receive().await?;
++                    let link = link.ok_or(ServiceError::Conflict)?;
++                    let platform = platform.ok_or(ServiceError::Closed)?;
++                    cx.background_spawn(async move { platform.open_url(&link) })
++                        .await?;
++                }
+                 let session = crate::workspace::calendar::open_event(
+                     &runtime,
+                     event.as_str().into(),
+@@ -669,17 +678,13 @@ impl MeetingAutomation {
+                 Ok::<_, ServiceError>((session, listen))
+             }
+             .await;
+-            let _ = this.update(cx, |this, cx| {
+-                match result {
+-                    Ok((session, listen)) => {
+-                        this.bind_triggers(&session, triggers, cx);
+-                        cx.emit(Request::OpenSession { session, listen })
+-                    }
+-                    Err(error) => tracing::warn!(%error, "notification note not opened"),
+-                }
+-                if join {
+-                    this.open_meeting(event, cx);
++            let _ = this.update(cx, |this, cx| match result {
++                Ok((session, listen)) => {
++                    this.bind_triggers(&session, triggers, cx);
++                    cx.emit(Request::OpenSession { session, listen })
+                 }
++                Err(_) if join => cx.emit(Request::JoinFailed),
++                Err(error) => tracing::warn!(%error, "notification note not opened"),
+             });
+         })
+         .detach();
+@@ -1121,6 +1126,7 @@ pub(crate) mod tests {
+     pub(crate) struct Recorder {
+         pub shown: Mutex<Vec<Notification>>,
+         pub opened: Mutex<Vec<String>>,
++        pub reject_links: std::sync::atomic::AtomicBool,
+         pub installed: Vec<MicApp>,
+         sink: Mutex<Option<Sink>>,
+         pub locked: std::sync::atomic::AtomicBool,
+@@ -1161,6 +1167,9 @@ pub(crate) mod tests {
+         fn request_attention(&self) {}
+
+         fn open_url(&self, url: &str) -> Result<()> {
++            if self.reject_links.load(std::sync::atomic::Ordering::SeqCst) {
++                return Err(ServiceError::Closed);
++            }
+             self.opened.lock().unwrap().push(url.into());
+             Ok(())
+         }
+diff --git a/apps/desktop/src/meeting/automation/notify.rs b/apps/desktop/src/meeting/automation/notify.rs
+index e25af9f..26869c7 100644
+--- a/apps/desktop/src/meeting/automation/notify.rs
++++ b/apps/desktop/src/meeting/automation/notify.rs
+@@ -270,7 +270,10 @@ impl Reminders {
+         let mut due = Vec::new();
+         for event in events {
+             let until = event.start - now;
+-            let key = format!("event-{}-{}", event.id, event.start.timestamp_millis());
++            // Keep the action the person saw, even if a calendar refresh removes the link.
++            let link = !event.meeting_link.trim().is_empty();
++            let prefix = if link { "event" } else { "record-only" };
++            let key = format!("{prefix}-{}-{}", event.id, event.start.timestamp_millis());
+             if until <= chrono::TimeDelta::zero() {
+                 self.notified.remove(&key);
+                 continue;
+@@ -280,7 +283,6 @@ impl Reminders {
+             }
+             self.notified.insert(key.clone(), now);
+             let minutes = (until.num_milliseconds() + 59_999) / 60_000;
+-            let link = !event.meeting_link.trim().is_empty();
+             let mut notification = Notification::builder()
+                 .key(key)
+                 .title(if event.title.is_empty() {
+@@ -342,6 +344,15 @@ pub fn respond(action: Action, context: &NotificationContext) -> (bool, Step) {
+         (Action::Accept | Action::Option(_), Some(chosen)) => {
+             let step = match source {
+                 Some(NotificationSource::CalendarEvent { event_id }) => match chosen {
++                    NotificationAction::JoinAndRecord
++                        if context.key.starts_with("record-only-") =>
++                    {
++                        Step::Listen {
++                            event: Some(event_id.clone()),
++                            triggers: Vec::new(),
++                            listen: Some(true),
++                        }
++                    }
+                     NotificationAction::JoinAndRecord => Step::JoinAndRecord(event_id.clone()),
+                     NotificationAction::OpenMeeting => Step::OpenMeeting(event_id.clone()),
+                 },
+diff --git a/apps/desktop/src/meeting/capture.rs b/apps/desktop/src/meeting/capture.rs
+index 17e4db6..e1e438d 100644
+--- a/apps/desktop/src/meeting/capture.rs
++++ b/apps/desktop/src/meeting/capture.rs
+@@ -7530,56 +7530,25 @@ async fn start(
+         {
+             hook();
+         }
+-        let response = match root
++        // A missing acknowledgement does not mean that the recorder never opened.
++        // Revoke this exact attempt before waiting for the actor, including on timeout.
++        let result = root
+             .call(
+                 |reply| RootMsg::StartCapture(config.params, capture_id.clone(), reply),
+                 Some(Duration::from_secs(30)),
+             )
+             .await
+-            .map_err(failure)
+-        {
+-            Ok(response) => response,
+-            Err(error) => {
+-                report_start_failure(
+-                    "capture_start",
+-                    Some("recorder_unreachable"),
+-                    &error,
+-                    Some(stt_provider.as_ref()),
+-                );
+-                return Err(error);
+-            }
+-        };
+-        let result = match response.success_or_else(|| {
+-            failure("Capture start timed out; its recovery marker is retained.")
+-        }) {
+-            Ok(result) => result,
+-            Err(error) => {
+-                let root = root.clone();
+-                let stop_id = capture_id.clone();
+-                tokio::spawn(async move {
+-                    crate::log_err!(
+-                        root.call(
+-                            |reply| RootMsg::StopCaptureIfActive(stop_id, reply),
+-                            Some(Duration::from_secs(5)),
+-                        )
+-                        .await
+-                        .map_err(failure)
+-                        .and_then(|stopped| {
+-                            stopped.success_or_else(|| {
+-                                failure("The capture whose start timed out didn't stop.")
+-                            })
+-                        })
+-                    );
+-                });
+-                report_start_failure(
+-                    "capture_start",
+-                    Some("recorder_timeout"),
+-                    &error,
+-                    Some(stt_provider.as_ref()),
+-                );
+-                return Err(error);
+-            }
+-        };
++            .map_err(|_| "recorder_unreachable")
++            .and_then(|response| response.success_or_else(|| "recorder_timeout"))
++            .and_then(|result| {
++                use anlg_listener_core::StartSessionError;
++                result.map_err(|error| match error {
++                    StartSessionError::SessionAlreadyRunning => "already_recording",
++                    StartSessionError::FailedToResolveSessionsDir => "storage",
++                    StartSessionError::FailedToStartSession => "recorder_start_failed",
++                    StartSessionError::CaptureEnded => "capture_ended",
++                })
++            });
+         match result {
+             Ok(()) => {
+                 tokio::spawn(repair_while_capturing(
+@@ -7644,7 +7613,7 @@ async fn start(
+                 crate::telemetry::track("session_started", &properties);
+                 Ok(())
+             }
+-            Err(anlg_listener_core::StartSessionError::CaptureEnded) => {
++            Err(reason) => {
+                 let detached = shared
+                     .lock()
+                     .unwrap_or_else(|poison| poison.into_inner())
+@@ -7657,16 +7626,27 @@ async fn start(
+                     drop(active.persistence);
+                     active.activity
+                 });
++                let stopped = root
++                    .call(
++                        |reply| RootMsg::StopCaptureIfActive(capture_id, reply),
++                        Some(Duration::from_secs(5)),
++                    )
++                    .await
++                    .map_err(failure)
++                    .and_then(|reply| reply.success_or_else(|| failure("Recorder did not reply.")));
+                 cleanup_prepared_start(runtime, shared, &session, &transcript, previous_marker)
+                     .await;
+-                let current_account = meeting_runtime
++                let error = if stopped.is_err() {
++                    failure("Couldn’t confirm the recorder stopped. Quit Anarlog and reopen it.")
++                } else if meeting_runtime
+                     .account()
+                     .filter(|id| !id.is_empty())
+-                    .unwrap_or_else(|| LOCAL_ACCOUNT.to_string());
+-                let (reason, error) = if current_account != account_id {
+-                    ("account_changed", failure(MeetingError::AccountMismatch))
++                    .unwrap_or_else(|| LOCAL_ACCOUNT.to_string())
++                    != account_id
++                {
++                    failure(MeetingError::AccountMismatch)
+                 } else {
+-                    ("capture_ended", failure("Capture ended before starting."))
++                    failure("Recording couldn’t start. Check audio permissions and try again.")
+                 };
+                 report_start_failure(
+                     "capture_rejected",
+@@ -7676,28 +7656,6 @@ async fn start(
+                 );
+                 Err(error)
+             }
+-            Err(error) => {
+-                let reason = match error {
+-                    anlg_listener_core::StartSessionError::SessionAlreadyRunning => {
+-                        "already_recording"
+-                    }
+-                    anlg_listener_core::StartSessionError::FailedToResolveSessionsDir => "storage",
+-                    anlg_listener_core::StartSessionError::FailedToStartSession => {
+-                        "recorder_start_failed"
+-                    }
+-                    anlg_listener_core::StartSessionError::CaptureEnded => "capture_ended",
+-                };
+-                let error = failure(format!(
+-                    "Capture failed: {error:?}; recovery marker retained."
+-                ));
+-                report_start_failure(
+-                    "capture_rejected",
+-                    Some(reason),
+-                    &error,
+-                    Some(stt_provider.as_ref()),
+-                );
+-                Err(error)
+-            }
+         }
+     }
+     .await;
 diff --git a/apps/desktop/src/native_events.rs b/apps/desktop/src/native_events.rs
 index 41dd478..5d4c5da 100644
 --- a/apps/desktop/src/native_events.rs
@@ -221,6 +777,81 @@ index 961b752..443388f 100644
  }
 
  pub fn install_pending(dir: &Path, channel_run: bool, managed_settings: &Path) -> Option<Restart> {
+diff --git a/apps/desktop/src/product/local/data.rs b/apps/desktop/src/product/local/data.rs
+index 95bc47e..82eb60c 100644
+--- a/apps/desktop/src/product/local/data.rs
++++ b/apps/desktop/src/product/local/data.rs
+@@ -11,13 +11,13 @@ use uuid::Uuid;
+ use super::failure;
+
+ const SPEAKER_ONLY_IMPORTED_HUMANS_KEY: &str = "speaker_only_imported_humans";
+-const WELCOME: &str = "Welcome to Anarlog 👋\n\nThis note is a quick way to see how Anarlog works.\n\nClick **Join & record** in the top-right corner. It will open a private, prerecorded demo meeting, so you don't have to worry about your camera or microphone. Anarlog will save the audio. To create a transcript and notes, choose a provider in **Settings → Voice**; if one is not ready, Anarlog will show you a setup shortcut.\n\nWhen the video ends, Anarlog will stop listening. If transcription and intelligence are configured, it will start creating your summary automatically.";
++const WELCOME: &str = "Try your first recording\n\nIn **Settings → Voice**, choose **Apple Speech** as your default model. Then return to this note.\n\n**Record** captures your microphone and Mac audio. When everyone agrees, click **Record** and say a short reminder. Try “Meet Jamie on Friday at ten.”\n\nClick **Stop** when you finish. Open **Transcript** to check the time and play back the recording.";
+
+ pub async fn complete_onboarding(runtime: &RuntimeHandle) -> Result<SessionId> {
+     runtime.submit(|services| async move {
+         let existing = services.executor.execute(
+             "SELECT id FROM sessions WHERE deleted_at IS NULL AND CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.tracking_id') END = ? ORDER BY created_at, id LIMIT 1".into(),
+-            vec![json!(crate::product::onboarding::demo::TRACKING_ID)],
++            vec![json!(crate::product::onboarding::WELCOME_ID)],
+         ).await.map_err(failure)?;
+         let id = existing.first().and_then(|row| row["id"].as_str())
+             .map(str::to_owned).unwrap_or_else(|| Uuid::new_v4().to_string());
+@@ -27,10 +27,10 @@ pub async fn complete_onboarding(runtime: &RuntimeHandle) -> Result<SessionId> {
+             statements.push(statement(
+                 "INSERT INTO sessions (id,title,kind,event_json) VALUES (?,'Welcome to Anarlog','meeting',?)",
+                 vec![json!(id), json!(json!({
+-                    "tracking_id": crate::product::onboarding::demo::TRACKING_ID, "calendar_id": "", "title": "Welcome to Anarlog",
++                    "tracking_id": crate::product::onboarding::WELCOME_ID, "calendar_id": "", "title": "Welcome to Anarlog",
+                     "started_at": now, "ended_at": "", "is_all_day": false,
+-                    "has_recurrence_rules": false, "meeting_link": crate::product::onboarding::demo::URL,
+-                    "description": "A private, prerecorded introduction to Anarlog."
++                    "has_recurrence_rules": false, "meeting_link": "",
++                    "description": "Practice recording a short note."
+                 }).to_string())],
+             ));
+             statements.push(statement(
+diff --git a/apps/desktop/src/product/local/tests.rs b/apps/desktop/src/product/local/tests.rs
+index 153c13f..196125a 100644
+--- a/apps/desktop/src/product/local/tests.rs
++++ b/apps/desktop/src/product/local/tests.rs
+@@ -2350,16 +2350,12 @@ async fn onboarding_is_durable_and_reuses_the_welcome_session() {
+     let second = data::complete_onboarding(&runtime).await.unwrap();
+     assert_eq!(first, second);
+     let meeting = data::snapshot(&runtime, first.clone()).await.unwrap();
+-    assert!(
+-        meeting.documents[0]["body"]
+-            .as_str()
+-            .unwrap()
+-            .contains("Join &amp; record")
+-            || meeting.documents[0]["body"]
+-                .as_str()
+-                .unwrap()
+-                .contains("Join & record")
+-    );
++    let body = meeting.documents[0]["body"].as_str().unwrap();
++    assert!(body.contains("Apple Speech") && body.contains("Stop"));
++    assert!(!body.contains("prerecorded") && !body.contains("Join &"));
++    let event: Value =
++        serde_json::from_str(meeting.session["event_json"].as_str().unwrap()).unwrap();
++    assert_eq!(event["meeting_link"], "");
+     assert_eq!(
+         data::setting_value(&runtime, "onboarding_needed".into())
+             .await
+diff --git a/apps/desktop/src/product/onboarding.rs b/apps/desktop/src/product/onboarding.rs
+index be67ac5..142dad9 100644
+--- a/apps/desktop/src/product/onboarding.rs
++++ b/apps/desktop/src/product/onboarding.rs
+@@ -6,7 +6,8 @@ use std::{
+ use crate::product::local::failure;
+
+ mod bgm;
+-pub mod demo;
++// Keep the original identity so an upgrade never duplicates the user's welcome note.
++pub const WELCOME_ID: &str = "anarlog-onboarding-demo-v1";
+ mod view;
+
+ pub use view::{OnboardingPreview, OnboardingView, State};
 diff --git a/apps/desktop/src/product/pages.rs b/apps/desktop/src/product/pages.rs
 index 994d668..a8ed74c 100644
 --- a/apps/desktop/src/product/pages.rs
@@ -271,3 +902,62 @@ index 994d668..a8ed74c 100644
          if macos {
              system.push(self.grouped_switch_row(
                  "show_app_in_dock",
+diff --git a/apps/desktop/src/workspace/open_note.rs b/apps/desktop/src/workspace/open_note.rs
+index f91fe04..6cac7ee 100644
+--- a/apps/desktop/src/workspace/open_note.rs
++++ b/apps/desktop/src/workspace/open_note.rs
+@@ -296,6 +296,7 @@ struct Details {
+     event_text: String,
+     participants: usize,
+     is_welcome: Option<bool>,
++    legacy_demo: bool,
+     lock_row: Option<(&'static str, &'static str, bool)>,
+     home: home::Home,
+ }
+@@ -1897,7 +1898,14 @@ impl NoteView {
+                 event["description"].as_str().unwrap_or_default()
+             ),
+             participants: event["participants"].as_array().map_or(0, Vec::len),
+-            is_welcome: Some(event["tracking_id"].as_str() == Some("anarlog-onboarding-demo-v1")),
++            is_welcome: Some(
++                event["tracking_id"].as_str() == Some(crate::product::onboarding::WELCOME_ID),
++            ),
++            legacy_demo: event["tracking_id"].as_str()
++                == Some(crate::product::onboarding::WELCOME_ID)
++                && event["meeting_link"]
++                    .as_str()
++                    .is_some_and(|link| !link.is_empty()),
+             lock_row: self.details.lock_row,
+             home: home::Home::parse(row["home"].as_str()),
+             event_ended: row["event_json"]
+@@ -2925,6 +2933,12 @@ impl NoteView {
+     }
+
+     fn start_or_stop(&mut self, start: bool, cx: &mut Context<Self>) {
++        // An existing note can still promise a private video. Never substitute live capture.
++        if start && self.details.legacy_demo {
++            self.message = "This demo can’t open. Nothing was recorded. Start a new note to record your own audio.".into();
++            cx.notify();
++            return;
++        }
+         if start && self.starting {
+             return;
+         }
+@@ -3819,16 +3833,7 @@ impl NoteView {
+             return None;
+         }
+         let recording = self.mode == SessionMode::Active;
+-        let label = crate::i18n::t_resolved(
+-            if recording {
+-                "Stop"
+-            } else if self.details.is_welcome == Some(true) {
+-                "Join & record"
+-            } else {
+-                "Record"
+-            },
+-            cx,
+-        );
++        let label = crate::i18n::t_resolved(if recording { "Stop" } else { "Record" }, cx);
+         let listening = recording.then(|| crate::chat::LiveDock {
+             listening: crate::i18n::t("Listening…", cx)
+                 .trim_end_matches(['…', '.'])
