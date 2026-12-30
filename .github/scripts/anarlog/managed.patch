@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/application.rs b/apps/desktop/src/application.rs
-index c439d97..d5e9d08 100644
+index c439d97..6ec59b0 100644
 --- a/apps/desktop/src/application.rs
 +++ b/apps/desktop/src/application.rs
 @@ -111,7 +111,6 @@ pub struct ApplicationView {
@@ -161,10 +161,26 @@ index c439d97..d5e9d08 100644
              });
              let press = |event: &str, action| {
                  let shown = platform.shown.lock().unwrap();
-@@ -4808,6 +4715,25 @@ mod attachment_pause_tests {
-             assert_eq!(settled(&capture), (Phase::Idle, None));
-             assert_eq!(notes(), before);
+@@ -4794,8 +4701,8 @@ mod attachment_pause_tests {
+             let before = notes();
 
+             press("ev-open", Action::Option(1));
+-            press("ev-open", Action::Option(0));
+-            press("ev-open", Action::Option(0));
++            press("ev-open", Action::Accept);
++            press("ev-open", Action::Accept);
+             wait_until(cx.executor(), "the meeting link", || {
+                 !platform.opened.lock().unwrap().is_empty()
+             });
+@@ -4804,22 +4711,57 @@ mod attachment_pause_tests {
+                 *platform.opened.lock().unwrap(),
+                 ["https://meet.example.test/ev-open"]
+             );
+-            assert!(requests.lock().unwrap().is_empty());
++            assert_eq!(*requests.lock().unwrap(), ["OpeningMeeting"]);
++            assert_eq!(settled(&capture), (Phase::Idle, None));
++            assert_eq!(notes(), before);
++
 +            platform
 +                .reject_links
 +                .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -176,25 +192,85 @@ index c439d97..d5e9d08 100644
 +                    .iter()
 +                    .any(|request| request == "JoinFailed")
 +            });
-+            assert_eq!(settled(&capture), (Phase::Idle, None));
+             assert_eq!(settled(&capture), (Phase::Idle, None));
 +            assert!(capture.active_capture().is_none());
-+            assert_eq!(notes(), before);
+             assert_eq!(notes(), before);
 +            requests.lock().unwrap().clear();
 +            platform
 +                .reject_links
 +                .store(false, std::sync::atomic::Ordering::SeqCst);
-+
+
              press("ev-join", Action::Accept);
-             wait_until(cx.executor(), "join and record", || {
+-            wait_until(cx.executor(), "join and record", || {
++            // A browser may accept the URL and then fail to load it.
++            wait_until(cx.executor(), "browser handoff", || {
                  platform.opened.lock().unwrap().len() == 2
+-                    && capture.take_update(u64::MAX).phase == Phase::Listening
+             });
++            settle(cx);
++            assert_eq!(settled(&capture), (Phase::Idle, None));
++            assert_eq!(notes(), before);
++            assert_eq!(*requests.lock().unwrap(), ["OpeningMeeting"]);
++
++            // Even a lobby microphone check must not arm the open note.
++            detect(&platform, "zoom", cx);
++            cx.executor().advance_clock(Duration::from_secs(6));
++            settle(cx);
++            assert_eq!(settled(&capture), (Phase::Idle, None));
++            assert_eq!(notes(), before);
++
++            block_on(capture.start(app.session_id.clone()).unwrap())
++                .unwrap()
++                .unwrap();
++            assert_eq!(settled(&capture).0, Phase::Listening);
+             let recording = capture.active_capture();
+             assert!(recording.is_some());
+             requests.lock().unwrap().clear();
+             let before = notes();
+
+-            press("ev-next", Action::Option(0));
+-            press("ev-next", Action::Option(0));
++            press("ev-next", Action::Accept);
++            press("ev-next", Action::Accept);
+             wait_until(cx.executor(), "the next meeting link", || {
+                 platform.opened.lock().unwrap().len() > 2
+             });
+@@ -4831,7 +4773,7 @@ mod attachment_pause_tests {
+                     "https://meet.example.test/ev-next"
+                 ]
+             );
+-            assert!(requests.lock().unwrap().is_empty());
++            assert_eq!(*requests.lock().unwrap(), ["OpeningMeeting"]);
+             assert_eq!(settled(&capture).0, Phase::Listening);
+             assert_eq!(capture.active_capture(), recording);
+             assert_eq!(notes(), before);
 diff --git a/apps/desktop/src/application/automation.rs b/apps/desktop/src/application/automation.rs
-index 86cd7f1..d293a14 100644
+index 86cd7f1..967cc5b 100644
 --- a/apps/desktop/src/application/automation.rs
 +++ b/apps/desktop/src/application/automation.rs
-@@ -8,6 +8,16 @@ use crate::{
+@@ -8,6 +8,35 @@ use crate::{
  };
 
  impl ApplicationView {
++    // Opening a URL can succeed even when the browser only shows an error
++    // or a lobby. A microphone check there is not consent to record the note.
++    pub(super) fn opening_meeting(&mut self, cx: &mut Context<Self>) {
++        if let Some(session) = self.workspace.read(cx).visible_session(cx) {
++            self.remember_recording(&session, cx);
++        } else {
++            self.cancel_recording_reminder(cx);
++        }
++        if !self.recording_in_progress() {
++            self.status(
++                crate::i18n::t_resolved(
++                    "After you join, click Record in Anarlog to start recording.",
++                    cx,
++                ),
++                cx,
++            );
++        }
++    }
++
 +    pub(super) fn join_failed(&mut self, cx: &mut Context<Self>) {
 +        self.status(
 +            crate::i18n::t_resolved(
@@ -208,10 +284,11 @@ index 86cd7f1..d293a14 100644
      pub(super) fn automation_request(
          &mut self,
          request: &Request,
-@@ -16,6 +26,10 @@ impl ApplicationView {
+@@ -16,6 +45,11 @@ impl ApplicationView {
      ) {
          match request {
              Request::AskToRecord { key, app } => self.offer_recording(key, app, window, cx),
++            Request::OpeningMeeting => self.opening_meeting(cx),
 +            Request::JoinFailed => {
 +                self.show_main(window, cx);
 +                self.join_failed(cx);
@@ -220,7 +297,7 @@ index 86cd7f1..d293a14 100644
                  cx.activate(true);
                  window.activate_window();
 diff --git a/apps/desktop/src/application/lifecycle.rs b/apps/desktop/src/application/lifecycle.rs
-index dd4a9d3..40e669d 100644
+index dd4a9d3..2f68026 100644
 --- a/apps/desktop/src/application/lifecycle.rs
 +++ b/apps/desktop/src/application/lifecycle.rs
 @@ -620,9 +620,6 @@ impl ApplicationView {
@@ -233,70 +310,112 @@ index dd4a9d3..40e669d 100644
          if self.writers_paused || self.closing {
              self.status(
                  crate::i18n::t_resolved("Finish pending work before starting capture.", cx),
-@@ -630,6 +627,12 @@ impl ApplicationView {
+@@ -630,6 +627,10 @@ impl ApplicationView {
              );
              return;
          }
-+        if let Some(link) = link.filter(|link| !link.trim().is_empty())
-+            && crate::platform::os::open(link.as_ref()).is_err()
-+        {
-+            self.join_failed(cx);
++        if let Some(link) = link.filter(|link| !link.trim().is_empty()) {
++            crate::meeting::automation::open_meeting_link(link.as_ref(), cx);
 +            return;
 +        }
          let viewer = self
              .native
              .as_ref()
 diff --git a/apps/desktop/src/application/meeting_schedule.rs b/apps/desktop/src/application/meeting_schedule.rs
-index d8ac140..1961003 100644
+index d8ac140..4a5b4cf 100644
 --- a/apps/desktop/src/application/meeting_schedule.rs
 +++ b/apps/desktop/src/application/meeting_schedule.rs
-@@ -1034,6 +1034,29 @@ impl ApplicationView {
+@@ -1021,8 +1021,8 @@ impl ApplicationView {
+                 _ => None,
+             }
+         };
+-        let (runtime, viewer) = match this.update(cx, |this, cx| {
+-            check(this, cx).map_or(Ok((this.runtime.clone(), this.viewer())), Err)
++        let runtime = match this.update(cx, |this, cx| {
++            check(this, cx).map_or(Ok(this.runtime.clone()), Err)
+         }) {
+             Ok(Ok(found)) => found,
+             Ok(Err(outcome)) => return Ok(outcome),
+@@ -1034,44 +1034,20 @@ impl ApplicationView {
          if current.ignored {
              return Ok(Outcome::Ignored);
          }
-+        // Don't create a note or request either audio stream until the OS accepts the link.
-+        let join = this
-+            .update(cx, |this, cx| {
-+                if let Some(outcome) = check(this, cx) {
-+                    return Err(outcome);
-+                }
-+                let join = this.schedule.flag("auto_join_scheduled_meetings", false);
-+                if join
-+                    && !this.meeting_apps(cx).is_some_and(|apps| {
-+                        !current.meeting_link.trim().is_empty()
-+                            && apps.open_url(&current.meeting_link).is_ok()
-+                    })
-+                {
-+                    this.join_failed(cx);
-+                    return Err(Outcome::Ignored);
-+                }
-+                Ok(join)
-+            })
-+            .map_err(|_| closed())?;
-+        let joined_link = match join {
-+            Err(outcome) => return Ok(outcome),
-+            Ok(join) => join.then(|| current.meeting_link.clone()),
-+        };
-         let session = crate::workspace::calendar::open_event(&runtime, current.id.clone(), viewer)?
-             .receive()
-             .await?;
-@@ -1050,11 +1073,12 @@ impl ApplicationView {
+-        let session = crate::workspace::calendar::open_event(&runtime, current.id.clone(), viewer)?
+-            .receive()
+-            .await?;
+-        let Some(current) = read_due(&runtime, &current.id).await? else {
+-            return Ok(Outcome::Ineligible);
+-        };
+-        if current.ignored {
+-            return Ok(Outcome::Ignored);
+-        }
+-        if !session_eligible(&runtime, &session).await? {
+-            return Ok(Outcome::Ineligible);
+-        }
+         this.update(cx, |this, cx| {
              if let Some(outcome) = check(this, cx) {
-                 return Ok(outcome);
+-                return Ok(outcome);
++                return outcome;
              }
 -            if this.schedule.flag("auto_join_scheduled_meetings", false)
 -                && let Some(apps) = this.meeting_apps(cx)
 -                && let Err(error) = apps.open_url(&current.meeting_link)
-+            if joined_link
-+                .as_ref()
-+                .is_some_and(|link| link != &current.meeting_link)
-             {
+-            {
 -                tracing::warn!(%error, "failed to open the meeting link");
-+                this.join_failed(cx);
-+                return Ok(Outcome::Ignored);
++            // The scheduler selects linked events only. Opening one cannot
++            // establish that the user joined, so never create a capture here.
++            if this.schedule.flag("auto_join_scheduled_meetings", false) {
++                crate::meeting::automation::open_meeting_link(&current.meeting_link, cx);
++            } else {
++                this.opening_meeting(cx);
              }
-             this.workspace.update(cx, |workspace, cx| {
-                 workspace.open_route(Route::Session(session.clone()), true, cx)
+-            this.workspace.update(cx, |workspace, cx| {
+-                workspace.open_route(Route::Session(session.clone()), true, cx)
+-            });
+-            let Some(services) = this.services.clone() else {
+-                return Ok(Outcome::Blocked);
+-            };
+-            let reply = host::start(&services, session);
+-            cx.spawn(async move |this, cx| {
+-                if let Err(error) = host::acknowledged(reply).await {
+-                    let _ = this.update(cx, |this, cx| this.capture_failed(&error, cx));
+-                }
+-            })
+-            .detach();
+-            Ok(Outcome::Started)
++            Outcome::Started
+         })
+-        .map_err(|_| closed())?
++        .map_err(|_| closed())
+     }
+
+     fn viewer(&self) -> Option<Arc<str>> {
+@@ -1830,25 +1806,6 @@ async fn read_due(runtime: &RuntimeHandle, event: &Arc<str>) -> Result<Option<Me
+         .filter(|meeting| meeting.due(now_ms())))
+ }
+
+-async fn session_eligible(runtime: &RuntimeHandle, session: &SessionId) -> Result<bool> {
+-    let session = session.clone();
+-    let rows = runtime
+-        .read(CancellationToken::new(), move |services| async move {
+-            services
+-                .executor
+-                .execute(
+-                    "SELECT 1 FROM sessions WHERE id = ? AND deleted_at IS NULL AND (locked = 0 OR id IN (SELECT value FROM json_each(?)))"
+-                        .into(),
+-                    vec![json!(session), crate::meeting::access::param()],
+-                )
+-                .await
+-                .map_err(failure)
+-        })?
+-        .receive()
+-        .await?;
+-    Ok(!rows.is_empty())
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use desktop_runtime::Profile;
 diff --git a/apps/desktop/src/launch.rs b/apps/desktop/src/launch.rs
 index dab02dc..5c721b5 100644
 --- a/apps/desktop/src/launch.rs
@@ -463,35 +582,56 @@ index 0000000..0a11eb6
 +    Some(profile)
 +}
 diff --git a/apps/desktop/src/meeting/automation/mod.rs b/apps/desktop/src/meeting/automation/mod.rs
-index d0cc06f..ed0f7df 100644
+index d0cc06f..967d2ef 100644
 --- a/apps/desktop/src/meeting/automation/mod.rs
 +++ b/apps/desktop/src/meeting/automation/mod.rs
-@@ -96,6 +96,7 @@ pub enum Observed {
+@@ -96,6 +96,8 @@ pub enum Observed {
  #[derive(Clone, Debug)]
  pub enum Request {
      ShowMain,
++    OpeningMeeting,
 +    JoinFailed,
      AskToRecord { key: String, app: MicApp },
      OpenSession { session: SessionId, listen: bool },
      NewMeeting(Vec<String>),
-@@ -653,8 +654,16 @@ impl MeetingAutomation {
-         };
-         let runtime = self.runtime.clone();
-         let viewer = self.viewer.clone();
-+        let platform = self.platform.clone();
-         cx.spawn(async move |this, cx| {
-             let result = async {
-+                if join {
-+                    let link = meeting_link(&runtime, event.clone())?.receive().await?;
-+                    let link = link.ok_or(ServiceError::Conflict)?;
-+                    let platform = platform.ok_or(ServiceError::Closed)?;
-+                    cx.background_spawn(async move { platform.open_url(&link) })
-+                        .await?;
-+                }
-                 let session = crate::workspace::calendar::open_event(
-                     &runtime,
-                     event.as_str().into(),
-@@ -669,17 +678,13 @@ impl MeetingAutomation {
+@@ -627,15 +629,15 @@ impl MeetingAutomation {
+             }),
+             Step::TeamSettings => cx.emit(Request::OpenSettings("team")),
+             Step::Ignore(ids) => self.ignore_apps(ids, cx),
+-            Step::OpenMeeting(event) => self.open_meeting(event, cx),
+-            Step::JoinAndRecord(event) => {
+-                self.listen(Some(event), Vec::new(), Some(true), true, cx)
++            Step::OpenMeeting(event) => {
++                let reply = meeting_link(&self.runtime, event);
++                self.open_meeting(async move { reply?.receive().await }, cx);
+             }
+             Step::Listen {
+                 event,
+                 triggers,
+                 listen,
+-            } => self.listen(event, triggers, listen, false, cx),
++            } => self.listen(event, triggers, listen, cx),
+         }
+     }
+
+@@ -643,8 +645,7 @@ impl MeetingAutomation {
+         &mut self,
+         event: Option<String>,
+         triggers: Vec<String>,
+-        listen: Option<bool>,
+-        join: bool,
++        listen: bool,
+         cx: &mut Context<Self>,
+     ) {
+         let Some(event) = event else {
+@@ -662,24 +663,15 @@ impl MeetingAutomation {
+                 )?
+                 .receive()
+                 .await?;
+-                let listen = match listen {
+-                    Some(listen) => listen,
+-                    None => event_started(&runtime, event.clone())?.receive().await?,
+-                };
                  Ok::<_, ServiceError>((session, listen))
              }
              .await;
@@ -510,12 +650,88 @@ index d0cc06f..ed0f7df 100644
 +                    this.bind_triggers(&session, triggers, cx);
 +                    cx.emit(Request::OpenSession { session, listen })
                  }
-+                Err(_) if join => cx.emit(Request::JoinFailed),
 +                Err(error) => tracing::warn!(%error, "notification note not opened"),
              });
          })
          .detach();
-@@ -1121,6 +1126,7 @@ pub(crate) mod tests {
+@@ -701,21 +693,23 @@ impl MeetingAutomation {
+         }
+     }
+
+-    fn open_meeting(&self, event: String, cx: &mut Context<Self>) {
+-        let Some(platform) = self.platform.clone() else {
+-            return;
+-        };
+-        let reply = meeting_link(&self.runtime, event);
+-        cx.background_spawn(async move {
++    fn open_meeting(
++        &self,
++        link: impl std::future::Future<Output = Result<Option<String>>> + 'static,
++        cx: &mut Context<Self>,
++    ) {
++        cx.emit(Request::OpeningMeeting);
++        let platform = self.platform.clone();
++        cx.spawn(async move |this, cx| {
+             let result = async {
+-                if let Some(link) = reply?.receive().await? {
+-                    platform.open_url(&link)?;
+-                }
+-                Ok::<_, ServiceError>(())
++                let link = link.await?.ok_or(ServiceError::Conflict)?;
++                let platform = platform.ok_or(ServiceError::Closed)?;
++                cx.background_spawn(async move { platform.open_url(&link) })
++                    .await
+             }
+             .await;
+-            if let Err(error) = result {
+-                tracing::warn!(%error, "meeting link not opened");
++            if result.is_err() {
++                let _ = this.update(cx, |_, cx| cx.emit(Request::JoinFailed));
+             }
+         })
+         .detach();
+@@ -820,6 +814,16 @@ impl MeetingAutomation {
+     }
+ }
+
++pub(crate) fn open_meeting_link(link: &str, cx: &mut App) {
++    if let Some(automation) = MeetingAutomation::global(cx) {
++        automation.update(cx, |automation, cx| {
++            automation.open_meeting(std::future::ready(Ok(Some(link.to_owned()))), cx);
++        });
++    } else {
++        cx.open_url(link);
++    }
++}
++
+ pub fn summary_ready(session: &SessionId, title: &str, cx: &mut App) {
+     let title = if crate::application::lock::enforced(cx) {
+         ""
+@@ -986,23 +990,6 @@ fn nearby_event(runtime: &RuntimeHandle) -> Result<desktop_runtime::Reply<Option
+     })
+ }
+
+-fn event_started(runtime: &RuntimeHandle, event: String) -> Result<desktop_runtime::Reply<bool>> {
+-    runtime.read(CancellationToken::new(), move |services| async move {
+-        let rows = services
+-            .executor
+-            .execute(
+-                "SELECT started_at FROM events WHERE id = ? AND deleted_at IS NULL".into(),
+-                vec![json!(event)],
+-            )
+-            .await
+-            .map_err(failure)?;
+-        Ok(rows
+-            .first()
+-            .and_then(|row| crate::workspace::calendar::parse_instant(&text(row, "started_at")))
+-            .is_some_and(|start| start <= Utc::now()))
+-    })
+-}
+-
+ fn meeting_link(
+     runtime: &RuntimeHandle,
+     event: String,
+@@ -1121,6 +1108,7 @@ pub(crate) mod tests {
      pub(crate) struct Recorder {
          pub shown: Mutex<Vec<Notification>>,
          pub opened: Mutex<Vec<String>>,
@@ -523,7 +739,7 @@ index d0cc06f..ed0f7df 100644
          pub installed: Vec<MicApp>,
          sink: Mutex<Option<Sink>>,
          pub locked: std::sync::atomic::AtomicBool,
-@@ -1161,6 +1167,9 @@ pub(crate) mod tests {
+@@ -1161,6 +1149,9 @@ pub(crate) mod tests {
          fn request_attention(&self) {}
 
          fn open_url(&self, url: &str) -> Result<()> {
@@ -533,11 +749,103 @@ index d0cc06f..ed0f7df 100644
              self.opened.lock().unwrap().push(url.into());
              Ok(())
          }
+@@ -1279,13 +1270,7 @@ pub(crate) mod tests {
+         set(&last, Some(SessionMode::Active), cx);
+         set(&last, Some(SessionMode::Finalizing), cx);
+         automation.update(cx, |automation, cx| {
+-            automation.listen(
+-                Some("ev-zoom".into()),
+-                vec!["us.zoom.xos".into()],
+-                Some(true),
+-                false,
+-                cx,
+-            )
++            automation.listen(Some("ev-zoom".into()), vec!["us.zoom.xos".into()], true, cx)
+         });
+         answered(&runtime, cx);
+         set(&last, None, cx);
+@@ -1340,13 +1325,7 @@ pub(crate) mod tests {
+         set(&saving, Some(SessionMode::Active), cx);
+         set(&saving, Some(SessionMode::Finalizing), cx);
+         automation.update(cx, |automation, cx| {
+-            automation.listen(
+-                Some("ev-zoom".into()),
+-                vec!["us.zoom.xos".into()],
+-                Some(true),
+-                false,
+-                cx,
+-            )
++            automation.listen(Some("ev-zoom".into()), vec!["us.zoom.xos".into()], true, cx)
+         });
+         answered(&runtime, cx);
+         assert_eq!(*opened.lock().unwrap(), [(saving.clone(), true)]);
+@@ -1364,8 +1343,7 @@ pub(crate) mod tests {
+             automation.listen(
+                 Some("ev-deleted".into()),
+                 vec!["com.microsoft.teams2".into()],
+-                Some(true),
+-                false,
++                true,
+                 cx,
+             )
+         });
+@@ -1380,7 +1358,7 @@ pub(crate) mod tests {
+
+         set(&later, Some(SessionMode::Finalizing), cx);
+         automation.update(cx, |automation, cx| {
+-            automation.listen(None, vec!["us.zoom.xos".into()], Some(true), false, cx)
++            automation.listen(None, vec!["us.zoom.xos".into()], true, cx)
+         });
+         set(&later, None, cx);
+         let after = SessionId("s-after".into());
+@@ -1393,13 +1371,7 @@ pub(crate) mod tests {
+         set(&after, None, cx);
+         for app in ["us.zoom.xos", "com.microsoft.teams2"] {
+             automation.update(cx, |automation, cx| {
+-                automation.listen(
+-                    Some("ev-zoom".into()),
+-                    vec![app.into()],
+-                    Some(true),
+-                    false,
+-                    cx,
+-                )
++                automation.listen(Some("ev-zoom".into()), vec![app.into()], true, cx)
+             });
+             answered(&runtime, cx);
+         }
+@@ -1488,7 +1460,7 @@ pub(crate) mod tests {
+         };
+         let listen = |event: &str, app: &str, cx: &mut gpui::VisualTestContext| {
+             automation.update(cx, |automation, cx| {
+-                automation.listen(Some(event.into()), vec![app.into()], Some(true), false, cx)
++                automation.listen(Some(event.into()), vec![app.into()], true, cx)
+             })
+         };
+
+@@ -1549,7 +1521,7 @@ pub(crate) mod tests {
+         };
+         let new_meeting = |app: &str, cx: &mut gpui::VisualTestContext| {
+             automation.update(cx, |automation, cx| {
+-                automation.listen(None, vec![app.into()], Some(true), false, cx)
++                automation.listen(None, vec![app.into()], true, cx)
+             });
+             cx.run_until_parked();
+         };
 diff --git a/apps/desktop/src/meeting/automation/notify.rs b/apps/desktop/src/meeting/automation/notify.rs
-index e25af9f..26869c7 100644
+index e25af9f..8665225 100644
 --- a/apps/desktop/src/meeting/automation/notify.rs
 +++ b/apps/desktop/src/meeting/automation/notify.rs
-@@ -270,7 +270,10 @@ impl Reminders {
+@@ -1,8 +1,7 @@
+ use std::{collections::HashMap, path::Path, time::Duration};
+
+ use anlg_notification_interface::{
+-    Notification, NotificationAction, NotificationActionMenu, NotificationContext,
+-    NotificationFooter, NotificationSource,
++    Notification, NotificationAction, NotificationContext, NotificationFooter, NotificationSource,
+ };
+ use chrono::{DateTime, Utc};
+ use desktop_runtime::SessionId;
+@@ -270,7 +269,10 @@ impl Reminders {
          let mut due = Vec::new();
          for event in events {
              let until = event.start - now;
@@ -549,30 +857,172 @@ index e25af9f..26869c7 100644
              if until <= chrono::TimeDelta::zero() {
                  self.notified.remove(&key);
                  continue;
-@@ -280,7 +283,6 @@ impl Reminders {
+@@ -280,8 +282,7 @@ impl Reminders {
              }
              self.notified.insert(key.clone(), now);
              let minutes = (until.num_milliseconds() + 59_999) / 60_000;
 -            let link = !event.meeting_link.trim().is_empty();
-             let mut notification = Notification::builder()
+-            let mut notification = Notification::builder()
++            let notification = Notification::builder()
                  .key(key)
                  .title(if event.title.is_empty() {
-@@ -342,6 +344,15 @@ pub fn respond(action: Action, context: &NotificationContext) -> (bool, Step) {
+                     crate::i18n::t_static(locale, "Upcoming Event")
+@@ -294,16 +295,16 @@ impl Reminders {
+                 })
+                 .start_time(event.start.timestamp())
+                 .action_label(if link {
+-                    crate::i18n::t_static(locale, "Join & record")
++                    crate::i18n::t_static(locale, "Open meeting")
+                 } else {
+                     crate::i18n::t_static(locale, "Start recording")
+                 })
+-                .action(NotificationAction::JoinAndRecord)
++                .action(if link {
++                    NotificationAction::OpenMeeting
++                } else {
++                    NotificationAction::JoinAndRecord
++                })
+                 .build();
+-            notification.action_menu = link.then(|| NotificationActionMenu {
+-                label: crate::i18n::t_static(locale, "Open meeting").into(),
+-                action: NotificationAction::OpenMeeting,
+-            });
+             due.push(notification);
+         }
+         due
+@@ -318,9 +319,8 @@ pub enum Step {
+     Listen {
+         event: Option<String>,
+         triggers: Vec<String>,
+-        listen: Option<bool>,
++        listen: bool,
+     },
+-    JoinAndRecord(String),
+     OpenMeeting(String),
+     Ignore(Vec<String>),
+ }
+@@ -342,8 +342,18 @@ pub fn respond(action: Action, context: &NotificationContext) -> (bool, Step) {
          (Action::Accept | Action::Option(_), Some(chosen)) => {
              let step = match source {
                  Some(NotificationSource::CalendarEvent { event_id }) => match chosen {
+-                    NotificationAction::JoinAndRecord => Step::JoinAndRecord(event_id.clone()),
+-                    NotificationAction::OpenMeeting => Step::OpenMeeting(event_id.clone()),
 +                    NotificationAction::JoinAndRecord
 +                        if context.key.starts_with("record-only-") =>
 +                    {
 +                        Step::Listen {
 +                            event: Some(event_id.clone()),
 +                            triggers: Vec::new(),
-+                            listen: Some(true),
++                            listen: true,
 +                        }
 +                    }
-                     NotificationAction::JoinAndRecord => Step::JoinAndRecord(event_id.clone()),
-                     NotificationAction::OpenMeeting => Step::OpenMeeting(event_id.clone()),
++                    NotificationAction::JoinAndRecord | NotificationAction::OpenMeeting => {
++                        Step::OpenMeeting(event_id.clone())
++                    }
                  },
+                 _ => Step::Nothing,
+             };
+@@ -362,7 +372,7 @@ pub fn respond(action: Action, context: &NotificationContext) -> (bool, Step) {
+                         | NotificationSource::MicDetected { .. },
+                     ) => Step::Listen {
+                         event: event_of(0),
+-                        listen: (!triggers.is_empty()).then_some(true),
++                        listen: !triggers.is_empty(),
+                         triggers,
+                     },
+                     None => Step::Nothing,
+@@ -380,7 +390,7 @@ pub fn respond(action: Action, context: &NotificationContext) -> (bool, Step) {
+             Step::Listen {
+                 event: event_of(index),
+                 triggers,
+-                listen: Some(true),
++                listen: true,
+             },
+         ),
+         (Action::Footer, _) => (
+@@ -472,8 +482,16 @@ mod tests {
+         let due = reminders.due(&[event.clone(), far], now);
+         assert_eq!(due.len(), 1);
+         assert_eq!(due[0].message, "Starting in 2 minutes");
+-        assert_eq!(due[0].action, Some(NotificationAction::JoinAndRecord));
+-        assert!(due[0].action_menu.is_some());
++        assert_eq!(due[0].action, Some(NotificationAction::OpenMeeting));
++        assert!(due[0].action_menu.is_none());
++        let in_person = ReminderEvent {
++            id: "in-person".into(),
++            meeting_link: String::new(),
++            ..event.clone()
++        };
++        let local = reminders.due(&[in_person], now);
++        assert_eq!(local[0].action, Some(NotificationAction::JoinAndRecord));
++        assert!(local[0].key.as_deref().unwrap().starts_with("record-only-"));
+         assert!(reminders.due(std::slice::from_ref(&event), now).is_empty());
+         let moved = ReminderEvent {
+             start: event.start + chrono::TimeDelta::minutes(1),
+@@ -501,7 +519,7 @@ mod tests {
+                 Step::Listen {
+                     event: Some("event-1".into()),
+                     triggers: vec!["us.zoom.xos".into()],
+-                    listen: Some(true),
++                    listen: true,
+                 }
+             )
+         );
+@@ -513,7 +531,7 @@ mod tests {
+                     Step::Listen {
+                         event,
+                         triggers: vec!["us.zoom.xos".into()],
+-                        listen: Some(true),
++                        listen: true,
+                     }
+                 )
+             );
+@@ -525,6 +543,36 @@ mod tests {
+         let calendar = Some(NotificationSource::CalendarEvent {
+             event_id: "event-1".into(),
+         });
++        for action in [
++            NotificationAction::JoinAndRecord,
++            NotificationAction::OpenMeeting,
++        ] {
++            assert_eq!(
++                respond(
++                    Action::Accept,
++                    &context("event-1", calendar.clone(), Some(action))
++                ),
++                (false, Step::OpenMeeting("event-1".into()))
++            );
++        }
++        assert_eq!(
++            respond(
++                Action::Accept,
++                &context(
++                    "record-only-1",
++                    calendar.clone(),
++                    Some(NotificationAction::JoinAndRecord)
++                )
++            ),
++            (
++                false,
++                Step::Listen {
++                    event: Some("event-1".into()),
++                    triggers: Vec::new(),
++                    listen: true,
++                }
++            )
++        );
+         assert_eq!(
+             respond(Action::Confirm, &context("k", calendar.clone(), None)),
+             (
+@@ -532,7 +580,7 @@ mod tests {
+                 Step::Listen {
+                     event: Some("event-1".into()),
+                     triggers: Vec::new(),
+-                    listen: None,
++                    listen: false,
+                 }
+             )
+         );
 diff --git a/apps/desktop/src/meeting/capture.rs b/apps/desktop/src/meeting/capture.rs
 index 17e4db6..e1e438d 100644
 --- a/apps/desktop/src/meeting/capture.rs
@@ -838,6 +1288,22 @@ index 153c13f..196125a 100644
      assert_eq!(
          data::setting_value(&runtime, "onboarding_needed".into())
              .await
+diff --git a/apps/desktop/src/product/navigation.rs b/apps/desktop/src/product/navigation.rs
+index 36112bf..10db8b7 100644
+--- a/apps/desktop/src/product/navigation.rs
++++ b/apps/desktop/src/product/navigation.rs
+@@ -154,9 +154,9 @@ pub const PAGES: &[Page] = &[
+             "Default sharing",
+             "Upcoming meetings",
+             "Prepare a brief before meetings",
+-            "Record scheduled meetings automatically",
++            "Remind me when scheduled meetings start",
+             "Start when meeting begins",
+-            "Open the meeting link when recording starts",
++            "Open the meeting link at the scheduled time",
+             "Join scheduled meetings",
+             "Stop recording when the meeting ends",
+             "Stop when meeting ends",
 diff --git a/apps/desktop/src/product/onboarding.rs b/apps/desktop/src/product/onboarding.rs
 index be67ac5..142dad9 100644
 --- a/apps/desktop/src/product/onboarding.rs
@@ -853,7 +1319,7 @@ index be67ac5..142dad9 100644
 
  pub use view::{OnboardingPreview, OnboardingView, State};
 diff --git a/apps/desktop/src/product/pages.rs b/apps/desktop/src/product/pages.rs
-index 994d668..a8ed74c 100644
+index 994d668..7d14b9e 100644
 --- a/apps/desktop/src/product/pages.rs
 +++ b/apps/desktop/src/product/pages.rs
 @@ -105,44 +105,7 @@ impl PreferencesView {
@@ -902,6 +1368,50 @@ index 994d668..a8ed74c 100644
          if macos {
              system.push(self.grouped_switch_row(
                  "show_app_in_dock",
+@@ -1597,7 +1560,7 @@ impl PreferencesView {
+         let automatic = self.flag("auto_start_scheduled_meetings");
+         let reminders = detect && notify && self.flag("notification_recording");
+         let countdown_detail = if !automatic {
+-            i18n::t("Inactive because automatic recording is disabled.", cx)
++            i18n::t("Inactive because scheduled meeting reminders are off.", cx)
+         } else if !reminders {
+             i18n::t(
+                 "Inactive because call detection or recording notifications are off.",
+@@ -1694,8 +1657,8 @@ impl PreferencesView {
+             gated(
+                 self.grouped_gated_switch_row(
+                     "auto_start_scheduled_meetings",
+-                    i18n::t_resolved("Record scheduled meetings automatically", cx),
+-                    None,
++                    i18n::t_resolved("Remind me when scheduled meetings start", cx),
++                    Some(i18n::t("After joining, click Record to start recording.", cx)),
+                     pro,
+                     true,
+                     &colors,
+@@ -1706,7 +1669,7 @@ impl PreferencesView {
+             gated(
+                 self.grouped_gated_switch_row(
+                     "auto_join_scheduled_meetings",
+-                    i18n::t_resolved("Open the meeting link when recording starts", cx),
++                    i18n::t_resolved("Open the meeting link at the scheduled time", cx),
+                     None,
+                     pro,
+                     automatic,
+diff --git a/apps/desktop/src/workspace/calendar.rs b/apps/desktop/src/workspace/calendar.rs
+index 7fe8036..06dc717 100644
+--- a/apps/desktop/src/workspace/calendar.rs
++++ b/apps/desktop/src/workspace/calendar.rs
+@@ -2191,7 +2191,9 @@ impl CalendarView {
+                             .child(
+                                 Button::new("calendar-join", ButtonVariant::Primary, &colors)
+                                     .label("Join")
+-                                    .on_click(move |_, _, cx: &mut App| cx.open_url(&target)),
++                                    .on_click(move |_, _, cx: &mut App| {
++                                        crate::meeting::automation::open_meeting_link(&target, cx)
++                                    }),
+                             ),
+                     )
+                 })
 diff --git a/apps/desktop/src/workspace/open_note.rs b/apps/desktop/src/workspace/open_note.rs
 index f91fe04..6cac7ee 100644
 --- a/apps/desktop/src/workspace/open_note.rs
@@ -961,3 +1471,18 @@ index f91fe04..6cac7ee 100644
          let listening = recording.then(|| crate::chat::LiveDock {
              listening: crate::i18n::t("Listening…", cx)
                  .trim_end_matches(['…', '.'])
+diff --git a/apps/desktop/src/workspace/open_note/meeting_info.rs b/apps/desktop/src/workspace/open_note/meeting_info.rs
+index 7595229..d9d53c3 100644
+--- a/apps/desktop/src/workspace/open_note/meeting_info.rs
++++ b/apps/desktop/src/workspace/open_note/meeting_info.rs
+@@ -1434,7 +1434,9 @@ impl MeetingInfo {
+                             Button::new("join-meeting", ButtonVariant::Primary, &colors)
+                                 .a11y_link("Join")
+                                 .child("Join")
+-                                .on_click(move |_, _, cx| cx.open_url(&link)),
++                                .on_click(move |_, _, cx| {
++                                    crate::meeting::automation::open_meeting_link(&link, cx)
++                                }),
+                         ),
+                 )
+             })
