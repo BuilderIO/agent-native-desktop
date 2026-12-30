@@ -1022,6 +1022,8 @@ export const OrchestrationV2Run = Schema.Struct({
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
+  /** A command requiring a separate turn has been explicitly moved to the front. */
+  commandFirst: Schema.optional(Schema.Literal(true)),
   /** Send now reserves a place until a manual reorder supersedes it. */
   steerPromotion: Schema.optional(
     Schema.Struct({ targetRunId: RunId, originalPosition: PositiveInt }),
@@ -4190,6 +4192,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     queuedRunId: RunId,
     targetRunId: RunId,
+    /** Internal delivery of an earlier steer once its target starts. */
+    deferred: Schema.optional(Schema.Literal(true)),
     /** A scheduled task's own promotion: refused unless it steers the turn as is. */
     unattended: Schema.optional(Schema.Boolean),
   }),

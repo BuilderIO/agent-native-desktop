@@ -27,6 +27,11 @@ export function isAutomaticCompletionRun(
   );
 }
 
+// Promoted commands lead, then overlapping Send now requests in their original order.
+// Ordinary, automatic and parked steers keep their slots. Each message owns just one.
+// A later drag supersedes pending promotions and places the moved message at its target.
+// A late decline reveals the current slot without undoing later actions.
+
 // Positions are sort keys. A promoted run keeps its own in case its steer comes back, so nothing may
 // number the queue from 1 again while a steer is out. Each run ordinal has room for a million moves
 // and then for every steer of a turn, whose items are numbered from `run ordinal * 1_000_000`.
@@ -35,107 +40,102 @@ const QUEUE_GAP = 2_000_000;
 /** The place behind everything sent so far. */
 export const lastQueuePosition = (runOrdinal: number): number => runOrdinal * QUEUE_GAP;
 
-/** The place of a steer that was never queued: behind the runs queued before it, in send order. */
-export const steerQueuePosition = (afterRunOrdinal: number, itemOrdinal: number): number =>
-  (afterRunOrdinal + 0.5) * QUEUE_GAP + (itemOrdinal % 1_000_000);
+/** A returning promotion reveals its current slot. An ordinary steer stays
+ * behind the runs sent before it, in send order. */
+export const steerQueuePosition = (
+  afterRunOrdinal: number,
+  itemOrdinal: number,
+  promotion?: OrchestrationV2Run,
+): number =>
+  promotion?.queuePosition ?? (afterRunOrdinal + 0.5) * QUEUE_GAP + (itemOrdinal % 1_000_000);
 
 const positionOf = (run: OrchestrationV2Run): number => run.queuePosition ?? run.ordinal;
 
 const byQueuePosition = (left: OrchestrationV2Run, right: OrchestrationV2Run): number =>
   positionOf(left) - positionOf(right) || left.ordinal - right.ordinal;
 
-/** Reserve a return slot when the user chooses Send now. Concurrent requests keep the
- * order the user saw, even if the provider answers out of order. */
-export function reserveSteerPosition(
+/** Repeated attempts share a message. Only a queued run or its latest
+ * outstanding delivery has a place in the queue. */
+export function currentQueueSlots(
   runs: ReadonlyArray<OrchestrationV2Run>,
-  moving: OrchestrationV2Run,
-  targetRunId: OrchestrationV2Run["id"],
+  waiting: ReadonlySet<MessageId>,
 ): ReadonlyArray<OrchestrationV2Run> {
-  const originalPosition = positionOf(moving);
-  const queued = new Set(runs.filter((r) => r.status === "queued").map((r) => r.userMessageId));
-  const active = runs.filter(
+  const latest = new Map<MessageId, OrchestrationV2Run>();
+  for (const run of runs) {
+    if ((latest.get(run.userMessageId)?.ordinal ?? 0) < run.ordinal)
+      latest.set(run.userMessageId, run);
+  }
+  return [...latest.values()].filter(
     (r) =>
       r.status === "queued" ||
-      (r.steerPromotion?.targetRunId === targetRunId && !queued.has(r.userMessageId)),
+      (r.status === "cancelled" && r.queuePosition != null && waiting.has(r.userMessageId)),
   );
-  const next = active
-    .toSorted(byQueuePosition)
-    .find(
-      (r) =>
-        r.id !== moving.id &&
-        (r.steerPromotion === undefined || r.steerPromotion.originalPosition > originalPosition),
-    );
-  const changes =
-    next && positionOf(next) <= originalPosition ? moveQueuedRun(active, moving, next) : [];
-  const reserved = changes.find((r) => r.id === moving.id) ?? moving;
-  return [
-    ...changes.filter((r) => r.id !== moving.id),
-    {
-      ...reserved,
-      steerPromotion: { targetRunId, originalPosition },
-    },
-  ];
 }
 
-/** A drag takes precedence over requests still with the provider. Return those
- * hidden messages to their old slots before placing the visible message. */
-export function reorderQueuedRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  moving: OrchestrationV2Run,
-  next: OrchestrationV2Run | undefined,
-): ReadonlyArray<OrchestrationV2Run> {
-  const restored = new Map<OrchestrationV2Run["id"], OrchestrationV2Run>();
-  const active = new Set(
-    runs
-      .filter((run) => run.status !== "cancelled" && run.status !== "queued")
-      .map((run) => run.id),
-  );
-  const visible = new Set(
-    runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
-  );
-  const original = runs.flatMap((run) => {
-    if (!run.steerPromotion) return [run];
-    if (
-      run.status === "cancelled" &&
-      (!active.has(run.steerPromotion.targetRunId) || visible.has(run.userMessageId))
-    )
-      return [];
-    const { steerPromotion, ...rest } = run;
-    const entry = {
-      ...rest,
-      queuePosition: run.status === "queued" ? run.queuePosition : steerPromotion.originalPosition,
-    };
-    restored.set(run.id, entry);
-    return [entry];
-  });
-  for (const run of moveQueuedRun(original, restored.get(moving.id) ?? moving, next)) {
-    restored.set(run.id, run);
-  }
-  return [...restored.values()];
-}
+type QueueMove =
+  | "first"
+  | "command"
+  | { readonly type: "send-now"; readonly targetRunId: OrchestrationV2Run["id"] }
+  | { readonly type: "drag"; readonly before: OrchestrationV2Run | undefined };
 
-/** Moves a run in front of `next` (`"first"` for the front, `undefined` for the end). Returns changed runs. */
+/** Resolve one user action against the visible and outstanding slots. Only return
+ * changed runs so order and reservations are persisted in the same transaction. */
 export function moveQueuedRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
   moving: OrchestrationV2Run,
-  next: OrchestrationV2Run | "first" | undefined,
+  action: QueueMove,
 ): ReadonlyArray<OrchestrationV2Run> {
-  const others = runs
+  const changes = new Map<OrchestrationV2Run["id"], OrchestrationV2Run>();
+  const slots = runs.map<OrchestrationV2Run>((run) => {
+    if (
+      typeof action === "string" ||
+      action.type !== "drag" ||
+      (!run.steerPromotion && !run.commandFirst)
+    )
+      return run;
+    const { steerPromotion, commandFirst: _, ...rest } = run;
+    const restored = {
+      ...rest,
+      queuePosition:
+        run.status === "cancelled" && steerPromotion
+          ? steerPromotion.originalPosition
+          : positionOf(run),
+    };
+    changes.set(run.id, restored);
+    return restored;
+  });
+  const others = slots
     .filter((run) => run.id !== moving.id && (run.status === "queued" || run.queuePosition != null))
     .toSorted(byQueuePosition);
-  const index =
-    next === "first"
-      ? 0
-      : next === undefined
-        ? others.length
-        : others.findIndex((run) => run.id === next.id);
-  // Right before `next`, so a steer that is out between `next` and the run ahead of it stays ahead.
-  const target = next === "first" || next === undefined ? 0 : positionOf(next) - 1;
+  let index = 0;
+  let target = 0;
+  if (action === "command") {
+    changes.set(moving.id, { ...moving, commandFirst: true });
+  } else if (action !== "first" && action.type === "send-now") {
+    const originalPosition = positionOf(moving);
+    const { targetRunId } = action;
+    // Insert immediately after the last prior reservation, even if another
+    // request in that group has already returned to the visible queue.
+    index =
+      others.findLastIndex(
+        (r) =>
+          r.commandFirst === true ||
+          (r.steerPromotion?.targetRunId === targetRunId &&
+            r.steerPromotion.originalPosition < originalPosition),
+      ) + 1;
+    changes.set(moving.id, { ...moving, steerPromotion: { targetRunId, originalPosition } });
+  } else if (action !== "first") {
+    const { before } = action;
+    index = before === undefined ? others.length : others.findIndex((r) => r.id === before.id);
+    // Leave room before the target for ordinary steers sent before it.
+    target = before === undefined ? 0 : positionOf(before) - 1;
+  }
   let previous = 0;
-  return others.toSpliced(index, 0, moving).flatMap((run) => {
-    previous = Math.max(run === moving ? target : positionOf(run), previous + 1);
-    return run.queuePosition === previous ? [] : [{ ...run, queuePosition: previous }];
-  });
+  for (const run of others.toSpliced(index, 0, changes.get(moving.id) ?? moving)) {
+    previous = Math.max(run.id === moving.id ? target : positionOf(run), previous + 1);
+    if (run.queuePosition !== previous) changes.set(run.id, { ...run, queuePosition: previous });
+  }
+  return [...changes.values()];
 }
 
 export function queuedRunsInDeliveryOrder(
