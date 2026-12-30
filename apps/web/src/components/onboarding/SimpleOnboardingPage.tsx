@@ -342,11 +342,7 @@ export function SimpleOnboardingPage({
                         <T>Connect an AI provider to customize apps and run agent chats</T>
                       ))
                     ) : (
-                      <>
-                        <T>Connect an account to start chatting.</T>
-                        <br />
-                        <T>Customize apps by telling the agent what to change.</T>
-                      </>
+                      <T>Customize apps by telling the agent what to change.</T>
                     )}
                   </p>
                 </div>
@@ -429,8 +425,8 @@ export function SimpleOnboardingPage({
           !summaries.some((plan) => plan.id === activePlan && plan.status === "connected") ? (
             <div
               className={cn(
-                "flex justify-center",
-                storeFirst ? "mt-5 border-t border-border/60 pt-4" : "mt-5",
+                "mt-5 flex justify-center",
+                storeFirst && "border-t border-border/60 pt-4 [@media(min-height:48rem)]:mt-11",
               )}
             >
               <Button

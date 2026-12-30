@@ -1097,10 +1097,11 @@ it("opens the desktop store without checking an account or requesting permission
   await expect
     .element(screen.getByRole("heading", { name: "Connect your AI", exact: true }))
     .toBeVisible();
-  const intro = screen.getByText(/Connect an account to start chatting/).element() as HTMLElement;
-  expect(intro.innerText).toBe(
-    "Connect an account to start chatting.\nCustomize apps by telling the agent what to change.",
-  );
+  await expect
+    .element(
+      screen.getByText("Customize apps by telling the agent what to change.", { exact: true }),
+    )
+    .toBeVisible();
   await expect.element(screen.getByText("ChatGPT", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
   for (const pattern of [/^Use your ChatGPT/, /^Use your Claude/]) {
