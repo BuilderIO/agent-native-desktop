@@ -138,3 +138,9 @@ it("exits 1 on a built dir with a leak and 0 on a clean one", async () => {
   expect(spawnSync(process.execPath, [script], { encoding: "utf8" }).status).toBe(2);
   NodeFS.rmSync(dir, { recursive: true, force: true });
 });
+
+it("rejects upstream Relay even beside fork attribution without printing configuration", () => {
+  const { foreign } = leaksIn('const brand="Agent-Native",url="https://relay.t3.codes";');
+  expect(foreign).toHaveLength(1);
+  expect(foreign[0].line).toBe("Upstream relay in bundle");
+});

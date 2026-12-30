@@ -1,22 +1,24 @@
 import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
-import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { applyRepoEnv, assertSafeBundle } from "../../scripts/lib/public-config.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
-const repoEnv = loadRepoEnv();
-Object.assign(process.env, repoEnv);
+const repoEnv = applyRepoEnv();
 // Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
-// A fork builds under its own Expo account and Apple team by setting these; upstream values are the default.
-const easOwner = repoEnv.T3CODE_EAS_OWNER?.trim() || "pingdotgg";
-const easProjectId =
-  repoEnv.T3CODE_EAS_PROJECT_ID?.trim() || "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
-const iosAppleTeamId = repoEnv.T3CODE_APPLE_TEAM_ID?.trim() || "ARK85ZXQ4Z";
+// Never bind a fresh checkout to someone else's Expo project or signing team.
+const easOwner = repoEnv.T3CODE_EAS_OWNER?.trim();
+const easProjectId = repoEnv.T3CODE_EAS_PROJECT_ID?.trim();
+const iosAppleTeamId = repoEnv.T3CODE_APPLE_TEAM_ID?.trim();
+const enableUpdates = repoEnv.T3CODE_MOBILE_UPDATES_ENABLED === "1";
+if (enableUpdates && (!easOwner || !easProjectId)) {
+  throw new Error("Mobile updates require an explicit Expo owner and project ID.");
+}
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -264,9 +266,9 @@ const config: ExpoConfig = {
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: `https://u.expo.dev/${easProjectId}`,
-    checkAutomatically: "ON_LOAD",
+    enabled: enableUpdates,
+    ...(enableUpdates ? { url: `https://u.expo.dev/${easProjectId}` } : {}),
+    checkAutomatically: enableUpdates ? "ON_LOAD" : "NEVER",
     fallbackToCacheTimeout: 0,
   },
   ios: {
@@ -275,7 +277,7 @@ const config: ExpoConfig = {
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: iosAppleTeamId,
+    ...(iosAppleTeamId ? { appleTeamId: iosAppleTeamId } : {}),
     associatedDomains: [
       `applinks:${variant.relyingParty}`,
       `webcredentials:${variant.relyingParty}`,
@@ -510,11 +512,11 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
-      url: repoEnv.T3CODE_RELAY_URL ?? null,
+      url: repoEnv.T3CODE_RELAY_URL,
     },
     clerk: {
-      publishableKey: repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? null,
-      jwtTemplate: repoEnv.EXPO_PUBLIC_CLERK_JWT_TEMPLATE ?? null,
+      publishableKey: repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY,
+      jwtTemplate: repoEnv.EXPO_PUBLIC_CLERK_JWT_TEMPLATE,
     },
     // Clerk reads these exact names at prebuild. Omit unset values: manifest null becomes truthy {}.
     EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID,
@@ -522,20 +524,21 @@ const config: ExpoConfig = {
     EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID,
     EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME,
     observability: {
-      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? null,
-      tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
-      tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
+      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL,
+      tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET,
+      tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN,
     },
     eas: {
-      projectId: easProjectId,
+      ...(easProjectId ? { projectId: easProjectId } : {}),
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: easOwner,
+  ...(easOwner ? { owner: easOwner } : {}),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,
   },
 };
 
+assertSafeBundle(JSON.stringify(config));
 export default config;

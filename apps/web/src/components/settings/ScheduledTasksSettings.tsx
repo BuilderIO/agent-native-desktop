@@ -2222,7 +2222,10 @@ function ScheduledTaskEditorForm({
                               (other.environmentId !== project.environmentId ||
                                 other.id !== project.id),
                           ) ? (
-                            <span className="block max-w-72 truncate text-xs text-muted-foreground">
+                            <span
+                              dir="ltr"
+                              className="block max-w-72 truncate text-xs text-muted-foreground"
+                            >
                               {project.workspaceRoot}
                             </span>
                           ) : null}
@@ -2280,6 +2283,7 @@ function ScheduledTaskEditorForm({
                 <Field label={gt`Checkout path`} htmlFor="scheduled-task-checkout">
                   <Input
                     id="scheduled-task-checkout"
+                    dir="ltr"
                     value={draft.existingWorktreePath}
                     placeholder="/path/to/checkout"
                     onChange={(event) =>
