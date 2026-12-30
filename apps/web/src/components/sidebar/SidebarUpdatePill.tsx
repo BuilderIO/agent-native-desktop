@@ -60,6 +60,7 @@ import {
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
+import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { readDownloadRing } from "./downloadRing";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
@@ -371,7 +372,12 @@ function SidebarUpdateControl() {
   );
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
+  // A refused release is informational. Only actionable updates start a run.
+  const [refusalRows, setRefusalRows] = useState<typeof everything.rows | null>(null);
+  const showsRefusalOnly =
+    everything.hasRefusedServer && !everything.hasUpdates && action === "none" && !isDownloading;
   const runsEverything = everything.hasUpdates && !isDownloading;
+  const showsEverything = runsEverything || showsRefusalOnly;
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -381,7 +387,7 @@ function SidebarUpdateControl() {
   });
   const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
     action,
-    showsEverything: runsEverything,
+    showsEverything,
     run,
     isDownloading,
     showCheckIcon,
@@ -396,8 +402,10 @@ function SidebarUpdateControl() {
       : null;
   const tooltip = preparingRestart
     ? gt`Preparing to restart...`
-    : runsEverything
-      ? everything.summary
+    : showsEverything
+      ? showsRefusalOnly
+        ? gt`Update available`
+        : everything.summary
       : showUpdateDetails
         ? state
           ? desktopUpdateTooltip(
@@ -413,7 +421,7 @@ function SidebarUpdateControl() {
           : (idleTooltip?.title ?? gt`Check for updates`);
   const disabled = showCheckIcon
     ? true
-    : runsEverything
+    : showsEverything
       ? false
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
@@ -438,6 +446,10 @@ function SidebarUpdateControl() {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
 
+    if (showsRefusalOnly) {
+      setRefusalRows(everything.rows);
+      return;
+    }
     if (runsEverything) {
       // Steve 11/4 15:13: the "Update N machines?" dialog is unnecessary - the click starts the
       // update. The run itself waits for running turns before it restarts anything.
@@ -517,7 +529,7 @@ function SidebarUpdateControl() {
     );
   };
 
-  if (!isElectron && !runsEverything && !isRunningEverything) return null;
+  if (!isElectron && !showsEverything && !isRunningEverything) return null;
 
   const manualVersion =
     state?.status === "manual" && !updatesDenial ? state.availableVersion : null;
@@ -719,6 +731,19 @@ function SidebarUpdateControl() {
         <ManualUpdateNotice version={manualVersion} channel={state.channel} />
       ) : null}
       {control}
+      {refusalRows !== null ? (
+        <UpdateEverythingDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRefusalRows(null);
+          }}
+          version={null}
+          providerCount={0}
+          rows={refusalRows}
+          restarts={[]}
+          onConfirm={() => {}}
+        />
+      ) : null}
     </>
   );
 }

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
     isElectron: true,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
+    hasRefusedServer: false,
     run: vi.fn(async () => undefined),
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
     subscribe: (listener: () => void) => {
@@ -60,6 +61,7 @@ vi.mock("./useUpdateEverything", async () => {
       useSyncExternalStore(mocks.subscribe, () => mocks.version);
       return {
         hasUpdates: mocks.hasUpdates,
+        hasRefusedServer: mocks.hasRefusedServer,
         summary: "Update everything",
         version: null,
         providerCount: 0,
@@ -98,16 +100,19 @@ function setup(
   {
     isElectron = true,
     hasUpdates = false,
+    hasRefusedServer = false,
     rows = [],
   }: {
     isElectron?: boolean;
     hasUpdates?: boolean;
+    hasRefusedServer?: boolean;
     rows?: ReadonlyArray<UpdateEverythingRow>;
   } = {},
 ) {
   mocks.isElectron = isElectron;
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
+  mocks.hasRefusedServer = hasRefusedServer;
   mocks.rows = rows;
 }
 
@@ -193,6 +198,36 @@ describe("SidebarUpdatePill update everything", () => {
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(page.getByRole("button", { name: "Cancel" }).query()).toBeNull();
+  });
+
+  it("explains a refused release without trying it again, then runs an actionable update directly", async () => {
+    mocks.run.mockClear();
+    setup(null, {
+      isElectron: false,
+      hasRefusedServer: true,
+      rows: [
+        {
+          environmentId: null,
+          label: "Remote box",
+          app: null,
+          skipped: "old launcher",
+          providers: [],
+        },
+      ],
+    });
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update available" }));
+    await userEvent.click(page.getByText("1 skipped"));
+    await expect.element(page.getByText("old launcher")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
+    expect(mocks.run).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    mocks.hasUpdates = true;
+    mocks.notify();
+    await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledOnce());
+    expect(page.getByRole("alertdialog").query()).toBeNull();
   });
 
   it("keeps focus on the update button, since there is no dialog to return from", async () => {
