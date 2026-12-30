@@ -3710,10 +3710,21 @@ export function waitForModLoaded(changeId: string, timeoutMs: number) {
   });
 }
 
+const t3ReloadListeners = new Set<() => void>();
+
+export function subscribeT3Reload(listener: () => void) {
+  t3ReloadListeners.add(listener);
+  return () => {
+    t3ReloadListeners.delete(listener);
+  };
+}
+
 export function didReloadT3(expected?: ReadonlySet<string>) {
   const tab = session.tabs.find((item) => item.app.id === t3App.id);
-  if (tab?.pendingMods?.size && (!expected || expected === tab.pendingMods))
-    setTabEdition(t3App.id, tab.url);
+  if (!tab?.pendingMods?.size || (expected && expected !== tab.pendingMods)) return;
+  // Publish the new document before setTabEdition resolves waitForModLoaded.
+  for (const listener of t3ReloadListeners) listener();
+  setTabEdition(t3App.id, tab.url);
 }
 
 /**

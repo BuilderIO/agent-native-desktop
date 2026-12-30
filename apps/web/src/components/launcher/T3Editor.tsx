@@ -15,6 +15,7 @@ import {
   MessageSquareIcon,
   LoaderCircleIcon,
 } from "lucide-react";
+import { randomUUID } from "~/lib/utils";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
@@ -28,6 +29,7 @@ import {
   selectSourceMod,
   setEditor,
   showModsDrawer,
+  subscribeT3Reload,
   t3App,
   useLibrary,
 } from "./library";
@@ -102,14 +104,24 @@ export function T3Editor({
         unsupportedReason: separateCaptureReason,
       });
     }
-    return registerAppCaptureTarget({
-      key: "editor:t3",
-      appId: "t3",
-      appName: t3App.name,
-      kind: "t3-view",
-      routeKind: "local",
-      token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}`,
+    // Source edits replace the embedded document without changing the app version.
+    const register = () =>
+      registerAppCaptureTarget({
+        key: "editor:t3",
+        appId: "t3",
+        appName: t3App.name,
+        kind: "t3-view",
+        routeKind: "local",
+        token: `t3:embedded:${status.activeVersion ?? "stock"}:${status.previewing ? "preview" : "saved"}:${randomUUID()}`,
+      });
+    let unregister = register();
+    const stop = subscribeT3Reload(() => {
+      unregister = register();
     });
+    return () => {
+      stop();
+      unregister();
+    };
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(
     visible && !drawer,
