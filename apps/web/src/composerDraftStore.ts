@@ -85,6 +85,7 @@ import type {
 import {
   type AttachmentAddition,
   insertInAddedOrder,
+  isSameAttachmentFile,
 } from "@t3tools/client-runtime/state/attachments";
 import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLinks";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
@@ -4201,15 +4202,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const knownIds = new Set(existing.files.map((file) => file.id));
-            const knownUploads = new Set(existing.files.map((file) => file.uploadedAttachmentId));
+            const knownFiles = [...existing.files];
             const accepted: ComposerFileAttachment[] = [];
             const replacements = new Map<string, ComposerFileAttachment>();
             for (const file of files) {
               if (knownIds.has(file.id)) continue;
-              if (file.uploadedAttachmentId && !options?.allowDuplicates) {
-                if (knownUploads.has(file.uploadedAttachmentId)) continue;
-                knownUploads.add(file.uploadedAttachmentId);
-              }
+              // The same File can be pasted into two answers. Keep one attachment for both
+              // chips, but don't merge distinct edits just because the name and size match.
+              if (
+                !options?.allowDuplicates &&
+                knownFiles.some((other) => isSameAttachmentFile(other, file))
+              )
+                continue;
               // Matching name, size and MIME type only identify a slot that needs reattachment.
               const marker = options?.allowDuplicates
                 ? undefined
@@ -4221,6 +4225,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   );
               if (marker) {
                 replacements.set(marker.id, file);
+                knownFiles.push(file);
                 knownIds.add(file.id);
                 continue;
               }
@@ -4231,6 +4236,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 capacityRejections.push(file);
                 continue;
               }
+              knownFiles.push(file);
               accepted.push(file);
               knownIds.add(file.id);
             }
