@@ -1519,7 +1519,6 @@
   "8c7e8e15a62e2dea": "Wie T3 Code ihn erreicht",
   "1c3550ca6f3e631a": "Agenten melden auch selbstständig Probleme mit T3 Code, auf die sie stoßen.",
   "81db114dcfa23e26": "Agenten-Feedback",
-  "84629ebbe25ce4a5": ["Agenten-Feedback · ", ["label"]],
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "067782c1b7be5387": "Bereitet unter Windows und Linux den Worktree eines neuen Threads vor, während du tippst. Wenn du nicht sendest, wird er nach fünf Minuten gelöscht. Auf einem Mac werden neue Worktrees aus einem zwischengespeicherten Checkout geklont, der beim Deaktivieren gelöscht wird.",

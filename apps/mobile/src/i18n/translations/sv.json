@@ -1491,7 +1491,6 @@
   "8c7e8e15a62e2dea": "Hur T3 Code når den",
   "1c3550ca6f3e631a": "Agenter rapporterar även problem med T3 Code som de själva stöter på.",
   "81db114dcfa23e26": "Återkoppling från agenter",
-  "84629ebbe25ce4a5": ["Återkoppling från agenter · ", ["label"]],
   "7f4410b72f4ab572": ["Beta: ", ["feature"]],
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "067782c1b7be5387": "På Windows och Linux förbereds en ny tråds worktree medan du skriver. Om du inte skickar raderas den efter fem minuter. På en Mac klonas nya worktrees från en cachad utcheckning, som raderas när du stänger av detta.",
