@@ -1,3 +1,4 @@
+import { APP_BASE_NAME } from "../../branding";
 import { PlugIcon } from "lucide-react";
 import {
   type AccessPairingLink,
@@ -309,7 +310,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
                 <T>
                   Network access is off, so this link has no QR code. To pair over your local
                   network, turn on Network access in Sharing &amp; access. After{" "}
-                  <Var>Agent-Native</Var> restarts, create a new link.
+                  <Var>{APP_BASE_NAME}</Var> restarts, create a new link.
                 </T>
               ) : (
                 <T>
