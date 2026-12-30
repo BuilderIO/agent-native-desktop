@@ -49,10 +49,15 @@ export const config: VercelConfig = {
       },
       status: 302,
     },
-    // The two channel endpoints above are ours: apps/web/src/hostedPairing.ts builds
-    // "/__t3code/channel" against the configured hosted app URL. There is deliberately no host router here:
-    // this repo deploys no hosted web project, and the previous routes forwarded a whole hostname to another
-    // project's production channels. See scripts/vercel-config-hosts.test.ts.
+    // Keep the local channel endpoints, but never route a hostname to another project's
+    // production channels. See scripts/vercel-config-hosts.test.ts.
+    // Build files have a hash or version in their path. "hit" skips missing files, which get index.html.
+    { handle: "hit" },
+    {
+      src: "/assets/(.*)",
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+      continue: true,
+    },
   ],
   rewrites: [
     // Apple fetches it without an extension; the .json file is served as application/json.
