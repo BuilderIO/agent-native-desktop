@@ -90,10 +90,10 @@ export function moveQueuedRun(
     if (
       typeof action === "string" ||
       action.type !== "drag" ||
-      (!run.steerPromotion && !run.commandFirst)
+      (!run.steerPromotion && !run.commandFirst && !run.steerWhenReadyRunId)
     )
       return run;
-    const { steerPromotion, commandFirst: _, ...rest } = run;
+    const { steerPromotion, commandFirst: _, steerWhenReadyRunId: _parked, ...rest } = run;
     const restored = {
       ...rest,
       queuePosition:
@@ -130,10 +130,31 @@ export function moveQueuedRun(
     // Leave room before the target for ordinary steers sent before it.
     target = before === undefined ? 0 : positionOf(before) - 1;
   }
-  let previous = 0;
-  for (const run of others.toSpliced(index, 0, changes.get(moving.id) ?? moving)) {
-    previous = Math.max(run.id === moving.id ? target : positionOf(run), previous + 1);
-    if (run.queuePosition !== previous) changes.set(run.id, { ...run, queuePosition: previous });
+  const preceding = others[index - 1];
+  const insertAt = Math.max(target, preceding ? positionOf(preceding) + 1 : 1);
+  const inserted = changes.get(moving.id) ?? moving;
+  // An outstanding promotion has two places: its delivery slot and the bookmark
+  // a drag would restore. Make room in the same coordinate space for both.
+  const occupied = new Set(others.map(positionOf));
+  for (const run of [...others, inserted]) {
+    if (run.steerPromotion) occupied.add(run.steerPromotion.originalPosition);
+  }
+  let free = insertAt;
+  while (occupied.has(free)) free++;
+  const shift = (position: number) =>
+    position >= insertAt && position < free ? position + 1 : position;
+  for (const run of [...others, inserted]) {
+    const queuePosition = run === inserted ? insertAt : shift(positionOf(run));
+    const promotion = run.steerPromotion;
+    if (promotion && shift(promotion.originalPosition) !== promotion.originalPosition) {
+      changes.set(run.id, {
+        ...run,
+        queuePosition,
+        steerPromotion: { ...promotion, originalPosition: shift(promotion.originalPosition) },
+      });
+    } else if (queuePosition !== run.queuePosition) {
+      changes.set(run.id, { ...run, queuePosition });
+    }
   }
   return [...changes.values()];
 }

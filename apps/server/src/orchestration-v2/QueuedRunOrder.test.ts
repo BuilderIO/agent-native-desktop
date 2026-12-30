@@ -46,7 +46,14 @@ describe("queued run delivery order", () => {
       };
       let runs = Array.from({ length: 5 }, makeRun);
       const history: OrchestrationV2Run[] = [];
-      const messages = new Set(runs.map((r) => r.userMessageId));
+      // Reference model: an ordered list of message IDs, with a bookmark left at
+      // each pending Send now's old place. Never consult the implementation's positions.
+      type Slot = MessageId | { readonly bookmark: MessageId };
+      let order: Slot[] = runs.map((r) => r.userMessageId);
+      const commands = new Set<MessageId>();
+      const expected = () => order.filter((slot): slot is MessageId => typeof slot === "string");
+      const bookmark = (id: MessageId) =>
+        order.findIndex((slot) => typeof slot !== "string" && slot.bookmark === id);
       const actions: string[] = [];
       const check = (ok: boolean, rule: string) => {
         if (!ok)
@@ -76,9 +83,11 @@ describe("queued run delivery order", () => {
         if ((action === "decline" || action === "accept") && returning) {
           actions.push(action + " " + returning.userMessageId);
           history.push(returning);
+          const mark = bookmark(returning.userMessageId);
+          if (mark >= 0) order.splice(mark, 1);
           if (action === "accept") {
             runs = runs.filter((r) => r !== returning);
-            messages.delete(returning.userMessageId);
+            order = order.filter((slot) => slot !== returning.userMessageId);
           } else {
             // A late decline creates a fresh run for the same message, at its current slot.
             runs = runs
@@ -94,49 +103,63 @@ describe("queued run delivery order", () => {
               .sort((a, b) => Number(a.queuePosition) - Number(b.queuePosition));
           }
           check(
-            ids(runs) === ids(previous.filter((r) => messages.has(r.userMessageId))),
+            ids(runs) === ids(previous.filter((r) => r !== returning || action !== "accept")),
             "late result moved a message",
           );
         } else if (moving && action === "drag" && visible.length > 1) {
           const rest = visible.filter((r) => r !== moving);
           const index = random(rest.length + 1);
           actions.push("drag " + moving.userMessageId + " to " + index);
-          apply(moveQueuedRun(runs, moving, { type: "drag", before: rest[index] }));
+          // Restore pending requests at their bookmarks before inserting the dragged ID.
+          commands.clear();
+          const pending = new Set(hidden.map((r) => r.userMessageId));
+          const restored = order.flatMap((slot) => {
+            if (typeof slot !== "string") return pending.has(slot.bookmark) ? [slot.bookmark] : [];
+            return slot === moving.userMessageId || (pending.has(slot) && bookmark(slot) >= 0)
+              ? []
+              : [slot];
+          });
+          const before = rest[index];
+          order = restored.toSpliced(
+            before ? restored.indexOf(before.userMessageId) : restored.length,
+            0,
+            moving.userMessageId,
+          );
+          apply(moveQueuedRun(runs, moving, { type: "drag", before }));
           check(
             ids(runs.filter((r) => r.status === "queued")) ===
               ids(rest.toSpliced(index, 0, moving)),
             "drag lost",
           );
-          check(!runs.some((r) => r.steerPromotion || r.commandFirst), "stale priority after drag");
+          check(
+            !runs.some((r) => r.steerPromotion || r.commandFirst || r.steerWhenReadyRunId),
+            "stale priority after drag",
+          );
         } else if (
           moving &&
           (action === "command" || action === "send" || action === "automatic") &&
-          !moving.commandFirst
+          !commands.has(moving.userMessageId)
         ) {
           actions.push(action + " " + moving.userMessageId);
           if (action === "command") {
+            commands.add(moving.userMessageId);
+            order.splice(order.indexOf(moving.userMessageId), 1);
+            order.unshift(moving.userMessageId);
             apply(moveQueuedRun(runs, moving, "command"));
             check(runs[0]?.id === moving.id, "command did not lead");
           } else {
             if (action === "send") {
-              apply(moveQueuedRun(runs, moving, { type: "send-now", targetRunId }));
-              const rank = runs.findIndex((r) => r.id === moving.id);
-              const prefix = runs.slice(0, rank);
-              check(
-                rank === 0 ||
-                  prefix.at(-1)?.commandFirst === true ||
-                  prefix.at(-1)?.steerPromotion !== undefined,
-                "ordinary message jumped ahead",
-              );
-              for (const [i, other] of runs.entries()) {
-                if (other.id === moving.id) continue;
-                if (other.commandFirst) check(i < rank, "passed a promoted command");
-                else if (other.steerPromotion) {
-                  const cameFirst =
-                    other.steerPromotion.originalPosition < Number(moving.queuePosition);
-                  check(i < rank === cameFirst, "overlap reversed");
-                }
+              const id = moving.userMessageId;
+              const oldIndex = order.indexOf(id);
+              const earlier = new Set<MessageId>(commands);
+              for (const slot of order.slice(0, oldIndex)) {
+                if (typeof slot !== "string") earlier.add(slot.bookmark);
               }
+              order[oldIndex] = { bookmark: id };
+              const insert =
+                order.findLastIndex((slot) => typeof slot === "string" && earlier.has(slot)) + 1;
+              order.splice(insert, 0, id);
+              apply(moveQueuedRun(runs, moving, { type: "send-now", targetRunId }));
             }
             runs = runs.map((r) => (r.id === moving.id ? { ...r, status: "cancelled" } : r));
             if (action === "automatic")
@@ -150,7 +173,7 @@ describe("queued run delivery order", () => {
         } else {
           const added = makeRun();
           actions.push((action === "park" ? "park " : "queue ") + added.userMessageId);
-          messages.add(added.userMessageId);
+          order.push(added.userMessageId);
           runs = [
             ...runs,
             action === "park" ? { ...added, steerWhenReadyRunId: targetRunId } : added,
@@ -165,10 +188,8 @@ describe("queued run delivery order", () => {
           "superseded attempt returned",
         );
         check(
-          runs.length === messages.size &&
-            runs.every((r) => messages.has(r.userMessageId)) &&
-            new Set(runs.map((r) => r.userMessageId)).size === messages.size,
-          "message lost or duplicated",
+          ids(runs) === expected().join(",") && new Set(expected()).size === runs.length,
+          "lost, duplicated or misordered message; expected " + expected().join(","),
         );
         check(
           runs.every(

@@ -15085,7 +15085,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         waiting.add(entry.value.request.messageId);
       }
     }
-    return currentQueueSlots(runs, waiting);
+    return { runs: currentQueueSlots(runs, waiting), waiting };
   });
 
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
@@ -15139,6 +15139,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Queued run ${command.queuedRunId} is not queued.`,
       });
     }
+    // The user may have reordered the queue after the turn saw this parked steer.
+    if (command.deferred === true && queuedRun.steerWhenReadyRunId !== command.targetRunId) return;
     const queuedRootNode =
       queuedRun.rootNodeId === null
         ? undefined
@@ -15315,13 +15317,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         goalCommandStopsActiveRun(goalCommand, goal?.status ?? null) &&
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id));
-      const slots = yield* loadQueueSlots(command);
+      const { runs: slots, waiting } = yield* loadQueueSlots(command);
+      // An ordinary steer has no run yet. It can still return ahead of a visible command.
       const alreadyFirst =
-        !slots.some(
-          (r) =>
-            r.status === "cancelled" &&
-            (r.queuePosition ?? r.ordinal) < (queuedRun.queuePosition ?? queuedRun.ordinal),
-        ) &&
+        waiting.size === 0 &&
         queuedRunsInDeliveryOrder(projection).find(
           (run) => !isAutomaticCompletionRun(projection, run),
         )?.id === queuedRun.id;
@@ -15352,12 +15351,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Parked steers are dispatched again when the turn starts. Only the initial
     // Send now command reserves priority, never an ordinary or automatic steer.
     const reserve = Effect.gen(function* () {
-      if (
-        command.unattended === true ||
-        (command.deferred === true && queuedRun.steerWhenReadyRunId === command.targetRunId)
-      )
-        return queuedRun;
-      const runs = yield* loadQueueSlots(command);
+      if (command.unattended === true || command.deferred === true) return queuedRun;
+      const { runs } = yield* loadQueueSlots(command);
       const changed = moveQueuedRun(runs, queuedRun, {
         type: "send-now",
         targetRunId: command.targetRunId,
@@ -15495,7 +15490,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     // Promoted runs are cancelled but keep their place until their steer is answered.
-    const runs = yield* loadQueueSlots(command);
+    const { runs } = yield* loadQueueSlots(command);
     const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
       messageIds: runs.flatMap((run) => (run.status === "queued" ? [run.userMessageId] : [])),
       messageRoles: ["user"],
