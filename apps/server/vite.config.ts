@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
-import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { applyRepoEnv, relayBundleGuard } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
@@ -31,7 +31,7 @@ const serverAssets = Object.fromEntries(
     ]),
 );
 
-const repoEnv = loadRepoEnv();
+const repoEnv = applyRepoEnv();
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -113,6 +113,7 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        relayBundleGuard(),
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

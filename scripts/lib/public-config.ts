@@ -21,6 +21,43 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 const REPO_ROOT = NodePath.resolve(NodeURL.fileURLToPath(import.meta.url), "../../..");
 
+// A terminal inside another desktop app inherits that app's Connect deployment.
+// Only a deliberate build opt-in may supply these settings to this fork.
+const CONNECT_SETTING =
+  /^(?:(?:VITE_|EXPO_PUBLIC_)(?:T3CODE_)?|T3CODE_)(?:RELAY_URL$|CLERK_|(?:MOBILE_|RELAY_(?:CLIENT_)?)?OTLP_TRACES_)/;
+
+export function assertSafeBundle(code: string) {
+  if (/\brelay\.t3\.codes\b/i.test(code)) {
+    throw new Error("Agent-Native cannot ship with the upstream relay configured.");
+  }
+}
+
+export function relayBundleGuard() {
+  return {
+    name: "agent-native:relay-guard",
+    generateBundle(
+      _options: unknown,
+      bundle: Record<string, { code?: string; source?: string | Uint8Array }>,
+    ) {
+      for (const output of Object.values(bundle)) {
+        if (output.code) assertSafeBundle(output.code);
+        if (typeof output.source === "string") assertSafeBundle(output.source);
+      }
+    },
+  };
+}
+
+// Expo and Vite also read process.env directly. Omitting a key from the returned
+// object would leave a parent's value in place when the environment is applied.
+export function applyRepoEnv() {
+  const env = loadRepoEnv();
+  for (const name of Object.keys(process.env)) {
+    if (CONNECT_SETTING.test(name) && !(name in env)) delete process.env[name];
+  }
+  Object.assign(process.env, env);
+  return env;
+}
+
 export function loadRepoEnv({
   baseEnv = process.env,
   repoRoot = REPO_ROOT,
@@ -30,12 +67,20 @@ export function loadRepoEnv({
 } = {}): Record<string, string | undefined> {
   const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
   const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
+  const env = { ...rootEnv, ...localEnv, ...baseEnv };
+  if (env.AGENT_NATIVE_ENABLE_CONNECT !== "1") {
+    for (const name of Object.keys(env)) {
+      if (CONNECT_SETTING.test(name)) delete env[name];
+    }
+    return env;
+  }
+  for (const [name, value] of Object.entries(env)) {
+    if (CONNECT_SETTING.test(name) && value) assertSafeBundle(value);
+  }
   const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
 
   return {
-    ...rootEnv,
-    ...localEnv,
-    ...baseEnv,
+    ...env,
     ...(config.clerkPublishableKey
       ? {
           T3CODE_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,

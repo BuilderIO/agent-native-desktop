@@ -16,6 +16,12 @@ interface Rule {
 }
 
 const RULES: ReadonlyArray<Rule> = [
+  {
+    name: "Connect setting enabled in the example environment",
+    paths: /^\.env\.example$/,
+    pattern:
+      /^\s*(?:export\s+)?(?:(?:VITE_|EXPO_PUBLIC_)(?:T3CODE_)?|T3CODE_)(?:RELAY_URL|CLERK_\w+)\s*=/,
+  },
   { name: "upstream T3 ingest host", pattern: /ingest\.t3\.codes/ },
   { name: "PostHog project key", pattern: /phc_[A-Za-z0-9]{20,}/ },
   { name: "Axiom ingest host", pattern: /api\.axiom\.co/ },
