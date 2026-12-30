@@ -288,6 +288,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`browser`,
     msg({ context: "settings search keyword" })`agent browser control`,
     msg({ context: "settings search keyword" })`page context`,
+    msg("Fold background updates"),
     msg("Delete old tool calls"),
   ],
   SettingsEnvironmentMaintenance: [
