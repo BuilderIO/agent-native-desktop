@@ -7,7 +7,6 @@ import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
-import { guestCrops } from "./StoreModArt";
 import { ModArtwork } from "./ModArtwork";
 import { summaryFor } from "./storeDescriptions";
 import { ModScreenshot } from "./ModScreenshot";
@@ -31,16 +30,39 @@ export type Artwork =
   | "corners"
   | "scrollbar"
   | "last-project"
+  | "thread-compaction"
+  | "thread-notifications"
   | "custom";
+
+const retiredDemos: ReadonlySet<Artwork> = new Set([
+  "sidebar",
+  "inbox",
+  "rows",
+  "titles",
+  "stay",
+  "corners",
+  "scrollbar",
+]);
+
+// All packaged T3 patches fit within 1 MiB. Skip hashing huge private imports while browsing.
+const MAX_PACKAGED_PATCH_LENGTH = 1024 * 1024;
+const modDigests = new WeakMap<SourceMod, string>();
+
+function modDigest(mod: SourceMod) {
+  const cached = modDigests.get(mod);
+  if (cached) return cached;
+  const digest = bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+  modDigests.set(mod, digest);
+  return digest;
+}
 
 export function artworkForDigest(digest: string) {
   return (t3Artwork.get(digest) ?? "custom") as Artwork;
 }
 
 export function modArtwork(mod: SourceMod) {
-  // All illustrated patches fit within 128 KiB. Skip hashing large imports while browsing.
-  if (mod.patch.length > 128 * 1024) return "custom";
-  return artworkForDigest(bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch))));
+  if (mod.patch.length > MAX_PACKAGED_PATCH_LENGTH) return "custom";
+  return artworkForDigest(modDigest(mod));
 }
 
 const priority: readonly Artwork[] = [
@@ -64,15 +86,8 @@ export function orderedT3Mods(mods: readonly SourceMod[]) {
 
         return { mod, kind, rank: artworkRank(kind) };
       })
-      // Keep private imports available while retiring the older public demos.
-      .filter(
-        ({ kind }) =>
-          kind === "custom" ||
-          kind === "last-project" ||
-          kind === "simple-sidebar" ||
-          kind === "browser-element-picker" ||
-          kind === "agent-inbox",
-      )
+      // Keep packaged mods and private imports available while retiring the older public demos.
+      .filter(({ kind }) => !retiredDemos.has(kind))
       .sort((a, b) => a.rank - b.rank)
   );
 }
@@ -90,11 +105,11 @@ export function T3ModComparison({ name }: { name: string }) {
 }
 
 export function T3ModArtwork({ kind, mod }: { kind: Artwork; mod: SourceMod }) {
-  // Avoid hashing a large patch just to render its card.
+  // Avoid hashing a large import just to render its card.
   const id =
     kind !== "custom"
       ? kind
-      : mod.patch.length > 128 * 1024
+      : mod.patch.length > MAX_PACKAGED_PATCH_LENGTH
         ? JSON.stringify(["t3", mod.base, mod.name, mod.patch.length, mod.patch.slice(-256)])
         : reviewedT3Id(mod);
   return <ModArtwork id={id} small />;
@@ -111,7 +126,7 @@ export function InstalledMod() {
 }
 
 export function reviewedT3Id(mod: SourceMod) {
-  return "t3:" + bytesToHex(sha256(new TextEncoder().encode(mod.base + mod.patch)));
+  return "t3:" + modDigest(mod);
 }
 
 // An update can replace the row ID before the local catalog refreshes. Follow pinned
@@ -179,7 +194,7 @@ export function T3ModCard({
       appName={T3_APP_NAME}
       grouped={grouped}
       actionsDisabled={actionsDisabled}
-      promoId={guestCrops.has(kind) || kind === "last-project" ? kind : undefined}
+      promoId={kind !== "custom" && !retiredDemos.has(kind) ? kind : undefined}
       compact={!featured || installed || !!current?.installed || !!reopen}
       action={
         opening ??

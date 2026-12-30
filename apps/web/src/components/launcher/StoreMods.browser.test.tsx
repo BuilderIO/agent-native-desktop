@@ -6,18 +6,26 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import threadCompactionPatch from "../../../../../agent-native/upstream/mods/t3/thread-compaction/changes.patch?raw";
+import threadNotificationsPatch from "../../../../../agent-native/upstream/mods/t3/thread-notifications/changes.patch?raw";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { act, render } from "../../../test/render";
+import { LauncherPaletteCatalog, useLauncherSearch } from "../CommandPaletteLauncher";
+import { TooltipProvider } from "../ui/tooltip";
+import { LauncherHome } from "./LauncherHome";
+import { modIcon } from "./ModArtwork";
 import { modJobStore } from "./modJobs";
 import { BuiltInMods, featuredT3Mods, StoreMods } from "./StoreMods";
-import { reviewedT3Id } from "./T3ModCard";
+import { modArtwork, orderedT3Mods, reviewedT3Id } from "./T3ModCard";
 import type { ReviewedMod } from "./useReviewedMods";
 import {
   acquire,
   closeEditor,
   editors,
+  isAppInstalled,
   removeEditor,
+  requestStoreDetail,
   setEditor,
   setTabEdition,
   rememberNativeInstall,
@@ -35,7 +43,12 @@ vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   acquireForMod: async () => true,
 }));
-vi.mock("./sourceClient", () => ({ hasT3: true, hasSource: true, source }));
+vi.mock("./sourceClient", () => ({
+  hasT3: true,
+  hasSource: true,
+  source,
+  subscribeToT3Update: vi.fn(),
+}));
 vi.unstubAllGlobals();
 
 const removeFromMenu = () =>
@@ -976,4 +989,165 @@ it.each([
       ([req]) => req.action === "dbeaverInstall" || req.action === "appflowyInstall",
     ),
   ).toBe(false);
+});
+
+it("finds Thread Compaction Mode for T3 Code in Apps & Mods and Command Palette even when T3 Code is not installed", async () => {
+  await removeEditor(t3App);
+  expect(isAppInstalled("t3")).toBe(false);
+
+  const compactionManifest = sourcePackages["thread-compaction"].manifest;
+  const notificationsManifest = sourcePackages["thread-notifications"].manifest;
+  const compactionMod = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: compactionManifest.base,
+    name: compactionManifest.title,
+    instructions: compactionManifest.metadata.intent,
+    patch: threadCompactionPatch,
+  };
+  const notificationsMod = {
+    version: 1 as const,
+    app: "t3" as const,
+    base: notificationsManifest.base,
+    name: notificationsManifest.title,
+    instructions: notificationsManifest.metadata.intent,
+    patch: threadNotificationsPatch,
+  };
+  const compactionId = reviewedT3Id(compactionMod);
+  const notificationsId = reviewedT3Id(notificationsMod);
+  expect(compactionId).toBe("t3:" + sourcePackages["thread-compaction"].patchId);
+  expect(modArtwork(compactionMod)).toBe("thread-compaction");
+  expect(modArtwork(notificationsMod)).toBe("thread-notifications");
+  expect(orderedT3Mods([compactionMod, notificationsMod]).map((entry) => entry.kind)).toEqual([
+    "thread-compaction",
+    "thread-notifications",
+  ]);
+
+  let installed = false;
+  const installedCalls: string[][] = [];
+  source.mockReset().mockImplementation(async (request: { action: string; ids?: string[] }) => {
+    if (request.action === "catalog") {
+      return {
+        base: compactionMod.base,
+        mods: [compactionMod, notificationsMod],
+        installedPatches: installed ? [compactionMod.patch] : [],
+        editorPatches: [],
+      };
+    }
+    if (request.action === "reviewedInstall") {
+      installedCalls.push(request.ids ?? []);
+      if (request.ids?.includes(compactionId)) installed = true;
+    }
+    if (request.action === "reviewedList" || request.action === "reviewedInstall") {
+      return {
+        reviewedStatus: {
+          busy: false,
+          canRetry: false,
+          items: [
+            {
+              id: compactionId,
+              appId: "t3",
+              name: compactionMod.name,
+              description: compactionMod.instructions,
+              installed,
+              canUndo: installed,
+              phase: installed ? "installed" : "idle",
+            },
+            {
+              id: notificationsId,
+              appId: "t3",
+              name: notificationsMod.name,
+              description: notificationsMod.instructions,
+              installed: false,
+              canUndo: false,
+              phase: "idle",
+            },
+          ],
+        },
+      };
+    }
+    return { apps: [], listings: [], publicMods: [], revoked: [] };
+  });
+
+  function PaletteHarness() {
+    const search = useLauncherSearch();
+    return (
+      <>
+        {search("thread compaction").flatMap((group) =>
+          group.items.flatMap((item) =>
+            item.kind === "action"
+              ? [
+                  <button
+                    key={`${group.value}:${item.value}`}
+                    type="button"
+                    data-palette-group={group.value}
+                    onClick={() => void item.run()}
+                  >
+                    <span>{item.title}</span>
+                    {item.titleTrailingContent}
+                  </button>,
+                ]
+              : [],
+          ),
+        )}
+      </>
+    );
+  }
+
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <LauncherPaletteCatalog>
+            <PaletteHarness />
+          </LauncherPaletteCatalog>
+          <LauncherHome entries={[]} initialPage="store" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+
+    const paletteRow = screen.getByRole("button", {
+      name: /Thread Compaction Mode.*T3 Code.*Get/,
+    });
+    await expect.element(paletteRow).toBeVisible();
+    await expect.element(paletteRow).toHaveAttribute("data-palette-group", "store-mods");
+
+    const searchInput = screen.getByRole("searchbox", { name: "Search" });
+    await searchInput.fill("thread compaction");
+    const compactionCard = screen.getByRole("article", { name: "Thread Compaction Mode" });
+    await expect
+      .element(
+        compactionCard.getByRole("button", { name: "Get Thread Compaction Mode", exact: true }),
+      )
+      .toBeEnabled();
+    await expect.element(compactionCard.getByText("for T3 Code")).toBeVisible();
+    expect(
+      Array.from(compactionCard.element().querySelectorAll("img")).some(
+        (img) => img.getAttribute("src") === modIcon("thread-compaction"),
+      ),
+    ).toBe(true);
+
+    await screen.getByRole("tab", { name: "Mods", exact: true }).click();
+    const modsCompactionCard = screen.getByRole("article", { name: "Thread Compaction Mode" });
+    await expect
+      .element(
+        modsCompactionCard.getByRole("button", { name: "Get Thread Compaction Mode", exact: true }),
+      )
+      .toBeEnabled();
+    expect(
+      Array.from(modsCompactionCard.element().querySelectorAll("img")).some(
+        (img) => img.getAttribute("src") === modIcon("thread-compaction"),
+      ),
+    ).toBe(true);
+    await searchInput.fill("thread notifications");
+    await expect
+      .element(screen.getByRole("button", { name: "Get Thread Notifications", exact: true }))
+      .toBeEnabled();
+
+    await paletteRow.click();
+    await vi.waitFor(() => expect(installedCalls).toEqual([[compactionId]]));
+  } finally {
+    requestStoreDetail(null);
+    await removeEditor(t3App);
+  }
 });
