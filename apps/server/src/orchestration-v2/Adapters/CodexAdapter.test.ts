@@ -328,6 +328,8 @@ describe("CodexAdapter workspace connectors", () => {
           ...CodexAdapter.CODEX_THREAD_CONFIG,
           "features.mcp_tool_list_changed": true,
           suppress_unstable_features_warning: true,
+          "shell_environment_policy.set.T3CODE_LISTENER_OWNER":
+            "provider-session-workspace-connectors/1",
           [T3_THREAD_ENV_KEY]: threadId,
           ...(listFails
             ? {}
@@ -354,6 +356,8 @@ describe("CodexAdapter workspace connectors", () => {
           ...CodexAdapter.CODEX_THREAD_CONFIG,
           "features.mcp_tool_list_changed": true,
           suppress_unstable_features_warning: true,
+          "shell_environment_policy.set.T3CODE_LISTENER_OWNER":
+            "provider-session-workspace-connectors/2",
           [T3_THREAD_ENV_KEY]: threadId,
         });
       }),
@@ -2670,6 +2674,8 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         ?.params as { readonly config?: Record<string, unknown> };
       const config = startParams?.config ?? {};
       assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
+      // Codex finds a server's saved tools by its env, so one that changes per load loses them.
+      assert.notProperty(config, "mcp_servers.envprobe.env.T3CODE_LISTENER_OWNER");
       // A gateway that only gets a browser server's package as an argument is another server.
       for (const name of ["envprobe", "gateway", "wrapped"])
         assert.equal(config[`mcp_servers.${name}.env.T3CODE_THREAD_ID`], `thread-${scenario}`);
@@ -4487,7 +4493,20 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
               : fallback(),
         },
       });
+      const load = harness.session.listenerLoadId?.(thread.currentProviderThread());
+      assert.isString(load);
       const resumed = yield* thread.resume();
+      assert.equal(harness.session.listenerLoadId?.(resumed), load);
+      const ownerKey = "shell_environment_policy.set.T3CODE_LISTENER_OWNER";
+      const owner = `${encodeURIComponent(harness.session.providerSessionId)}/${load}`;
+      for (const request of controller.requests()) {
+        if (request.method === "thread/start" || request.method === "thread/resume") {
+          assert.equal(
+            (request.params as { config: Record<string, unknown> }).config[ownerKey],
+            owner,
+          );
+        }
+      }
       yield* harness.session.resumeThread({
         providerThread: { ...thread.currentProviderThread(), appThreadId: null },
         modelSelection: CODEX_TEST_MODEL_SELECTION,

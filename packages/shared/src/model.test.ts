@@ -13,6 +13,8 @@ import {
   resolveChatTextModel,
   pickModelSelection,
   withImplicitFastModeDefault,
+  DEFAULT_VARIANT_CHOICE_ID,
+  getProviderOptionCurrentValue,
 } from "./model.ts";
 
 it("reconciles one advertised alias on the same instance without picking a default", () => {
@@ -155,6 +157,32 @@ describe("descriptor helpers", () => {
       instanceId: "codex",
       model: "gpt-5.4",
     });
+  });
+});
+
+describe("getProviderOptionCurrentValue", () => {
+  it("selects the catalog's Default choice when OpenCode reports its default variant", () => {
+    const selection = {
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "opencode/deepseek-v4.1-flash-free",
+    };
+    expect(
+      getProviderOptionCurrentValue(
+        {
+          id: "variant",
+          label: "Reasoning",
+          type: "select",
+          options: [
+            { id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" },
+            { id: "low", label: "Low" },
+            { id: "high", label: "High" },
+          ],
+          currentValue: DEFAULT_VARIANT_CHOICE_ID,
+        },
+        selection,
+        { ...selection, options: [{ id: "variant", value: "default" }] },
+      ),
+    ).toBe(DEFAULT_VARIANT_CHOICE_ID);
   });
 });
 
