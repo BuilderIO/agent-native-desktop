@@ -29,7 +29,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
-import { type AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
+import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
 import { useMessages, msg, useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -106,6 +106,9 @@ type DraftInput = {
 export type VoiceInputPersistentDraft = {
   readonly readStoredText: () => string | null;
   readonly commitStoredText: (text: string) => void;
+  readonly attachStoredAudio?:
+    | ((wav: Uint8Array<ArrayBuffer>, addition: AttachmentAddition) => void)
+    | undefined;
   readonly open: () => void;
 };
 
@@ -430,14 +433,17 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       isLive: live,
       attachRecording: rawAudio
         ? async (wav, addition) => {
-            const { attachAudio } = latestRef.current.input;
-            if (!live() || latestRef.current.input.disabled || !attachAudio) {
-              throw new VoiceTranscriptionError({
-                code: "unavailable",
-                ...translatableMessage(msg("This draft is no longer available.")),
-              });
+            const current = latestRef.current.input;
+            if (live()) {
+              if (!current.disabled && current.attachAudio)
+                return current.attachAudio(wav, addition);
+            } else if (persistent?.attachStoredAudio && persistent.readStoredText() !== null) {
+              return persistent.attachStoredAudio(wav, addition);
             }
-            await attachAudio(wav, addition);
+            throw new VoiceTranscriptionError({
+              code: "unavailable",
+              ...translatableMessage(msg("This draft is no longer available.")),
+            });
           }
         : null,
       label: latestRef.current.input.label ?? null,
