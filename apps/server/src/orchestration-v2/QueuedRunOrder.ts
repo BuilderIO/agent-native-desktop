@@ -36,10 +36,35 @@ const QUEUE_GAP = 2_000_000;
 export const lastQueuePosition = (runOrdinal: number): number => runOrdinal * QUEUE_GAP;
 
 /** The place of a steer that was never queued: behind the runs queued before it, in send order. */
-export const steerQueuePosition = (afterRunOrdinal: number, itemOrdinal: number): number =>
+const steerQueuePosition = (afterRunOrdinal: number, itemOrdinal: number): number =>
   (afterRunOrdinal + 0.5) * QUEUE_GAP + (itemOrdinal % 1_000_000);
 
 const positionOf = (run: OrchestrationV2Run): number => run.queuePosition ?? run.ordinal;
+
+/** Desktop records zero for an explicit promotion. An unattended steer keeps its saved place. */
+export function followUpQueuePosition(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  promoted: OrchestrationV2Run | undefined,
+  afterRunOrdinal: number,
+  itemOrdinal: number,
+): number {
+  const saved = promoted?.queuePosition;
+  if (!promoted || saved == null) return steerQueuePosition(afterRunOrdinal, itemOrdinal);
+  if (afterRunOrdinal !== 0) return saved;
+  // A manual move ahead of this slot takes precedence. Do not jump over the block the user
+  // just ordered. Commands and earlier promotions already have places before the first run.
+  const reorderedAhead = runs.some(
+    (run) =>
+      run.status === "queued" &&
+      positionOf(run) >= lastQueuePosition(1) &&
+      positionOf(run) < saved &&
+      positionOf(run) !== lastQueuePosition(run.ordinal),
+  );
+  if (reorderedAhead) return saved;
+  // Overlapping promotions can be declined in either order. Use the original order of the
+  // queued messages, not the order in which the provider replies.
+  return Math.min(saved, steerQueuePosition(0, promoted.ordinal));
+}
 
 const byQueuePosition = (left: OrchestrationV2Run, right: OrchestrationV2Run): number =>
   positionOf(left) - positionOf(right) || left.ordinal - right.ordinal;

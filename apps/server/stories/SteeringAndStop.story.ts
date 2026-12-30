@@ -318,6 +318,22 @@ describe("Spec: Steering & Completion Races", () => {
     },
   );
 
+  it.effect("keeps an unattended promotion behind older messages if it is declined", () => {
+    const t1 = Thread.ref("promote-unattended-declined");
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "older")),
+      Story.when(Thread.queue(t1, "scheduled")),
+      Story.when(Thread.promoteQueued(t1, 1, { unattended: true })),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "scheduled" }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "older"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "scheduled"),
+    );
+  });
+
   it.effect("returns declined promotions to their places ahead of a newer message", () => {
     const t1 = Thread.ref("promote-declined-overlap");
     return story(

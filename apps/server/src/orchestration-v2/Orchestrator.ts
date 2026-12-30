@@ -300,7 +300,7 @@ import {
   lastQueuePosition,
   moveQueuedRun,
   queuedRunsInDeliveryOrder,
-  steerQueuePosition,
+  followUpQueuePosition,
 } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -4780,9 +4780,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const afterRunOrdinal =
         steer?.steerFollowUpAfterRunOrdinal ??
         Math.max(...projection.runs.map((candidate) => candidate.ordinal));
-      const queuePosition =
-        projection.runs.findLast((candidate) => candidate.userMessageId === message.id)
-          ?.queuePosition ?? steerQueuePosition(afterRunOrdinal, item.ordinal);
+      const queuePosition = followUpQueuePosition(
+        projection.runs,
+        projection.runs.findLast((candidate) => candidate.userMessageId === message.id),
+        afterRunOrdinal,
+        item.ordinal,
+      );
       placed.push({ run, message, steer, afterRunOrdinal, queuePosition });
     }
     // Each requeue starts the queue once it commits, so earlier places go first.
@@ -10602,10 +10605,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? { queueHeld: true }
           : {}),
         queuePosition:
-          promotedRun?.queuePosition ??
-          (command.steerFollowUpAfterRunOrdinal === undefined
-            ? lastQueuePosition(ordinal)
-            : steerQueuePosition(command.steerFollowUpAfterRunOrdinal, existingItem?.ordinal ?? 0)),
+          command.steerFollowUpAfterRunOrdinal === undefined
+            ? (promotedRun?.queuePosition ?? lastQueuePosition(ordinal))
+            : followUpQueuePosition(
+                projection.runs,
+                promotedRun,
+                command.steerFollowUpAfterRunOrdinal,
+                existingItem?.ordinal ?? 0,
+              ),
         requestedAt: promotedRun?.requestedAt ?? now,
         startedAt: null,
         completedAt: null,
