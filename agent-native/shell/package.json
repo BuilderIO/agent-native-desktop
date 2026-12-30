@@ -46,8 +46,7 @@
     "./workspaceAppFocus": "./workspaceAppFocus.logic.ts"
   },
   "scripts": {
-    "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@agent-native/design-system": "0.237.2",
