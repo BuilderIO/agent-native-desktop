@@ -8,7 +8,7 @@ import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
 import { guestPort } from "./T3GuestPort.ts";
 import { macProviders } from "./T3MacAgents.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
-import { t3Guest } from "@agent-native/shell/t3Guest";
+import { supportsT3Guest, t3Guest, t3GuestRuntime } from "@agent-native/shell/t3Guest";
 import { editionServer } from "./T3Server.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -23,11 +23,13 @@ import * as NodeUtil from "node:util";
 
 export interface T3RuntimePin {
   readonly version: string;
+  readonly executable?: "t3" | "bin.mjs";
   readonly executableHash: string;
   readonly clientHash: string;
 }
 
 export interface T3RuntimeSpec extends T3RuntimePin {
+  readonly kind?: "tarball" | "mac-desktop-zip";
   readonly archive: string;
   readonly archiveHash: string;
 }
@@ -118,14 +120,13 @@ async function detachedOwner(root: string) {
     // Only the recorded process may own this profile. Never search other sessions or read their environments.
     const base = escapeRegExp(root);
     const ours = new RegExp(
-      // A release server, or a changed one run by this app's Node.
-      `^1\\s+(?:(?:/bin/sh )?${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/t3|${escapeRegExp(process.execPath)} ${base}/tmp/client-[\\w-]+/bin[.]mjs) serve --no-browser --host 127[.]0[.]0[.]1 --port ${port}$`,
+      // A release server, or a changed/Node-launched one run by this app's Node.
+      `^1\\s+(?:(?:/bin/sh )?${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/t3|${escapeRegExp(process.execPath)} ${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/bin[.]mjs) serve --no-browser --host 127[.]0[.]0[.]1 --port ${port}$`,
     );
-    const { stdout } = await execFile(
-      "/bin/ps",
-      ["-ww", "-p", String(pid), "-o", "ppid=,command="],
-      { timeout: 2000 },
-    );
+    const ps = NodeFS.existsSync("/bin/ps") ? "/bin/ps" : "/usr/bin/ps";
+    const { stdout } = await execFile(ps, ["-ww", "-p", String(pid), "-o", "ppid=,command="], {
+      timeout: 2000,
+    });
     if (!ours.test(stdout.trim())) return;
     if (nativeMac) {
       const lock = NodePath.join(state, "server-owner.sqlite");
@@ -177,12 +178,24 @@ type InstalledRuntimes = {
 
 function parseRuntimePin(value: unknown): T3RuntimePin | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const candidate = value as { version?: unknown; executableHash?: unknown; clientHash?: unknown };
+  const candidate = value as {
+    version?: unknown;
+    executable?: unknown;
+    executableHash?: unknown;
+    clientHash?: unknown;
+  };
+  const executable =
+    candidate.executable === undefined
+      ? undefined
+      : candidate.executable === "t3" || candidate.executable === "bin.mjs"
+        ? candidate.executable
+        : null;
   if (
     typeof candidate.version === "string" &&
     versionPattern.test(candidate.version) &&
     candidate.version !== "." &&
     candidate.version !== ".." &&
+    executable !== null &&
     typeof candidate.executableHash === "string" &&
     sha256Pattern.test(candidate.executableHash) &&
     typeof candidate.clientHash === "string" &&
@@ -190,6 +203,7 @@ function parseRuntimePin(value: unknown): T3RuntimePin | undefined {
   ) {
     return {
       version: candidate.version,
+      ...(executable ? { executable } : {}),
       executableHash: candidate.executableHash,
       clientHash: candidate.clientHash,
     };
@@ -271,11 +285,124 @@ async function matches(path: string, expected: string, signal: AbortSignal) {
 }
 
 async function matchesRuntime(runtime: string, pin: T3RuntimePin, signal: AbortSignal) {
+  const entry = pin.executable ?? "t3";
   const hashes = await Promise.all([
-    matches(NodePath.join(runtime, "t3"), pin.executableHash, signal),
+    matches(NodePath.join(runtime, entry), pin.executableHash, signal),
     matches(NodePath.join(runtime, "client", "index.html"), pin.clientHash, signal),
   ]);
   return hashes.every(Boolean);
+}
+
+type AsarEntry = {
+  readonly files?: Readonly<Record<string, AsarEntry>>;
+  readonly offset?: string;
+  readonly size?: number;
+  readonly executable?: boolean;
+  readonly unpacked?: boolean;
+  readonly link?: string;
+};
+
+async function extractAsarSubtree(
+  archive: Buffer,
+  dataStart: number,
+  node: AsarEntry,
+  destination: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  await NodeFSP.mkdir(destination, { recursive: true, mode: 0o700 });
+  if (!node.files) return;
+  for (const [name, entry] of Object.entries(node.files)) {
+    if (
+      !name ||
+      name === "." ||
+      name === ".." ||
+      name.includes("/") ||
+      name.includes("\\") ||
+      name.includes("\0")
+    )
+      throw new Error("Invalid T3 archive entry.");
+    const target = NodePath.join(destination, name);
+    if (entry.files) {
+      await extractAsarSubtree(archive, dataStart, entry, target, signal);
+    } else if (entry.unpacked) {
+      continue;
+    } else if (entry.link !== undefined) {
+      throw new Error("Unexpected symlink in T3 archive.");
+    } else if (typeof entry.offset === "string" && typeof entry.size === "number") {
+      const start = dataStart + Number(entry.offset);
+      const end = start + entry.size;
+      if (!Number.isSafeInteger(start) || start < dataStart || end > archive.length)
+        throw new Error("Invalid T3 archive slice.");
+      await NodeFSP.writeFile(target, archive.subarray(start, end), {
+        mode: entry.executable ? 0o755 : 0o644,
+      });
+    }
+  }
+}
+
+async function extractDesktopZipRuntime(
+  archive: string,
+  scratchDir: string,
+  staging: string,
+  signal: AbortSignal,
+) {
+  const unpacked = NodePath.join(scratchDir, "app");
+  await NodeFSP.mkdir(unpacked, { mode: 0o700 });
+  await execFile("/usr/bin/ditto", ["-xk", archive, unpacked], {
+    signal,
+    timeout: 120_000,
+    env: { PATH: "/usr/bin:/bin" },
+  });
+  const apps = (await NodeFSP.readdir(unpacked, { withFileTypes: true })).filter(
+    (entry) => entry.isDirectory() && entry.name.endsWith(".app"),
+  );
+  if (apps.length !== 1) throw new Error("Expected one desktop app in the verified release.");
+  const bundle = NodePath.join(unpacked, apps[0]!.name);
+  await execFile("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle], {
+    signal,
+    timeout: 60_000,
+    env: { PATH: "/usr/bin:/bin" },
+  });
+  const resources = NodePath.join(bundle, "Contents", "Resources");
+  // Rename to a neutral extension so Electron's asar fs patch reads the raw bytes.
+  const rawAsarPath = NodePath.join(scratchDir, "app-asar.bin");
+  await NodeFSP.rename(NodePath.join(resources, "app.asar"), rawAsarPath);
+  const rawAsar = await NodeFSP.readFile(rawAsarPath);
+  if (rawAsar.length < 16) throw new Error("Invalid T3 archive header.");
+  const dataStart = 8 + rawAsar.readUInt32LE(4);
+  const headerLength = rawAsar.readUInt32LE(12);
+  if (16 + headerLength > rawAsar.length || dataStart > rawAsar.length)
+    throw new Error("Invalid T3 archive header.");
+  const header = JSON.parse(rawAsar.subarray(16, 16 + headerLength).toString("utf8")) as AsarEntry;
+  const serverDist = header.files?.apps?.files?.server?.files?.dist;
+  const nodeModules = header.files?.node_modules;
+  if (!serverDist?.files || !nodeModules?.files)
+    throw new Error("Unexpected T3 desktop archive layout.");
+  await extractAsarSubtree(rawAsar, dataStart, serverDist, staging, signal);
+  await extractAsarSubtree(
+    rawAsar,
+    dataStart,
+    nodeModules,
+    NodePath.join(staging, "node_modules"),
+    signal,
+  );
+  for (const [relativeSource, relativeDest] of [
+    ["apps/server/dist", "."],
+    ["node_modules", "node_modules"],
+  ] as const) {
+    const unpackedPath = NodePath.join(resources, "app.asar.unpacked", relativeSource);
+    const hasUnpacked = await NodeFSP.lstat(unpackedPath).then(
+      (info) => info.isDirectory(),
+      () => false,
+    );
+    if (hasUnpacked) {
+      await NodeFSP.cp(unpackedPath, NodePath.join(staging, relativeDest), {
+        recursive: true,
+        force: true,
+      });
+    }
+  }
 }
 
 async function verifyInstalledRuntime(base: string, pin: T3RuntimePin, signal: AbortSignal) {
@@ -319,7 +446,10 @@ async function runtimeFor(
   await using scratch = await NodeFSP.mkdtempDisposable(
     NodePath.join(base, `.install-${process.pid}-`),
   );
-  const archive = NodePath.join(scratch.path, "release.tar.gz");
+  const archive = NodePath.join(
+    scratch.path,
+    spec.kind === "mac-desktop-zip" ? "release.zip" : "release.tar.gz",
+  );
   const response = await fetchStoreDownload(spec.archive, {
     credentials: "omit",
     signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
@@ -341,11 +471,16 @@ async function runtimeFor(
   if (!(await matches(archive, spec.archiveHash, signal))) throw new Error("T3 SHA-256 mismatch.");
   const staging = NodePath.join(scratch.path, "next");
   await NodeFSP.mkdir(staging, { mode: 0o700 });
-  await execFile("/usr/bin/tar", ["-xf", archive, "--strip-components=1", "-C", staging], {
-    signal,
-    timeout: 90_000,
-    env: { PATH: "/usr/bin:/bin" },
-  });
+  if (spec.kind === "mac-desktop-zip") {
+    await extractDesktopZipRuntime(archive, scratch.path, staging, signal);
+  } else {
+    const tar = NodeFS.existsSync("/usr/bin/tar") ? "/usr/bin/tar" : "/bin/tar";
+    await execFile(tar, ["-xf", archive, "--strip-components=1", "-C", staging], {
+      signal,
+      timeout: 90_000,
+      env: { PATH: "/usr/bin:/bin" },
+    });
+  }
   if (!(await matchesRuntime(staging, spec, signal))) throw new Error("T3 SHA-256 mismatch.");
   signal.throwIfAborted();
   if (cached) {
@@ -462,10 +597,20 @@ async function launch(
   }
   const directory = client ? await NodeFSP.mkdtemp(NodePath.join(temp, "client-")) : runtime;
   const modded = await editionServer(client);
-  // A changed server runs on this app's own Node, with the release's native packages.
-  const program = modded ? process.execPath : NodePath.join(directory, "t3");
-  const entry = modded ? [NodePath.join(directory, "bin.mjs")] : [];
-  const runAsNode = modded ? { ELECTRON_RUN_AS_NODE: "1" } : {};
+  const runtimeUsesNode =
+    !(await NodeFSP.lstat(NodePath.join(runtime, "t3")).then(
+      (info) => info.isFile(),
+      () => false,
+    )) &&
+    (await NodeFSP.lstat(NodePath.join(runtime, "bin.mjs")).then(
+      (info) => info.isFile(),
+      () => false,
+    ));
+  const useNode = !!modded || runtimeUsesNode;
+  // A changed server (or an Intel Mac runtime unpacked from the desktop app) runs on this app's own Node.
+  const program = useNode ? process.execPath : NodePath.join(directory, "t3");
+  const entry = useNode ? [NodePath.join(directory, "bin.mjs")] : [];
+  const runAsNode = useNode ? { ELECTRON_RUN_AS_NODE: "1" } : {};
   const cleanup = async () => {
     if (client) await NodeFSP.rm(directory, { recursive: true, force: true });
   };
@@ -473,19 +618,41 @@ async function launch(
     if (client) {
       // T3 resolves client/ beside the executable. Preserve the verified distribution unchanged.
       // Copied, not linked: Node resolves packages from a file's real folder.
-      if (modded) await NodeFSP.cp(modded, directory, { recursive: true });
-      else await NodeFSP.link(NodePath.join(runtime, "t3"), NodePath.join(directory, "t3"));
-      for (const name of ["node_modules", "resource-monitor", "client"]) {
-        await NodeFSP.symlink(
-          name === "client" ? client : NodePath.join(runtime, name),
-          NodePath.join(directory, name),
-          "dir",
+      if (modded) {
+        await NodeFSP.cp(modded, directory, { recursive: true });
+      } else if (runtimeUsesNode) {
+        for (const item of await NodeFSP.readdir(runtime, { withFileTypes: true })) {
+          if (item.isFile()) {
+            await NodeFSP.copyFile(
+              NodePath.join(runtime, item.name),
+              NodePath.join(directory, item.name),
+            );
+          }
+        }
+      } else {
+        await NodeFSP.link(NodePath.join(runtime, "t3"), NodePath.join(directory, "t3"));
+      }
+      await NodeFSP.symlink(client, NodePath.join(directory, "client"), "dir");
+      await NodeFSP.symlink(
+        NodePath.join(runtime, "node_modules"),
+        NodePath.join(directory, "node_modules"),
+        "dir",
+      );
+      for (const optionalDir of ["resource-monitor", "lib"]) {
+        const sourceDir = NodePath.join(runtime, optionalDir);
+        const existsDir = await NodeFSP.lstat(sourceDir).then(
+          (info) => info.isDirectory(),
+          () => false,
         );
+        if (existsDir) {
+          await NodeFSP.symlink(sourceDir, NodePath.join(directory, optionalDir), "dir");
+        }
       }
     }
     const updater = process.versions.electron ? (await import("electron")).autoUpdater : undefined;
     const port = await guestPort(root, NodeFSP, NodeNet, NodePath);
     signal.throwIfAborted();
+    const isMac = HostProcess.Platform.defaultValue() === "darwin";
     const child = NodeChildProcess.spawn(
       program,
       [...entry, "serve", "--no-browser", "--host", host, "--port", String(port)],
@@ -496,11 +663,13 @@ async function launch(
           HOME: profile,
           ...providerHomes,
           ...(isolated ? { AGENT_NATIVE_PROFILE_ROOT: profile } : {}),
-          SHELL: "/bin/zsh",
+          SHELL: isMac ? "/bin/zsh" : process.env.SHELL || "/bin/bash",
           T3CODE_HOME: profile,
           TMPDIR: temp,
           LANG: "en_US.UTF-8",
-          PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+          PATH: isMac
+            ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            : "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
           T3CODE_LAN: "0",
           T3CODE_TELEMETRY_ENABLED: "0",
           DO_NOT_TRACK: "1",
@@ -705,10 +874,20 @@ export type T3OpenOptions = {
 
 export function createT3Host(
   root: string,
-  spec: T3RuntimeSpec = t3Guest,
+  explicitSpec?: T3RuntimeSpec,
   legacyPins: readonly T3RuntimePin[] = [legacyT3RuntimePin],
   onDownload?: (active: boolean) => void,
 ) {
+  const resolveSpec = (): T3RuntimeSpec =>
+    explicitSpec ??
+    t3GuestRuntime(HostProcess.Platform.defaultValue(), HostProcess.Architecture.defaultValue()) ??
+    t3Guest;
+  const assertSupportedHost = () => {
+    if (
+      !supportsT3Guest(HostProcess.Platform.defaultValue(), HostProcess.Architecture.defaultValue())
+    )
+      throw new Error("T3 requires macOS or Linux.");
+  };
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
@@ -729,7 +908,7 @@ export function createT3Host(
     current = undefined;
     if (running) await running.shutdown();
   }
-  async function findLegacyRuntime(signal: AbortSignal) {
+  async function findLegacyRuntime(signal: AbortSignal, spec: T3RuntimeSpec) {
     for (const pin of legacyPins) {
       if (pin.version === spec.version) continue;
       const runtime = await verifyInstalledRuntime(runtimeBase, pin, signal);
@@ -737,7 +916,7 @@ export function createT3Host(
     }
     return undefined;
   }
-  async function findFallbackRuntime(signal: AbortSignal) {
+  async function findFallbackRuntime(signal: AbortSignal, spec: T3RuntimeSpec) {
     const installed = await readInstalledRuntimes(runtimeBase);
     if (installed) {
       for (const candidate of [installed.active, installed.previous]) {
@@ -746,12 +925,13 @@ export function createT3Host(
         if (runtime) return { runtime, pin: candidate };
       }
     }
-    return findLegacyRuntime(signal);
+    return findLegacyRuntime(signal, spec);
   }
-  async function recordActiveRuntime(signal: AbortSignal) {
+  async function recordActiveRuntime(signal: AbortSignal, spec: T3RuntimeSpec) {
     const existing = await readInstalledRuntimes(runtimeBase);
     const active: T3RuntimePin = {
       version: spec.version,
+      ...(spec.executable ? { executable: spec.executable } : {}),
       executableHash: spec.executableHash,
       clientHash: spec.clientHash,
     };
@@ -762,7 +942,7 @@ export function createT3Host(
           ? existing.previous
           : undefined;
     if (!previous && !existing) {
-      previous = (await findLegacyRuntime(signal))?.pin;
+      previous = (await findLegacyRuntime(signal, spec))?.pin;
     }
     await writeInstalledRuntimes(runtimeBase, {
       active,
@@ -780,6 +960,8 @@ export function createT3Host(
     install(signal: AbortSignal, beforePublish: () => void) {
       return serial(async () => {
         signal.throwIfAborted();
+        assertSupportedHost();
+        const spec = resolveSpec();
         if (current?.alive()) return current.runtimeVersion;
         await runtimeFor(base, spec, signal, beforePublish, onDownload);
         return spec.version;
@@ -813,11 +995,8 @@ export function createT3Host(
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
-        if (
-          HostProcess.Platform.defaultValue() !== "darwin" ||
-          HostProcess.Architecture.defaultValue() !== "arm64"
-        )
-          throw new Error("T3 requires an Apple silicon Mac.");
+        assertSupportedHost();
+        const spec = resolveSpec();
         if (
           clientDir !== undefined &&
           (!NodePath.isAbsolute(clientDir) ||
@@ -840,7 +1019,7 @@ export function createT3Host(
           runtime = await runtimeFor(base, spec, signal, undefined, onDownload);
         } catch (primaryError) {
           if (signal.aborted) throw primaryError;
-          const fallback = await findFallbackRuntime(signal);
+          const fallback = await findFallbackRuntime(signal, spec);
           if (!fallback) throw primaryError;
           runtime = fallback.runtime;
           runtimeVersion = fallback.pin.version;
@@ -875,7 +1054,7 @@ export function createT3Host(
             (launchError instanceof T3LaunchError && launchError.code === "already-running")
           )
             throw launchError;
-          const fallback = await findFallbackRuntime(signal);
+          const fallback = await findFallbackRuntime(signal, spec);
           if (!fallback) throw launchError;
           try {
             running = await start(fallback.runtime);
@@ -891,7 +1070,7 @@ export function createT3Host(
         current = active;
         const untrack = trackLocalModWork(() => active.alive() && guestWorkActive(base));
         void active.ended.then(untrack);
-        if (!usingFallback) await recordActiveRuntime(signal);
+        if (!usingFallback) await recordActiveRuntime(signal, spec);
         void active.ended.then(() =>
           serial(async () => {
             if (current === active) await shutdown();
@@ -902,6 +1081,7 @@ export function createT3Host(
     },
     removeRuntime() {
       return serial(async () => {
+        const spec = resolveSpec();
         const directory = await checkDirectory(runtimeBase).catch(
           (error: NodeJS.ErrnoException) => {
             if (error.code !== "ENOENT") throw error;

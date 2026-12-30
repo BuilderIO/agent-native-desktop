@@ -134,7 +134,7 @@ function missingVitePlusRuntime(output: string) {
   return (
     (missing !== undefined &&
       (/\/node_modules\/vite-plus\/(?:dist|binding)\//.test(missing) ||
-        /(?:^|\/node_modules\/)@voidzero-dev\/vite-plus-darwin-(?:arm64|x64)(?:\/|$)/.test(
+        /(?:^|\/node_modules\/)@voidzero-dev\/vite-plus-(?:darwin|linux)-(?:arm64|x64)(?:-gnu|-musl)?(?:\/|$)/.test(
           missing,
         ))) ||
     (output.includes("Cannot find native binding") &&

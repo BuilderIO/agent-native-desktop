@@ -257,6 +257,7 @@ export default defineConfig({
       deps: {
         // Bundle runtime imports because sandboxed preloads cannot resolve them inside ASAR.
         alwaysBundle: (id) =>
+          id === "@agent-native/shell/t3Guest" ||
           id === "@agent-native/shell/workspaceBridge" ||
           id === "@t3tools/shared/localWebApps" ||
           id === "@clerk/electron" ||

@@ -1539,6 +1539,38 @@ it("offers Intel Mac tabs independently of the ARM-only guest and native bundles
   }
 });
 
+it("enables T3 and its Store mods on Intel Mac and Linux while keeping Apple-silicon-only apps gated", async () => {
+  for (const host of [
+    {
+      name: "intel-mac",
+      bridge: { t3Supported: true, appleSiliconSupported: false, macToolsSupported: true },
+      macToolSupported: true,
+    },
+    {
+      name: "linux",
+      bridge: { t3Supported: true, appleSiliconSupported: false, macToolsSupported: false },
+      macToolSupported: false,
+    },
+  ]) {
+    vi.resetModules();
+    setup();
+    vi.stubGlobal("launcherPackages", { source: vi.fn(), ...host.bridge });
+    const lib = await import("./library");
+    const t3 = lib.editors.find((entry) => entry.id === "t3")!;
+    expect(lib.canLaunch(t3), `${host.name}:t3:launch`).toBe(true);
+    expect(lib.canGet(t3), `${host.name}:t3:get`).toBe(true);
+    expect(lib.canMakeMod(t3), `${host.name}:t3:makeMod`).toBe(true);
+    expect(lib.supportsStoreMods("t3"), `${host.name}:t3:storeMods`).toBe(true);
+    for (const appleSiliconOnly of ["appflowy", "dbeaver", "zed", "ghostty", "comfyui"]) {
+      const app = lib.editors.find((entry) => entry.id === appleSiliconOnly)!;
+      expect(lib.canLaunch(app), `${host.name}:${appleSiliconOnly}:launch`).toBe(false);
+      expect(lib.canGet(app), `${host.name}:${appleSiliconOnly}:get`).toBe(false);
+    }
+    const hyperframes = lib.editors.find((entry) => entry.id === "hyperframes")!;
+    expect(lib.canLaunch(hyperframes), `${host.name}:hyperframes`).toBe(host.macToolSupported);
+  }
+});
+
 it("does not leave Studio running if the user leaves during setup", async () => {
   setup();
   const pending = Promise.withResolvers<{ version: string }>();

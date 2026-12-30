@@ -16,8 +16,11 @@ export const customStorageName = "agent-native-t3-custom";
 export const nativeBuild = "3";
 const release = {
   version: "0.1.16",
-  hash: "872a5a8b8349c1dca75fa4fc1e03ec0ea113a4daa5bd78e504fcf135248d991a",
-};
+  hashes: {
+    arm64: "872a5a8b8349c1dca75fa4fc1e03ec0ea113a4daa5bd78e504fcf135248d991a",
+    x64: "89256366c6cae8ca07fd84f17a773eac8f588032f4ec536a09a6acc8423b8a96",
+  },
+} as const;
 type Entry = { files?: Record<string, Entry>; offset?: string; size?: number; integrity?: object };
 
 // Startup breadcrumbs for a window that stalls before it shows: one JSON line per event in the
@@ -250,16 +253,18 @@ export async function stageNativeT3(options: {
   clientDir?: string | undefined;
 }) {
   const { stage, root, cache, version, clientDir } = options;
+  const arch = HostProcess.Architecture.defaultValue();
+  const expectedHash = arch === "arm64" || arch === "x64" ? release.hashes[arch] : undefined;
   if (
     version !== release.version ||
-    HostProcess.Architecture.defaultValue() !== "arm64" ||
+    !expectedHash ||
     HostProcess.Platform.defaultValue() !== "darwin"
   )
     throw new Error("No verified native T3 build for this version and architecture.");
-  const zip = NodePath.join(cache, "T3-Code-" + version + "-arm64.zip");
+  const zip = NodePath.join(cache, `T3-Code-${version}-${arch}.zip`);
   await NodeFSP.mkdir(cache, { recursive: true });
   const verified = async (file: string) =>
-    (await NodeFSP.lstat(file)).isFile() && sha(await NodeFSP.readFile(file)) === release.hash;
+    (await NodeFSP.lstat(file)).isFile() && sha(await NodeFSP.readFile(file)) === expectedHash;
   if (!(await verified(zip).catch(() => false))) {
     const download = NodePath.join(stage, "release.zip");
     await run("/usr/bin/curl", [

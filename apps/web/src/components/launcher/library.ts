@@ -61,6 +61,7 @@ export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   readonly windowsSupported?: boolean;
+  readonly appleSiliconSupported?: boolean;
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
   onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
@@ -461,7 +462,9 @@ const genofficeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/genspark-ai/genoffice",
 };
-export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+// Older preloads exposed T3 only on Apple silicon.
+const hasAppleSilicon = hasSource && (runtime?.appleSiliconSupported ?? hasT3);
+export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasAppleSilicon);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
 /** Apps built from source into their own Mac app, with no web edition. */
 const nativeSource = (id: string) => nativeMailCraft(id) || id === genofficeApp.id;
@@ -577,6 +580,7 @@ export function canMakeMod(app: ArtcraftApp) {
   return canLaunch(app) && (app.id === t3App.id ? hasT3 : canUseSource(app.id));
 }
 export function supportsStoreMods(appId: string) {
+  if (appId === t3App.id) return hasT3;
   if (appId === immichApp.id) return canLaunch(immichApp);
   return (
     hasWebRuntime(appId) ||
@@ -588,11 +592,12 @@ export function supportsStoreMods(appId: string) {
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
-  if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
+  if (needsAppleSilicon(app.id)) return hasMacTools && hasAppleSilicon;
   if (isAppTab(app.id)) return hasWebRuntime(app.id);
   if (nativeMailCraft(app.id)) return true;
-  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
-  if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (app.id === genofficeApp.id) return hasMacTools && hasAppleSilicon;
+  if (app.id === t3App.id) return hasT3;
+  if (isNativeApp(app)) return hasAppleSilicon;
   // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return canOpenSourceEdition(app);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
@@ -614,8 +619,9 @@ export function canGet(app: ArtcraftApp) {
   if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
-  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
-  if (app.id === t3App.id || isNativeApp(app)) return hasT3;
+  if (app.id === genofficeApp.id) return hasMacTools && hasAppleSilicon;
+  if (app.id === t3App.id) return hasT3;
+  if (isNativeApp(app)) return hasAppleSilicon;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id))
     return app.id !== "worldmonitor" && app.id !== "drawdb" && hasWebRuntime(app.id);
@@ -872,7 +878,7 @@ if (typeof window !== "undefined") {
 // Only retire that cached receipt if the native check still describes this entry.
 async function reconcileGhosttyInstall() {
   const previous = session.library.installed.ghostty;
-  if (!previous || !hasT3) return;
+  if (!previous || !hasAppleSilicon) return;
   const reply = await source({ action: "nativeExternalStatus", id: "ghostty" }).catch(() => null);
   const status = reply?.nativeExternal;
   if (
