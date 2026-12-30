@@ -22,10 +22,15 @@ git apply "$scripts/managed.patch"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
-# Cargo.lock pins the same commit in the author's GitHub mirror. Codeberg's
-# Git endpoint can time out even when it returns the refs successfully.
+# Codeberg times out on fetch. The author's GitHub mirror has the locked
+# commit, but no branch points to it. Expose it as a branch for Cargo's
+# short-rev lookup without changing the upstream manifest or lockfile.
+whisper=129b9826dc8c385f6a28198bdc4f8a275385fe85
+git init -q --bare --initial-branch=locked "$work/whisper-rs.git"
+git -C "$work/whisper-rs.git" fetch --no-tags https://github.com/tazz4843/whisper-rs.git \
+  "$whisper:refs/heads/locked"
 export GIT_CONFIG_COUNT=1
-export GIT_CONFIG_KEY_0=url.https://github.com/tazz4843/whisper-rs.git.insteadOf
+export GIT_CONFIG_KEY_0="url.file://$work/whisper-rs.git.insteadOf"
 export GIT_CONFIG_VALUE_0=https://codeberg.org/tazz4843/whisper-rs
 (
   cd apps/desktop
