@@ -39,24 +39,33 @@ export function usePreviewPanelInlineSize(
     getPreviewPanelMaxWidth(initialRowWidth, container ? initialRowWidth : undefined),
   );
   const [comfortableWidth, setComfortableWidth] = useState(Infinity);
-  // A default that follows the window may shrink with it, but not grow.
+  const storageKey = options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY;
+  const primary = options.primary === true;
+  // Resize may shrink the default, but changing panels starts a fresh measurement.
   const nextDefaultWidth =
     options.defaultWidth ??
-    (options.primary === true
+    (primary
       ? Math.max(
           PREVIEW_PANEL_DEFAULT_WIDTH,
           Math.round(rowWidth * PREVIEW_PANEL_PRIMARY_DEFAULT_FRACTION),
         )
       : PREVIEW_PANEL_DEFAULT_WIDTH);
-  const [defaultWidth, setDefaultWidth] = useState(nextDefaultWidth);
-  if (nextDefaultWidth < defaultWidth) setDefaultWidth(nextDefaultWidth);
+  const [panel, setPanel] = useState({ storageKey, primary, defaultWidth: nextDefaultWidth });
+  if (
+    panel.storageKey !== storageKey ||
+    panel.primary !== primary ||
+    nextDefaultWidth < panel.defaultWidth
+  ) {
+    setPanel({ storageKey, primary, defaultWidth: nextDefaultWidth });
+  }
+  const { defaultWidth } = panel;
   const { width, keepWidth, handlers } = useResizableWidth({
-    storageKey: options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY,
+    storageKey,
     defaultWidth,
     minWidth,
     maxWidth,
-    // A narrow row still fits the default beside a smaller column.
-    softMaxWidth: Math.max(defaultWidth, comfortableWidth),
+    // The browser is the main surface. Only a secondary panel reserves a full chat column.
+    softMaxWidth: primary ? undefined : Math.max(defaultWidth, comfortableWidth),
     edge: "left",
   });
   const observeRow = (host: HTMLElement) => {
