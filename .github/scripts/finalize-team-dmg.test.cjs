@@ -195,11 +195,11 @@ test("each Desktop version pins the standalone editor archives without following
 });
 
 test("EffectCraft archive step checks notices, licences, and font notices before zipping", (t) => {
-  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-editors.yml"), "utf8");
   const match = workflow.match(
     /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
   );
-  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
+  assert.ok(match, "Archive step not found in desktop-team-editors.yml");
   const script = match[1]
     .replace(/^ {10}/gm, "")
     .replaceAll("${{ matrix.app }}", "effectcraft")
@@ -236,11 +236,11 @@ test("EffectCraft archive step checks notices, licences, and font notices before
 });
 
 test("NoteCraft archive step checks notices, licences, and font notices before zipping", (t) => {
-  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-editors.yml"), "utf8");
   const match = workflow.match(
     /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
   );
-  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
+  assert.ok(match, "Archive step not found in desktop-team-editors.yml");
   const script = match[1]
     .replace(/^ {10}/gm, "")
     .replaceAll("${{ matrix.app }}", "notecraft")
@@ -280,11 +280,11 @@ test("NoteCraft archive step checks notices, licences, and font notices before z
 });
 
 test("MailCraft archive step checks notices, licences, and font notices before zipping", (t) => {
-  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-editors.yml"), "utf8");
   const match = workflow.match(
     /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
   );
-  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
+  assert.ok(match, "Archive step not found in desktop-team-editors.yml");
   const script = match[1]
     .replace(/^ {10}/gm, "")
     .replaceAll("${{ matrix.app }}", "mailcraft")
