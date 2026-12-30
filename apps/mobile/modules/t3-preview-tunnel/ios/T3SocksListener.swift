@@ -12,6 +12,8 @@ final class T3SocksListener {
   private let password = UUID().uuidString
   private let requestAccess: AccessRequest
   private var listener: NWListener?
+  private var afterCancellation: (() -> Void)?
+  private var stopped = false // Accessed on queue.
   private var connections: [ObjectIdentifier: T3SocksConnection] = [:]
   private var failure: T3TunnelFailure?
 
@@ -41,6 +43,17 @@ final class T3SocksListener {
     onReady: @escaping (UInt16) -> Void,
     onFailed: @escaping () -> Void = {}
   ) {
+    // Rebind only the listening socket. Existing previews keep their accepted connections.
+    // The old listener owns its port until cancellation completes.
+    if let listener, listener.state == .ready {
+      afterCancellation = { [weak self] in
+        self?.start(port: port, onReady: onReady, onFailed: onFailed)
+      }
+      listener.cancel()
+      return
+    }
+    listener?.cancel()
+    listener = nil
     let parameters = NWParameters.tcp
     parameters.allowLocalEndpointReuse = true
     parameters.requiredLocalEndpoint = .hostPort(
@@ -48,16 +61,25 @@ final class T3SocksListener {
     )
     guard let listener = try? NWListener(using: parameters) else { return onFailed() }
     self.listener = listener
-    listener.stateUpdateHandler = { [weak listener] state in
-      switch state {
-      case .ready: if let port = listener?.port?.rawValue { onReady(port) }
-      case .failed: onFailed()
-      default: break
+    listener.stateUpdateHandler = { [weak self, weak listener] state in
+      DispatchQueue.main.async {
+        guard let self, let listener, self.listener === listener else { return }
+        if let restart = self.afterCancellation {
+          guard case .cancelled = state else { return }
+          self.afterCancellation = nil
+          self.listener = nil
+          return restart()
+        }
+        switch state {
+        case .ready: if let port = listener.port?.rawValue { onReady(port) }
+        case .failed: onFailed()
+        default: break
+        }
       }
     }
     listener.newConnectionHandler = { [weak self] connection in
       T3TunnelDiagnostics.shared.note { $0.accepted += 1 }
-      guard let self else { return connection.cancel() }
+      guard let self, !stopped else { return connection.cancel() }
       let socks = T3SocksConnection(
         connection: connection,
         queue: queue,
@@ -73,9 +95,13 @@ final class T3SocksListener {
     listener.start(queue: queue)
   }
 
+  // Permanent shutdown on unpair, data deletion, or page teardown also cancels any pending rebind.
   func stop() {
+    afterCancellation = nil
+    listener?.cancel()
+    listener = nil
     queue.async { [self] in
-      listener?.cancel()
+      stopped = true
       for socks in connections.values { socks.close() }
       connections.removeAll()
     }
