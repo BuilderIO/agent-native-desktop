@@ -3008,6 +3008,8 @@ describe("progress of a reviewed Get", () => {
     } finally {
       dialog.resolve({ response: 1 });
       appleTools.present = true;
+      // An earlier assertion can fail while the native question is still open.
+      await prepare;
     }
   });
 

@@ -164,7 +164,11 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
   const hasAppleTools = async () => present;
   const tools = create(root.path, { PATH: "" }, { autoInstall: true, hasAppleTools });
-  const appsThatNeedAppleTools = [editorSourceById("pdfcraft")!, editorSourceById("vectorcraft")!];
+  const appsThatNeedAppleTools = [
+    editorSourceById("pdfcraft")!,
+    editorSourceById("vectorcraft")!,
+    editorSourceById("genoffice")!,
+  ];
   const zig = "Zig (Mac linker)";
   const confirm = vi.fn(async (_plan: { tools: string[] }) => false);
   try {
@@ -176,8 +180,19 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
     await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
     expect(confirm.mock.calls[0]![0].tools).toContain(zig);
     confirm.mockClear();
-    for (const spec of appsThatNeedAppleTools)
-      await expect(tools.ensure(spec, true, confirm)).rejects.toThrow("Apple’s developer tools");
+    for (const spec of appsThatNeedAppleTools) {
+      if (spec.kind !== "rust-trunk" && spec.kind !== "npm-electron") throw new Error(spec.id);
+      // A parallel Rust probe can outlive the rejected setup and write into a deleted profile.
+      const rustVersion = vi.fn(() => spec.minRustMinor);
+      const guarded = {
+        ...spec,
+        get minRustMinor() {
+          return rustVersion();
+        },
+      };
+      await expect(tools.ensure(guarded, true, confirm)).rejects.toThrow("Apple’s developer tools");
+      expect(rustVersion).not.toHaveBeenCalled();
+    }
     expect(confirm).not.toHaveBeenCalled();
   } finally {
     vi.resetModules();
