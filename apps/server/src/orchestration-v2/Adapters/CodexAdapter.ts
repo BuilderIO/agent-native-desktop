@@ -3202,19 +3202,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             withAppServerDeadline("config/read"),
           );
         // Desktop's PostHog sign-in covers Codex too, through a loopback proxy it keeps open.
+        const withDesktopMcpServers = (mcpServerNames: CodexMcpServerNames) =>
+          Effect.promise(() => readPosthogMcpEndpoint(serverConfig.stateDir)).pipe(
+            Effect.map((posthogMcpUrl) =>
+              posthogMcpUrl === undefined ? { mcpServerNames } : { mcpServerNames, posthogMcpUrl },
+            ),
+          );
         const readMcpServers = (
           cwd: string | null | undefined,
           threadId: string | null | undefined,
-        ) =>
-          readMcpServerNames(cwd, threadId).pipe(
-            Effect.zipWith(
-              Effect.promise(() => readPosthogMcpEndpoint(serverConfig.stateDir)),
-              (mcpServerNames, posthogMcpUrl) =>
-                posthogMcpUrl === undefined
-                  ? { mcpServerNames }
-                  : { mcpServerNames, posthogMcpUrl },
-            ),
-          );
+        ) => readMcpServerNames(cwd, threadId).pipe(Effect.flatMap(withDesktopMcpServers));
         // An administrator can allow servers by command, which Codex sees only if it starts them.
         const unmanaged = yield* Effect.cached(
           ensureInitialized.pipe(
@@ -9957,7 +9954,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   eagerCompaction: turnInput.runtimePolicy.eagerCompaction === true,
                   threadId: turnInput.threadId,
                   mcpSession: reloadedSession,
-                  mcpServerNames,
+                  ...(yield* withDesktopMcpServers(mcpServerNames)),
+                  connectorOverrides: yield* readConnectorOverrides(),
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));

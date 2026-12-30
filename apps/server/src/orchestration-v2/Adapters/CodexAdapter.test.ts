@@ -37,6 +37,7 @@ import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { CodexSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 import { vi } from "vite-plus/test";
+import * as PosthogEndpoint from "../../mcp/PosthogMcpEndpoint.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -263,6 +264,24 @@ describe("CodexAdapter desktop smoke isolation", () => {
   });
 });
 
+const workspaceConnectorLayer = Layer.mergeAll(
+  layerAdapterTest,
+  ServerSettings.layerTest(),
+  Layer.succeed(
+    AgentNativeApps.AgentNativeApps,
+    makeAgentNativeApps({
+      list: () =>
+        ["mail", "calendar"].map((app) => ({
+          app,
+          name: "Renamed",
+          url: "https://example.invalid",
+          profileId: app,
+          mcpUrl: "https://example.invalid/mcp",
+        })),
+    }),
+  ),
+);
+
 describe("CodexAdapter workspace connectors", () => {
   it.effect.each([
     { listFails: false, cached: false },
@@ -361,27 +380,7 @@ describe("CodexAdapter workspace connectors", () => {
           [T3_THREAD_ENV_KEY]: threadId,
         });
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerAdapterTest,
-          ServerSettings.layerTest(),
-          Layer.succeed(
-            AgentNativeApps.AgentNativeApps,
-            makeAgentNativeApps({
-              list: () =>
-                ["mail", "calendar"].map((app) => ({
-                  app,
-                  name: "Renamed",
-                  url: "https://example.invalid",
-                  profileId: app,
-                  mcpUrl: "https://example.invalid/mcp",
-                })),
-            }),
-          ),
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(workspaceConnectorLayer)),
   );
 });
 
@@ -2755,6 +2754,11 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     "reloads a changed MCP command on the same Codex thread once background work ends",
     () =>
       Effect.gen(function* () {
+        const proxy = "http://127.0.0.1:4321/test/mcp";
+        const endpoint = vi
+          .spyOn(PosthogEndpoint, "readPosthogMcpEndpoint")
+          .mockResolvedValue(proxy);
+        yield* Effect.addFinalizer(() => Effect.sync(() => endpoint.mockRestore()));
         const scenario = "changed-mcp-command";
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const tools = (role: string) =>
@@ -2814,9 +2818,14 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                 yield* controller.completeTurn({ threadId, turnId, status: "completed" });
               }),
             onRequest: (method, _params, _ctrl, fallback) =>
-              method === "thread/backgroundTerminals/list"
-                ? Effect.succeed({ data: [{ processId: "4242" }], nextCursor: null })
-                : fallback(),
+              method === "app/list"
+                ? Effect.succeed({
+                    data: [{ id: "mail-from-list", name: "Gmail" }],
+                    nextCursor: null,
+                  })
+                : method === "thread/backgroundTerminals/list"
+                  ? Effect.succeed({ data: [{ processId: "4242" }], nextCursor: null })
+                  : fallback(),
           },
         });
         const id = nativeThreadId();
@@ -2852,13 +2861,19 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             "turn/start",
           ],
         );
+        assert.nestedPropertyVal(
+          requests[3]?.params,
+          "config.apps\\.mail-from-list\\.enabled",
+          false,
+        );
+        assert.nestedPropertyVal(requests[3]?.params, "config.mcp_servers\\.posthog.url", proxy);
         assert.include(requests[3]?.params, { threadId: id });
         assert.nestedPropertyVal(
           requests[3]?.params,
           "config.mcp_servers\\.notes.url",
           "http://127.0.0.1:43123/mcp/up/~sender",
         );
-      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+      }).pipe(Effect.scoped, Effect.provide(workspaceConnectorLayer)),
   );
 
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>
