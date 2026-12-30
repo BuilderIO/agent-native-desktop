@@ -1093,6 +1093,8 @@ export function enqueueGet(input: GetInput) {
         (accepted(entry)?.attemptId && !matchesInstall(entry, latest))
       )
         throw error;
+      if (entry.shared && entry.verified === undefined && isRepairError(error))
+        entry.repairError = error;
       fail(entry);
       if (
         !entry.chat ||
