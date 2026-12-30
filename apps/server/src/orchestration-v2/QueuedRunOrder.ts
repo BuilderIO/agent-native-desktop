@@ -36,38 +36,83 @@ const QUEUE_GAP = 2_000_000;
 export const lastQueuePosition = (runOrdinal: number): number => runOrdinal * QUEUE_GAP;
 
 /** The place of a steer that was never queued: behind the runs queued before it, in send order. */
-const steerQueuePosition = (afterRunOrdinal: number, itemOrdinal: number): number =>
+export const steerQueuePosition = (afterRunOrdinal: number, itemOrdinal: number): number =>
   (afterRunOrdinal + 0.5) * QUEUE_GAP + (itemOrdinal % 1_000_000);
 
 const positionOf = (run: OrchestrationV2Run): number => run.queuePosition ?? run.ordinal;
 
-/** Desktop records zero for an explicit promotion. An unattended steer keeps its saved place. */
-export function followUpQueuePosition(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  promoted: OrchestrationV2Run | undefined,
-  afterRunOrdinal: number,
-  itemOrdinal: number,
-): number {
-  const saved = promoted?.queuePosition;
-  if (!promoted || saved == null) return steerQueuePosition(afterRunOrdinal, itemOrdinal);
-  if (afterRunOrdinal !== 0) return saved;
-  // A manual move ahead of this slot takes precedence. Do not jump over the block the user
-  // just ordered. Commands and earlier promotions already have places before the first run.
-  const reorderedAhead = runs.some(
-    (run) =>
-      run.status === "queued" &&
-      positionOf(run) >= lastQueuePosition(1) &&
-      positionOf(run) < saved &&
-      positionOf(run) !== lastQueuePosition(run.ordinal),
-  );
-  if (reorderedAhead) return saved;
-  // Overlapping promotions can be declined in either order. Use the original order of the
-  // queued messages, not the order in which the provider replies.
-  return Math.min(saved, steerQueuePosition(0, promoted.ordinal));
-}
-
 const byQueuePosition = (left: OrchestrationV2Run, right: OrchestrationV2Run): number =>
   positionOf(left) - positionOf(right) || left.ordinal - right.ordinal;
+
+/** Reserve a return slot when the user chooses Send now. Concurrent requests keep the
+ * order the user saw, even if the provider answers out of order. */
+export function reserveSteerPosition(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  moving: OrchestrationV2Run,
+  targetRunId: OrchestrationV2Run["id"],
+): ReadonlyArray<OrchestrationV2Run> {
+  const originalPosition = positionOf(moving);
+  const queued = new Set(runs.filter((r) => r.status === "queued").map((r) => r.userMessageId));
+  const active = runs.filter(
+    (r) =>
+      r.status === "queued" ||
+      (r.steerPromotion?.targetRunId === targetRunId && !queued.has(r.userMessageId)),
+  );
+  const next = active
+    .toSorted(byQueuePosition)
+    .find(
+      (r) =>
+        r.id !== moving.id &&
+        (r.steerPromotion === undefined || r.steerPromotion.originalPosition > originalPosition),
+    );
+  const changes =
+    next && positionOf(next) <= originalPosition ? moveQueuedRun(active, moving, next) : [];
+  const reserved = changes.find((r) => r.id === moving.id) ?? moving;
+  return [
+    ...changes.filter((r) => r.id !== moving.id),
+    {
+      ...reserved,
+      steerPromotion: { targetRunId, originalPosition },
+    },
+  ];
+}
+
+/** A drag takes precedence over requests still with the provider. Return those
+ * hidden messages to their old slots before placing the visible message. */
+export function reorderQueuedRun(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  moving: OrchestrationV2Run,
+  next: OrchestrationV2Run | undefined,
+): ReadonlyArray<OrchestrationV2Run> {
+  const restored = new Map<OrchestrationV2Run["id"], OrchestrationV2Run>();
+  const active = new Set(
+    runs
+      .filter((run) => run.status !== "cancelled" && run.status !== "queued")
+      .map((run) => run.id),
+  );
+  const visible = new Set(
+    runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+  );
+  const original = runs.flatMap((run) => {
+    if (!run.steerPromotion) return [run];
+    if (
+      run.status === "cancelled" &&
+      (!active.has(run.steerPromotion.targetRunId) || visible.has(run.userMessageId))
+    )
+      return [];
+    const { steerPromotion, ...rest } = run;
+    const entry = {
+      ...rest,
+      queuePosition: run.status === "queued" ? run.queuePosition : steerPromotion.originalPosition,
+    };
+    restored.set(run.id, entry);
+    return [entry];
+  });
+  for (const run of moveQueuedRun(original, restored.get(moving.id) ?? moving, next)) {
+    restored.set(run.id, run);
+  }
+  return [...restored.values()];
+}
 
 /** Moves a run in front of `next` (`"first"` for the front, `undefined` for the end). Returns changed runs. */
 export function moveQueuedRun(

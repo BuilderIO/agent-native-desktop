@@ -1020,6 +1020,10 @@ export const OrchestrationV2Run = Schema.Struct({
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
+  /** Send now reserves a place until a manual reorder supersedes it. */
+  steerPromotion: Schema.optional(
+    Schema.Struct({ targetRunId: RunId, originalPosition: PositiveInt }),
+  ),
   requestedAt: Schema.DateTimeUtc,
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),

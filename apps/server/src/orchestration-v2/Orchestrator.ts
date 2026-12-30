@@ -300,7 +300,9 @@ import {
   lastQueuePosition,
   moveQueuedRun,
   queuedRunsInDeliveryOrder,
-  followUpQueuePosition,
+  steerQueuePosition,
+  reserveSteerPosition,
+  reorderQueuedRun,
 } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -4780,12 +4782,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const afterRunOrdinal =
         steer?.steerFollowUpAfterRunOrdinal ??
         Math.max(...projection.runs.map((candidate) => candidate.ordinal));
-      const queuePosition = followUpQueuePosition(
-        projection.runs,
-        projection.runs.findLast((candidate) => candidate.userMessageId === message.id),
-        afterRunOrdinal,
-        item.ordinal,
-      );
+      const queuePosition =
+        projection.runs.findLast((candidate) => candidate.userMessageId === message.id)
+          ?.queuePosition ?? steerQueuePosition(afterRunOrdinal, item.ordinal);
       placed.push({ run, message, steer, afterRunOrdinal, queuePosition });
     }
     // Each requeue starts the queue once it commits, so earlier places go first.
@@ -8669,9 +8668,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: providerThread.id,
         providerInstanceId: targetRun.providerInstanceId,
       });
-      const messageRunOrdinals = input.projection.runs.flatMap((run) =>
-        run.userMessageId === input.messageId ? [run.ordinal] : [],
-      );
       yield* Ref.update(input.effects, (existing) => [
         ...existing,
         {
@@ -8685,16 +8681,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
             ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
-            // A message the server handed over and gets back keeps its send order, however often it
-            // was queued. One that was promoted on request already jumped the queue, so it runs next.
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
-              input.command.type === "queued-message.promote-to-steer" &&
-                input.command.unattended !== true
-                ? 0
-                : messageRunOrdinals.length === 0
-                  ? Math.max(...input.projection.runs.map((run) => run.ordinal))
-                  : Math.min(...messageRunOrdinals) - 1,
+              ...input.projection.runs.map((run) => run.ordinal),
             ),
           },
         } satisfies PendingOrchestrationEffectV2,
@@ -10605,14 +10594,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? { queueHeld: true }
           : {}),
         queuePosition:
-          command.steerFollowUpAfterRunOrdinal === undefined
-            ? (promotedRun?.queuePosition ?? lastQueuePosition(ordinal))
-            : followUpQueuePosition(
-                projection.runs,
-                promotedRun,
-                command.steerFollowUpAfterRunOrdinal,
-                existingItem?.ordinal ?? 0,
-              ),
+          promotedRun?.queuePosition ??
+          (command.steerFollowUpAfterRunOrdinal === undefined
+            ? lastQueuePosition(ordinal)
+            : steerQueuePosition(command.steerFollowUpAfterRunOrdinal, existingItem?.ordinal ?? 0)),
         requestedAt: promotedRun?.requestedAt ?? now,
         startedAt: null,
         completedAt: null,
@@ -15322,6 +15307,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
       });
     }
+    // Parked steers are dispatched again when the turn starts. Only the initial
+    // Send now command reserves priority, never an ordinary or automatic steer.
+    const reserve = Effect.gen(function* () {
+      if (command.unattended === true || queuedRun.steerWhenReadyRunId !== undefined)
+        return queuedRun;
+      const { runs } = yield* loadProjectionForCommand(command, ["runs"], {
+        runStatuses: ["queued", "cancelled"],
+      });
+      const changed = reserveSteerPosition(runs, queuedRun, command.targetRunId);
+      for (const run of changed) {
+        if (run.id === queuedRun.id) continue;
+        yield* emitEvent({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: run,
+        });
+      }
+      return changed.find((run) => run.id === queuedRun.id) ?? queuedRun;
+    });
     if (
       (target?.status === "preparing" ||
         target?.status === "starting" ||
@@ -15358,7 +15366,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: queuedRootNode.id,
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: { ...queuedRun, steerWhenReadyRunId: target.id },
+        payload: { ...(yield* reserve), steerWhenReadyRunId: target.id },
       });
       return;
     }
@@ -15370,7 +15378,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: {
-        ...queuedRun,
+        ...(yield* reserve),
         status: "cancelled",
         completedAt: now,
       },
@@ -15442,7 +15450,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     // Promoted runs are cancelled but keep their place until their steer is answered.
     const { runs } = yield* loadProjectionForCommand(command, ["runs"], {
-      runStatuses: ["queued", "cancelled"],
+      runStatuses: ["queued", "cancelled", "preparing", "starting", "running", "waiting"],
     });
     const { messages } = yield* loadProjectionForCommand(command, ["messages"], {
       messageIds: runs.flatMap((run) => (run.status === "queued" ? [run.userMessageId] : [])),
@@ -15500,7 +15508,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    for (const run of moveQueuedRun(runs, moving, withoutMoving[beforeIndex])) {
+    for (const run of reorderQueuedRun(runs, moving, withoutMoving[beforeIndex])) {
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
