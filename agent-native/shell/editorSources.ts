@@ -7,7 +7,7 @@ export const dbeaverComparePatchSha256 =
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
-  "09a0e7bf7b642319f691278c7bcf2ce88a9766c73d37a1f51a7b94a87a9a1673";
+  "069bcf79c96293c861b58eb0a0a5a1d620fa387399649c490ec42265e71fda8b";
 export const splitInboxPatchSha256 =
   "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
