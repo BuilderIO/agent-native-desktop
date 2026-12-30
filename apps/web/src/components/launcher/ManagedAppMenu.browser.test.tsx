@@ -98,13 +98,13 @@ it("explains the macOS password prompt on a pending rebuild with Keychain data",
     enabled: true,
     updatePending: true,
     keychainNotice:
-      "macOS may ask for your Mac login password once because the app was rebuilt with your mods. Only enter it in the macOS window.",
+      "After a rebuild with mods, macOS may ask for your keychain password, usually your Mac login password. Enter it only in the macOS window.",
   });
   await trigger().click();
   await expect
     .element(item("Update T3 (Custom)"))
     .toHaveAccessibleDescription(
-      /macOS may ask for your Mac login password once.*Only enter it in the macOS window/,
+      /macOS may ask for your keychain password.*Enter it only in the macOS window/,
     );
 });
 

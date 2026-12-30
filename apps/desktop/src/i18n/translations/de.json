@@ -232,7 +232,7 @@
   "3c444a014b6744ca": ["Installiere dies nur, wenn du @", ["account"], " vertraust. Dieser Code wurde nicht unabhängig geprüft. Community-Code kann jeden Teil der App ändern. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden."],
   "db7af60c99ab5b4a": "Installiere dies nur, wenn du der Person vertraust, die diese Datei geteilt hat. Dieser Code wurde nicht unabhängig geprüft. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden.",
   "3cdc82d6554f7846": "Weiter",
-  "664630a95642cf33": "macOS fragt eventuell einmal nach deinem Mac-Anmeldepasswort, weil die App mit deinen Mods neu erstellt wurde. Gib es nur im macOS-Fenster ein.",
+  "15f913e6b551c2f3": "Nach dem Neubau der App mit Mods fragt macOS eventuell nach deinem Schlüsselbundpasswort. Das ist meist dein Mac-Anmeldepasswort. Gib es nur im macOS-Fenster ein.",
   "6cc2f8bec5d5ada7": ["„", ["name"], "“ von GitHub installieren?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

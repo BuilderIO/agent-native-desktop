@@ -1468,7 +1468,7 @@ export function createSourceLauncher(
       const { m } = await import("../i18n/messages.ts");
       keychainNotice = m(
         msg(
-          "macOS may ask for your Mac login password once because the app was rebuilt with your mods. Only enter it in the macOS window.",
+          "After a rebuild with mods, macOS may ask for your keychain password, usually your Mac login password. Enter it only in the macOS window.",
         ),
       );
     }

@@ -232,7 +232,7 @@
   "3c444a014b6744ca": ["Instálalo solo si confías en @", ["account"], ". Este código no ha sido revisado de forma independiente. El código de la comunidad puede modificar cualquier parte de la app. Podría leer tus archivos, ejecutar comandos o enviar datos por internet."],
   "db7af60c99ab5b4a": "Instálalo solo si confías en la persona que compartió este archivo. Este código no ha sido revisado de forma independiente. Podría leer tus archivos, ejecutar comandos o enviar datos por internet.",
   "3cdc82d6554f7846": "Continuar",
-  "664630a95642cf33": "Es posible que macOS te pida una vez la contraseña de inicio de sesión del Mac porque la app se ha vuelto a compilar con tus mods. Escríbela solo en la ventana de macOS.",
+  "15f913e6b551c2f3": "Tras recompilar la app con mods, macOS puede pedirte la contraseña del llavero, que suele ser la de inicio de sesión del Mac. Escríbela solo en la ventana de macOS.",
   "6cc2f8bec5d5ada7": ["¿Instalar «", ["name"], "» desde GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
