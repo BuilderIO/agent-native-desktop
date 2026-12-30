@@ -8740,7 +8740,14 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     "runs native compaction and keeps its context watermark separate from billed usage",
     () =>
       Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
+        // Use the model's own window, independent of the developer's Claude settings.
+        const fs = yield* FileSystem.FileSystem;
+        const homePath = yield* fs.makeTempDirectoryScoped();
+        const cwd = yield* fs.makeTempDirectoryScoped();
+        const h = yield* makeClaudeHarness({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+          runtimePolicy: { cwd },
+        });
         const input = yield* h.buildTurnInput(" /COMPACT ", {
           modelSelection: {
             instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
