@@ -301,6 +301,25 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("adds the subagent owner index after Desktop launch notices only once", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 200 });
+      const previous = yield* history;
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      assert.deepStrictEqual(yield* history, [...previous, [201, "SubagentThreadIndex"]]);
+      const columns = yield* sql<{ name: string }>`
+        SELECT name FROM pragma_index_info('orchestration_v2_projection_subagents_id_thread_idx')
+        ORDER BY seqno
+      `;
+      assert.deepStrictEqual(
+        columns.map((row) => row.name),
+        ["subagent_id", "thread_id"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("preserves Desktop history and pending launch notices across restarts", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
