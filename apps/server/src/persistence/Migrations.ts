@@ -555,6 +555,11 @@ const migrationEntries = [
     "RefreshMultilineInlineCodeSearchText",
     () => import("./Migrations/198_RefreshMultilineInlineCodeSearchText.ts"),
   ],
+  [
+    199,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/199_SharedSessionSubagentIndexes.ts"),
+  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

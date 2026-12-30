@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
     hasRefusedServer: false,
+    note: null as string | null,
     run: vi.fn(async () => undefined),
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
     subscribe: (listener: () => void) => {
@@ -69,6 +70,7 @@ vi.mock("./useUpdateEverything", async () => {
         machines: [],
         restarts: [],
         run: mocks.run,
+        uncheckedProvidersNote: mocks.note,
       };
     },
   };
@@ -111,6 +113,7 @@ function setup(
 ) {
   mocks.isElectron = isElectron;
   mocks.update = update;
+  mocks.note = null;
   mocks.hasUpdates = hasUpdates;
   mocks.hasRefusedServer = hasRefusedServer;
   mocks.rows = rows;
@@ -191,8 +194,12 @@ describe("SidebarUpdatePill update everything", () => {
   it("starts the update on the first click instead of asking", async () => {
     mocks.run.mockClear();
     setup(null, { hasUpdates: true });
+    mocks.note = "Could not check for provider updates: Laptop";
     await using screen = await render(<SidebarUpdatePill />);
     const button = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(button).toHaveAttribute("aria-description", mocks.note);
+    await userEvent.hover(button);
+    await expect.element(page.getByText(mocks.note)).toBeVisible();
     await userEvent.click(button);
 
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
