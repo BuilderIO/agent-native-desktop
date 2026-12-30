@@ -50,6 +50,12 @@ describe("brand and upstream-URL guard (shell + shared packages)", () => {
         NodeFS.readFileSync(NodePath.join(REPO_ROOT, rel), "utf8")
           .split("\n")
           .forEach((line, index) => {
+            // Only the pinned Read aloud dependency may use this repository.
+            if (
+              rel === "packages/audio-cpp/src/runtime.ts" &&
+              line === 'export const AUDIO_CPP_RELEASE_REPOSITORY = "pingdotgg/audio.cpp";'
+            )
+              return;
             // Exact read-side protocol constant for PeerLinks sessions, never displayed.
             if (
               rel === "packages/client-runtime/src/accessMatrix.ts" &&
