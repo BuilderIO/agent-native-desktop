@@ -1,10 +1,20 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Probe isolated test executables without touching developer installations.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { intelMac } from "./MacToolReleases.ts";
 import { createT3BuildTools } from "./T3BuildTools.ts";
+
+const downloadSizes = new Map([
+  ["darwin-arm64", { all: 145_712_427, gitAndPnpm: 87_394_055 }],
+  ["darwin-x64", { all: 153_399_587, gitAndPnpm: 93_585_457 }],
+  ["linux-arm64", { all: 113_194_150, gitAndPnpm: 50_057_550 }],
+  ["linux-x64", { all: 158_312_715, gitAndPnpm: 94_456_765 }],
+]);
+const expected = downloadSizes.get(
+  `${HostProcess.Platform.defaultValue()}-${HostProcess.Architecture.defaultValue()}`,
+);
 
 it("keeps the Node 24 daemon runtime separate from Node 26 editors", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "node-tools-"));
@@ -57,7 +67,7 @@ it("requests consent before downloading tools and never extracts a mismatched re
     expect(confirm).toHaveBeenCalledWith({
       dependencies: true,
       tools: ["Git", "Node.js", "pnpm"],
-      downloadBytes: intelMac ? 153_399_587 : 145_712_427,
+      downloadBytes: expected?.all,
     });
     expect(request).not.toHaveBeenCalled();
     await expect(tools.command("git")).rejects.toThrow("finish setting up");
@@ -84,7 +94,7 @@ it("uses only compatible local tools and prompts for missing dependencies separa
   expect(confirm).toHaveBeenCalledWith({
     dependencies: false,
     tools: ["Git", "pnpm"],
-    downloadBytes: intelMac ? 93_585_457 : 87_394_055,
+    downloadBytes: expected?.gitAndPnpm,
   });
   await probe("git", "git version 2.38.0 (Apple Git)");
   await probe("pnpm", "12.26.0");
