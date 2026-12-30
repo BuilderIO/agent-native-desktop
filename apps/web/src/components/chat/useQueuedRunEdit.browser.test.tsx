@@ -1,15 +1,29 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DROPPED_APP_VIEW_NOTE } from "../../lib/appViewContext";
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  MessageId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
-import { ComposerContextId, type ComposerContextKind } from "@t3tools/contracts/composerContext";
+import {
+  ComposerContextId,
+  type ComposerContextKind,
+  type ElementContextRecord,
+  type PreviewAnnotationContextRecord,
+  type ReviewCommentContextRecord,
+  type TerminalContextRecord,
+} from "@t3tools/contracts/composerContext";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  environmentContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { toastManager } from "../ui/toast";
@@ -22,9 +36,10 @@ import {
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
 import {
   environmentContextReference,
+  previewAnnotationContextId,
+  responseContextRecord,
   threadContextReference,
 } from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
@@ -529,6 +544,7 @@ describe("useQueuedRunEdit", () => {
     expect(draft?.threadContexts).toEqual([thread]);
     expect(draft?.environmentContexts).toEqual([machine]);
     expect(draft?.appViewContexts).toEqual([mailItem]);
+    expect(requireHook(hook).canMoveEditToStash).toBe(true);
   });
 
   it("saves only the thread mentions and attachments still in the edited message", async () => {
@@ -685,6 +701,140 @@ describe("useQueuedRunEdit", () => {
     );
     // Saved, so the next send does not repeat the same state.
     expect(markDelivered).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the context a queued edit kept, edited or removed", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    const terminal: TerminalContextRecord = {
+      version: 1,
+      kind: "terminal",
+      contextId: ComposerContextId.make("terminal_term-1"),
+      label: "Terminal 1 lines 1-3",
+      terminalId: "term-1",
+      terminalLabel: "Terminal 1",
+      lineStart: 1,
+      lineEnd: 3,
+      text: "FAIL src/foo.test.ts",
+    };
+    const comment: ReviewCommentContextRecord = {
+      version: 1,
+      kind: "review-comment",
+      contextId: ComposerContextId.make("review-comment_rev-1"),
+      label: "app.ts L10",
+      sectionId: "file:src/app.ts",
+      sectionTitle: "File comment",
+      filePath: "src/app.ts",
+      startIndex: 9,
+      endIndex: 9,
+      rangeLabel: "L10",
+      text: "Check null case",
+      diff: "return value;",
+    };
+    const screenshot = {
+      type: "image" as const,
+      id: ChatAttachmentId.make("server-shot-1"),
+      name: "annotation.png",
+      mimeType: "image/png",
+      sizeBytes: 120,
+    };
+    const { type: _type, id: attachmentId, ...image } = screenshot;
+    const screenshotRecord = {
+      ...image,
+      version: 1 as const,
+      kind: "image" as const,
+      contextId: ComposerContextId.make("image_ann-1"),
+      label: screenshot.name,
+      attachmentId,
+    };
+    // An older record: it counts selected elements whose details it does not hold.
+    const annotation: PreviewAnnotationContextRecord = {
+      version: 1,
+      kind: "preview-annotation",
+      contextId: ComposerContextId.make("preview-annotation_ann-1"),
+      label: "Align button",
+      annotationId: "ann-1",
+      pageUrl: "http://localhost:3000/settings",
+      pageTitle: "Settings",
+      comment: "Align button",
+      targetSummary: "2 selected elements, 1 marked region",
+      styleChanges: [],
+      screenshotContextId: screenshotRecord.contextId,
+    };
+    const element: ElementContextRecord = {
+      version: 1,
+      kind: "element",
+      contextId: ComposerContextId.make("element_legacy-1"),
+      label: "button",
+      pageUrl: "http://localhost:3000/settings",
+      pageTitle: "Settings",
+      tagName: "button",
+      selector: "button.save",
+      htmlPreview: "<button>Save</button>",
+      componentName: null,
+      source: null,
+      styles: "",
+    };
+    const reply = responseContextRecord({
+      citation: {
+        version: 1,
+        environmentId: ENV,
+        threadId: THREAD_A.threadId,
+        messageId: MessageId.make("message-prev"),
+        text: "Earlier answer",
+        start: 0,
+        end: 14,
+        prefix: "",
+        suffix: "",
+      },
+      itemId: TurnItemId.make("item-prev"),
+      subagents: [],
+    });
+    const messageId = MessageId.make("message-1");
+    const text = `${[reply, terminal, comment, annotation, element]
+      .map(formatInlineContextReference)
+      .join(" ")} please fix`;
+    const records = [terminal, comment, screenshotRecord, annotation, element, reply];
+    await using _screen = await render(
+      view(THREAD_A, "queued", hook, [{ id: messageId, text, context: { version: 1, records } }]),
+    );
+    await act(() =>
+      requireHook(hook).beginEdit({ runId: RUN, messageId, text, attachments: [screenshot] }),
+    );
+    const target = requireHook(hook).draftTarget;
+    await act(() => {
+      const store = useComposerDraftStore.getState();
+      store.setTerminalContexts(target, []);
+      store.setReplyTo(target, null);
+      store.setReviewComments(
+        target,
+        store
+          .getComposerDraft(target)!
+          .reviewComments.map((entry) => ({ ...entry, text: "Updated" })),
+      );
+    });
+    const draft = useComposerDraftStore.getState().getComposerDraft(target)!;
+    await requireHook(hook).saveEdit({ ...savedContent(draft.prompt), ...draft }, () => {});
+
+    const upgradedElement = {
+      kind: "preview-annotation",
+      contextId: previewAnnotationContextId("legacy-1"),
+      elements: [expect.objectContaining({ selector: "button.save" })],
+    };
+    expect(draft.prompt).toContain(upgradedElement.contextId);
+    const savedRecords = [
+      screenshotRecord,
+      expect.objectContaining({ kind: "review-comment", text: "Updated" }),
+      annotation,
+      expect.objectContaining(upgradedElement),
+    ];
+    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          edit: expect.objectContaining({ context: { version: 1, records: savedRecords } }),
+        }),
+      }),
+    );
   });
 
   it("keeps an open edit when the user leaves the thread and comes back", async () => {

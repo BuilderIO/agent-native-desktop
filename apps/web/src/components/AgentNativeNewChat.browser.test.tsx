@@ -8,7 +8,7 @@ import { registerMenuAction } from "../shortcuts/dispatcher";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { useUiStateStore } from "../uiStateStore";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 import Sidebar from "./Sidebar";
 import { SidebarProvider } from "./ui/sidebar";
 
