@@ -2,7 +2,7 @@ import { verifyDesktopCompanion } from "../../scripts/lib/desktop-companion.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { adHocProductName, brand, replacements } from "./brand.ts";
+import { adHocProductName, brand, isBrandTextFile, replacements } from "./brand.ts";
 
 const assetDir = NodePath.join(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "assets");
 const isNotice = (p: string) =>
@@ -103,8 +103,9 @@ export async function transformStage(root: string) {
         continue;
       }
       if (!entry.isFile() || !textFile.test(rel) || rel.endsWith(".map")) continue;
-      let text = await NodeFSP.readFile(full, "utf8");
-      if (text.includes("\0")) continue;
+      const data = await NodeFSP.readFile(full);
+      if (!isBrandTextFile(rel, data)) continue;
+      let text = data.toString("utf8");
       const before = text;
       // Preserve exact credit even when embedded in a bundle.
       const credit = "Copyright (c) 2026 T3 Tools Inc.";

@@ -1,3 +1,5 @@
+import { isUtf8 } from "node:buffer";
+
 export const brand = {
   name: "Agent-Native",
   appId: "com.agentnative.app",
@@ -26,3 +28,9 @@ export const replacements: readonly (readonly [string, string])[] = [
   ["T3 Code Web", "Agent-Native Web"],
   ["T3 Code", brand.name],
 ];
+
+// Minified JavaScript can contain literal NUL separators in strings and template literals.
+// Never rewrite an invalid UTF-8 payload or a binary plist.
+export function isBrandTextFile(path: string, data: Buffer) {
+  return isUtf8(data) && (!data.includes(0) || /\.[cm]?js$/i.test(path));
+}
