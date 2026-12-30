@@ -1404,6 +1404,8 @@ export function createSourceLauncher(
   const standaloneRoot = standaloneDataRoot();
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   let standaloneRetry: NodeJS.Timeout | undefined;
+  const standaloneSyncError =
+    "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
   // An idle retry can overlap another commit. Stage one bundle at a time
   // and resolve the saved edition only when this request reaches the front.
   let standaloneSync = Promise.resolve();
@@ -1439,6 +1441,7 @@ export function createSourceLauncher(
       });
       relaunched = "relaunched" in result && result.relaunched === true;
       await writeT3StandaloneConfig(standaloneRoot, { clientDir });
+      if (updateError === standaloneSyncError) updateError = undefined;
       clearTimeout(standaloneRetry);
       standaloneRetry = undefined;
     });
@@ -1467,8 +1470,7 @@ export function createSourceLauncher(
       await syncStandalone(relaunch);
     } catch {
       if (standaloneRetry || disposed) return;
-      updateError =
-        "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
+      updateError = standaloneSyncError;
       reportReplay("failed");
     }
   };

@@ -23,7 +23,18 @@ const background = vi.hoisted(() => ({
 }));
 vi.mock("./backgroundAction", () => background);
 
-const chat = vi.hoisted(() => ({ messageId: "", opened: vi.fn(async () => {}) }));
+const chat = vi.hoisted(() => ({
+  messageId: "",
+  opened: vi.fn(async () => {}),
+  active: "",
+  next: "",
+  shell: () => ({
+    projectId: "scratch",
+    runtimeMode: "auto",
+    modelSelection: { instanceId: "scripted", model: "local" },
+    runtime: chat.active ? { status: "running", activeRunId: chat.active } : null,
+  }),
+}));
 vi.mock("./library", () => ({
   useLibrary: () => ({ tabs: [] }),
   editionTabs: () => [],
@@ -76,24 +87,27 @@ vi.mock("gt-react", async (load) => ({
   useMessages: () => (text: string) => text,
 }));
 vi.mock("~/lib/connectAi", () => ({ requestConnectAi: vi.fn() }));
-vi.mock("~/state/entities", () => ({
-  readThreadShell: () => ({
-    projectId: "scratch",
-    runtimeMode: "auto",
-    modelSelection: { instanceId: "scripted", model: "local" },
-  }),
-}));
+vi.mock("~/state/entities", () => ({ readThreadShell: chat.shell }));
 vi.mock("~/state/threads", () => ({
   environmentThreadShells: { threadShellAtom: () => "shell" },
   environmentThreadDetails: { quietThreadAtom: () => "details" },
 }));
 vi.mock("~/rpc/atomRegistry", () => ({
   appAtomRegistry: {
-    get: () => ({
-      projection: {
-        runs: [{ id: "run", userMessageId: chat.messageId, status: "completed" }],
-      },
-    }),
+    subscribe: (atom: string, notify: (value: unknown) => void) => {
+      expect(atom).toBe("shell");
+      chat.active = chat.next;
+      notify(chat.shell());
+      return () => {};
+    },
+    get: (atom: string) =>
+      atom === "shell"
+        ? chat.shell()
+        : {
+            projection: {
+              runs: [{ id: "run", userMessageId: chat.messageId, status: "completed" }],
+            },
+          },
   },
 }));
 vi.mock("~/composerDraftStore", () => ({
@@ -155,7 +169,7 @@ async function desktopInstaller() {
   return { createReviewedInstaller, ReviewedConflict };
 }
 
-it.each(["installed", "missing", "partial", "dependencies"])(
+it.each(["installed", "missing", "partial", "dependencies", "superseded"])(
   "dispatches all three selected mods in one turn and checks %s receipts",
   async (outcome) => {
     chat.opened.mockClear();
@@ -172,6 +186,7 @@ it.each(["installed", "missing", "partial", "dependencies"])(
       canUndo: false,
     }));
     const blocked = items[2]!;
+    const needsSetup = outcome === "dependencies" || outcome === "superseded";
 
     const admitted = Promise.withResolvers<void>();
     const startBuild = Promise.withResolvers<void>();
@@ -181,7 +196,7 @@ it.each(["installed", "missing", "partial", "dependencies"])(
       freeBytes: async () => 20e9,
       prepare: async () => {
         await startBuild.promise;
-        if (outcome === "dependencies") throw new Error("Missing build dependency");
+        if (needsSetup) throw new Error("Missing build dependency");
       },
       async apply(_, { patches }) {
         const ids = patches.map((patch) => patch.id);
@@ -274,11 +289,26 @@ it.each(["installed", "missing", "partial", "dependencies"])(
       expect(new Set(attempts.values()).size).toBe(items.length);
       startBuild.resolve();
       await native.idle(appId);
+      // The tool turn has completed in thread detail, but its shell update arrives later.
+      chat.active = needsSetup ? "run" : "";
+      chat.next = outcome === "superseded" ? "user" : "";
       await refresh();
       await Promise.all(results);
-      expect(batches).toEqual(outcome === "dependencies" ? [] : [items.map((row) => row.id)]);
-      for (const item of items) expect(JSON.stringify(start.mock.calls[0])).toContain(item.name);
+      expect(batches).toEqual(needsSetup ? [] : [items.map((row) => row.id)]);
+      if (outcome === "superseded") {
+        expect(start).not.toHaveBeenCalled();
+        expect(actions).toEqual([]);
+        for (const item of items) {
+          const job = modJobStore.list().find((job) => job.items[0]?.id === item.id);
+          expect(job).toMatchObject({
+            status: "failed",
+            repair: { phase: "failed", kind: "stopped" },
+          });
+        }
+        return;
+      }
       expect(start).toHaveBeenCalledTimes(outcome === "installed" ? 1 : 2);
+      for (const item of items) expect(JSON.stringify(start.mock.calls[0])).toContain(item.name);
       if (outcome === "partial" || outcome === "missing") {
         expect(start.mock.calls[1]?.[0].input).toMatchObject({
           threadId: "install",
@@ -316,6 +346,8 @@ it.each(["installed", "missing", "partial", "dependencies"])(
       }
       expect(chat.opened).not.toHaveBeenCalled();
     } finally {
+      chat.active = "";
+      chat.next = "";
       startBuild.resolve();
       await native.close();
       vi.unstubAllGlobals();
