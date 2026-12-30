@@ -306,6 +306,11 @@ describe("createNativeExternalApps", () => {
     await NodeFSP.writeFile(receipt, "");
     await createFakeBundle(app, "handy", "0.10.2");
     expect(await apps.launch("handy")).toMatchObject({ version: "0.10.3", running: true });
+    const started = owner;
+    owner = started + ":accessibility";
+    expect((await apps.status("handy")).handyNeedsAccessibility).toBe(true);
+    owner = started;
+    expect((await apps.status("handy")).handyNeedsAccessibility).toBeUndefined();
     owner = "idle";
     expect((await apps.status("handy")).version).toBe("0.10.3");
     expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.3");

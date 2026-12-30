@@ -64,7 +64,9 @@ const renderStore = () =>
     </GTProvider>,
   );
 
-it("shows where earlier Handy files remain after a rollback", async () => {
+it("shows earlier Handy files and refreshes the permission hint when returning to the Store", async () => {
+  let running = false;
+  let blocked = false;
   const app = editors.find((entry) => entry.id === "handy")!;
   source.mockReset().mockImplementation(async ({ id }) =>
     id === app.id
@@ -76,7 +78,8 @@ it("shows where earlier Handy files remain after a rollback", async () => {
             verified: true,
             source: "managed",
             version: "0.10.3",
-            running: false,
+            running,
+            handyNeedsAccessibility: blocked,
             earlierLibrary: true,
             mods: [],
             enabledMods: [],
@@ -97,6 +100,15 @@ it("shows where earlier Handy files remain after a rollback", async () => {
     await expect
       .element(screen.getByRole("button", { name: "Open Handy", exact: true }))
       .toBeEnabled();
+    const hint = screen.getByText(/If you already allowed Accessibility/);
+    await expect.element(hint).not.toBeInTheDocument();
+    running = true;
+    blocked = true;
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(hint).toBeVisible();
+    blocked = false;
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(hint).not.toBeInTheDocument();
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
