@@ -1,7 +1,7 @@
 import { AppToolDisclosure } from "./AppToolDisclosure";
 export { AppToolDisclosure } from "./AppToolDisclosure";
-import { T, Var, useGT } from "gt-react";
-import { useMessages } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
+import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { providerErrorPresentation } from "@t3tools/client-runtime/work-log/presentation";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -627,7 +627,9 @@ const RawV2ItemInspector = memo(function RawV2ItemInspector(props: V2ItemInspect
           output={outputState.output ?? (outputState.empty ? item.summary : null)}
         />
       ) : null}
-      {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
+      {item.type === "system_notice" ? (
+        <StructuredValue value={systemNoticeLabel(item.message, m)} />
+      ) : null}
       {item.type === "error" ? (
         <StructuredValue value={providerErrorPresentation(item, m, locale).detail} />
       ) : null}
