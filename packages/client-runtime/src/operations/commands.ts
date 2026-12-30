@@ -50,6 +50,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { setBackgroundUse } from "../connection/backgroundUse.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   currentSession,
@@ -439,14 +440,25 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   A,
   E,
   R,
->(attempt: Effect.Effect<A, E, R>, maxResends = MAX_LOST_TRANSPORT_RESENDS) {
+>(
+  attempt: Effect.Effect<A, E, R>,
+  kind: "command" | "read" = "command",
+  maxResends = MAX_LOST_TRANSPORT_RESENDS,
+) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
     if (!isLostTransportCause(exit.cause) || resends >= maxResends) return yield* exit;
-    const replacement = yield* nextSession(supervisor, attemptSession);
+    // Leaving a phone app must not hold back a message that was lost with its socket.
+    const resend = Symbol("resend");
+    const usedBy = kind === "command" ? [supervisor.target.environmentId] : [];
+    const replacement = yield* Effect.acquireUseRelease(
+      Effect.sync(() => setBackgroundUse(resend, usedBy)),
+      () => nextSession(supervisor, attemptSession),
+      () => Effect.sync(() => setBackgroundUse(resend, [])),
+    );
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
@@ -473,7 +485,7 @@ const sendTurnRequest = Effect.fn("EnvironmentCommands.sendTurnRequest")(functio
         ),
     }),
   );
-  return yield* resend ? resendAfterSocketLoss(attempt, maxResends) : attempt;
+  return yield* resend ? resendAfterSocketLoss(attempt, "command", maxResends) : attempt;
 });
 
 // Checking a thread's items on every update costs too much for a send whose reply is on time.
