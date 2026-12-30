@@ -219,8 +219,18 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
-      - name: Retry dependency setup
+      - id: setup-retry
+        name: Retry dependency setup
         if: steps.setup.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+      # A runner that loses DNS (cache restore ENOTFOUND) can burn both attempts
+      # minutes apart; one more attempt after that blip is cheaper than a rerun.
+      - name: Retry dependency setup again
+        if: steps.setup-retry.outcome == 'failure'
         timeout-minutes: 10
         uses: ./.github/actions/setup-ci-deps
         with:
