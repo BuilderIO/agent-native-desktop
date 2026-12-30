@@ -7,6 +7,7 @@ import {
   usageAccessAgentKeys,
   usageAccessAgents,
   type UsageAccessPrompt,
+  usageAccessDisclosure,
   usageAccessReadsLabel,
 } from "@t3tools/client-runtime/state/usage-access";
 import { msg } from "gt-i18n";
@@ -73,7 +74,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
           {m(msg("Show agent usage?"))}
         </Text>
         <Text fontSize={16} color={theme.muted} textAlign="center" numberOfLines={0}>
-          {m(msg("Pick the agents whose usage Agent-Native may read."))}
+          {usageAccessDisclosure(m)}
         </Text>
       </View>
       <GroupedSection separated footer={m(msg("You can change this in Settings → Providers."))}>

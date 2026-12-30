@@ -49,6 +49,8 @@ it("says what each agent's access reads and saves only the agents left on", asyn
       <UsageAccessQuestion prompts={[prompt("claudeAgent"), prompt("codex")]} />
     </RegistryContext.Provider>,
   );
+  await expect.element(screen.getByText(/sends usage totals to this app/)).toBeVisible();
+  await expect.element(screen.getByText(/check limits with the provider/)).toBeVisible();
   await expect.element(screen.getByText("Session history and sign-in")).toBeVisible();
   await expect.element(screen.getByText("Session history", { exact: true })).toBeVisible();
 
