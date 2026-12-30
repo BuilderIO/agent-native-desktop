@@ -145,6 +145,27 @@ describe("manageApp", () => {
         reopenBlocked: true,
       });
       expect(mocks.source).toHaveBeenLastCalledWith({ action: "standaloneOpen", background: true });
+      mocks.source
+        .mockResolvedValueOnce({ enabled: true, updatePending: true })
+        .mockResolvedValueOnce({ enabled: true })
+        .mockResolvedValueOnce({ enabled: true, updatePending: true, reopenBlocked: true });
+      expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
+        status: "busy",
+        reopenBlocked: true,
+      });
+    });
+
+    it("preserves a Mac sync refusal without the Electron wrapper", async () => {
+      const message = "Quit T3 (Custom) before updating its Mac app.";
+      mocks.source
+        .mockResolvedValueOnce({ enabled: true, updatePending: true })
+        .mockRejectedValueOnce(
+          new Error(`Error invoking remote method 'desktop:launcher-source': Error: ${message}`),
+        );
+      expect(await manageApp({ target: "mac_app", action: "update" })).toMatchObject({
+        status: "failed",
+        message,
+      });
     });
 
     it("never updates an app that is not installed", async () => {

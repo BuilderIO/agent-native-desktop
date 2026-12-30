@@ -334,11 +334,13 @@ function run([pid, bundle, executable, identifier]) {
 }`;
 
 async function bundleProcesses(appPath: string) {
-  const { stdout } = await execFile("/bin/ps", ["-axww", "-o", "pid=,comm="], { timeout: 5000 });
+  const { stdout } = await execFile("/bin/ps", ["-axww", "-o", "pid=,ppid=,comm="], {
+    timeout: 5000,
+  });
   return stdout.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(.+)$/.exec(line);
-    return match && match[2]!.startsWith(appPath + "/Contents/")
-      ? [{ pid: match[1]!, executable: match[2]! }]
+    const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+    return match && match[3]!.startsWith(appPath + "/Contents/")
+      ? [{ pid: match[1]!, parent: match[2]!, executable: match[3]! }]
       : [];
   });
 }
@@ -351,7 +353,10 @@ async function quitForReplacement(
   const processes = await bundleProcesses(appPath);
   if (processes.length === 0) return false;
   const executable = NodePath.join(appPath, "Contents", "MacOS", "T3 (Custom)");
-  const owners = processes.filter((row) => row.executable === executable);
+  // The app also runs its server as a child with the same executable. Wait for
+  // both to exit, but only ask the parent application to quit.
+  const candidates = processes.filter((row) => row.executable === executable);
+  const owners = candidates.filter((row) => !candidates.some((other) => other.pid === row.parent));
   if (owners.length !== 1 || info.CFBundleExecutable !== "T3 (Custom)" || !canRelaunch?.())
     throw new Error("Quit T3 (Custom) before updating its Mac app.");
   await execFile(
@@ -367,7 +372,11 @@ async function quitForReplacement(
       standaloneBundleId,
     ],
     { timeout: 5000 },
-  );
+  ).catch((cause: unknown) => {
+    throw new Error("Could not quit the running T3 app. Quit T3 (Custom) and try again.", {
+      cause,
+    });
+  });
   // Termination is asynchronous and Electron helpers may outlive the main window.
   for (let attempt = 0; attempt < 50; attempt++) {
     if (!(await bundleProcesses(appPath)).length) return true;

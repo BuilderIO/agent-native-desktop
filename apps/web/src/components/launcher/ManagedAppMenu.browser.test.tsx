@@ -194,6 +194,20 @@ it("keeps the update chat reachable while T3 waits for the Mac app agent", async
   );
 });
 
+it("shows the Mac update failure returned by the background action", async () => {
+  await using _view = await setup("t3", { installed: true, onDesktop: false });
+  const message = "Quit T3 (Custom) before updating its Mac app.";
+  mocks.action.mockResolvedValueOnce({ status: "failed", message });
+  await trigger().click();
+  await item("Update T3 (Custom)").click();
+  await menuClosed();
+  expect(mocks.toast).toHaveBeenCalledWith({
+    type: "error",
+    title: "Could not update the Mac app",
+    description: message,
+  });
+});
+
 it("distinguishes a pending Mac update from an active session waiting for idle", async () => {
   await using _view = await setup("t3");
   let blocked = false;
