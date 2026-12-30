@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { type ResizableWidthHandlers, useResizableWidth } from "./useResizableWidth";
+import { THREAD_MAIN_CONTENT_MIN_WIDTH } from "../components/threadSidebarWidth";
 import { observeResize } from "../lib/observeResize";
 
 export interface PreviewPanelInlineSize {
@@ -37,32 +38,58 @@ export function usePreviewPanelInlineSize(
   const [maxWidth, setMaxWidth] = useState(() =>
     getPreviewPanelMaxWidth(initialRowWidth, container ? initialRowWidth : undefined),
   );
-  const { width, handlers } = useResizableWidth({
-    storageKey: options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY,
-    defaultWidth:
-      options.defaultWidth ??
-      (options.primary === true
-        ? Math.max(
-            PREVIEW_PANEL_DEFAULT_WIDTH,
-            Math.round(rowWidth * PREVIEW_PANEL_PRIMARY_DEFAULT_FRACTION),
-          )
-        : PREVIEW_PANEL_DEFAULT_WIDTH),
+  const [comfortableWidth, setComfortableWidth] = useState(Infinity);
+  const storageKey = options.widthStorageKey ?? PREVIEW_PANEL_WIDTH_STORAGE_KEY;
+  const primary = options.primary === true;
+  // Resize may shrink the default, but changing panels starts a fresh measurement.
+  const nextDefaultWidth =
+    options.defaultWidth ??
+    (primary
+      ? Math.max(
+          PREVIEW_PANEL_DEFAULT_WIDTH,
+          Math.round(rowWidth * PREVIEW_PANEL_PRIMARY_DEFAULT_FRACTION),
+        )
+      : PREVIEW_PANEL_DEFAULT_WIDTH);
+  const [panel, setPanel] = useState({ storageKey, primary, defaultWidth: nextDefaultWidth });
+  if (
+    panel.storageKey !== storageKey ||
+    panel.primary !== primary ||
+    nextDefaultWidth < panel.defaultWidth
+  ) {
+    setPanel({ storageKey, primary, defaultWidth: nextDefaultWidth });
+  }
+  const { defaultWidth } = panel;
+  const { width, keepWidth, handlers } = useResizableWidth({
+    storageKey,
+    defaultWidth,
     minWidth,
     maxWidth,
+    // The browser is the main surface. Only a secondary panel reserves a full chat column.
+    softMaxWidth: primary ? undefined : Math.max(defaultWidth, comfortableWidth),
     edge: "left",
   });
   const observeRow = (host: HTMLElement) => {
     const row = enabled ? (container === undefined ? host.parentElement : container) : null;
     // The panel's own window: a thread pop-out has its own width.
     const view = host.ownerDocument.defaultView ?? window;
-    // Only the derived cap is stored: the row resizes every frame of a sidebar
-    // drag, but an unchanged cap skips re-rendering the owner.
+    // Only the derived caps are stored: the row resizes every frame of a sidebar
+    // drag, but unchanged caps skip re-rendering the owner.
     let rowWidth: number | undefined;
+    let viewportWidth = Infinity;
     const updateMaxWidth = () => {
-      setMaxWidth(getPreviewPanelMaxWidth(view.innerWidth, rowWidth));
+      viewportWidth = view.innerWidth;
+      const nextMaxWidth = getPreviewPanelMaxWidth(viewportWidth, rowWidth);
+      setMaxWidth(nextMaxWidth);
+      if (rowWidth === undefined) return;
+      // Past the hard cap it changes nothing.
+      setComfortableWidth(
+        Math.min(nextMaxWidth, Math.floor(rowWidth) - THREAD_MAIN_CONTENT_MIN_WIDTH),
+      );
     };
     let frame = 0;
     const onResize = () => {
+      // Runs before the wider row is measured, while the old width is still rendered.
+      if (view.innerWidth > viewportWidth) keepWidth();
       if (frame !== 0) return;
       frame = view.requestAnimationFrame(() => {
         frame = 0;

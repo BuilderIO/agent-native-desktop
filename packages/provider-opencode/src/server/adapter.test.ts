@@ -1091,6 +1091,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
                   },
                 },
           );
+          if (scenario === "global error during retry") {
+            // A sessionless error can't stop the pending retry or make it start early.
+            assert.isEmpty(harness.eventsOf("turn.terminal"));
+            assert.deepEqual(sent, [selected]);
+          }
           yield* TestClock.adjust("5 seconds");
         } else if (scenario === "no assistant") {
           yield* push(
@@ -1112,9 +1117,14 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         } else {
           yield* finishRefusal(0);
         }
-        const succeeds = ["success", "twice", "queued", "no assistant", "slow cleanup"].includes(
-          scenario,
-        );
+        const succeeds = [
+          "success",
+          "twice",
+          "queued",
+          "no assistant",
+          "slow cleanup",
+          "global error during retry",
+        ].includes(scenario);
         if (succeeds || scenario === "exhausted") {
           assert.deepEqual(
             sent,
@@ -1718,6 +1728,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         yield* o.push(
           ev.user(o.promptIds[0]!),
           ev.status("busy"),
+          // OpenCode reports a skipped skill without a session.
+          {
+            type: "session.error",
+            properties: { error: { name: "UnknownError", data: { message: "Bad SKILL.md" } } },
+          },
           ev.error("ContextOverflowError", { message: "maximum context length exceeded" }),
           ev.compacted(),
           ev.status("busy"),
@@ -1749,6 +1764,12 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
                 ev.asst("assistant", "root", pid),
                 ev.step("one"),
                 ev.step("two"),
+                ev.step("empty", "assistant", {
+                  input: 0,
+                  output: 0,
+                  reasoning: 0,
+                  cache: { read: 0, write: 0 },
+                }),
                 {
                   type: "message.part.removed",
                   properties: { sessionID: "root", messageID: "assistant", partID: "one" },

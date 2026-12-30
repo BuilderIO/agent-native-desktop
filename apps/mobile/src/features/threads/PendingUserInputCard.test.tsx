@@ -24,7 +24,10 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-reanimated", () => {
   const animation = { duration: () => ({ easing: () => ({}) }) };
   return {
-    default: { View: ({ children }: Children) => <div>{children}</div> },
+    default: {
+      View: ({ children }: Children) => <div>{children}</div>,
+      ScrollView: ({ children }: Children) => <div>{children}</div>,
+    },
     Easing: { out: () => () => 0, cubic: () => 0 },
     FadeInUp: animation,
     FadeOutDown: animation,
@@ -71,7 +74,7 @@ vi.mock("../../native/SelectableMarkdownText", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => null },
 }));
-vi.mock("../../state/entities", () => ({
+vi.mock("./useLiveThreadLinkLabels", () => ({
   useLiveThreadLinkLabels: (markdown: string) => markdown,
 }));
 vi.mock("../../state/server", () => ({

@@ -1776,7 +1776,7 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
     liveVersion === null && options?.fallbackToStale !== false
       ? yield* lastKnownProviderVersion(capabilities)
       : liveVersion;
-  // Only report a failed check when a version source was available.
+  // An install Agent-Native has no source to ask about was never checked, which is not a failure.
   const canCheck = Boolean(
     installerLatestVersionKey(capabilities) || npmFallbackPackage(capabilities),
   );

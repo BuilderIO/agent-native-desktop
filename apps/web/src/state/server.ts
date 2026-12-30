@@ -306,7 +306,7 @@ const environmentUncheckedProvidersAtom = Atom.family((environmentId: Environmen
   ).pipe(Atom.withLabel(`web-unchecked-providers:${environmentId}`)),
 );
 
-/** Updatable providers whose version check failed, grouped by environment. */
+/** Providers Agent-Native could update, by environment, whose latest version it could not look up. */
 export const uncheckedProvidersByEnvironmentAtom = Atom.make((get) => {
   const next = new Map<EnvironmentId, string>();
   for (const environmentId of get(environmentCatalog.catalogValueAtom).entries.keys()) {

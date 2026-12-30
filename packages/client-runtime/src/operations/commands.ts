@@ -50,6 +50,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { setBackgroundUse } from "../connection/backgroundUse.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   currentSession,
@@ -60,6 +61,7 @@ import {
   requestInSession,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import { EnvironmentThreads } from "../state/environmentThreads.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
 
 interface CommandMetadata {
@@ -438,14 +440,25 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
   A,
   E,
   R,
->(attempt: Effect.Effect<A, E, R>, maxResends = MAX_LOST_TRANSPORT_RESENDS) {
+>(
+  attempt: Effect.Effect<A, E, R>,
+  kind: "command" | "read" = "command",
+  maxResends = MAX_LOST_TRANSPORT_RESENDS,
+) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   for (let resends = 0; ; resends += 1) {
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
     if (!isLostTransportCause(exit.cause) || resends >= maxResends) return yield* exit;
-    const replacement = yield* nextSession(supervisor, attemptSession);
+    // Leaving a phone app must not hold back a message that was lost with its socket.
+    const resend = Symbol("resend");
+    const usedBy = kind === "command" ? [supervisor.target.environmentId] : [];
+    const replacement = yield* Effect.acquireUseRelease(
+      Effect.sync(() => setBackgroundUse(resend, usedBy)),
+      () => nextSession(supervisor, attemptSession),
+      () => Effect.sync(() => setBackgroundUse(resend, [])),
+    );
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
@@ -472,14 +485,53 @@ const sendTurnRequest = Effect.fn("EnvironmentCommands.sendTurnRequest")(functio
         ),
     }),
   );
-  return yield* resend ? resendAfterSocketLoss(attempt, maxResends) : attempt;
+  return yield* resend ? resendAfterSocketLoss(attempt, "command", maxResends) : attempt;
 });
 
-const dispatchMessage = (
+// Checking a thread's items on every update costs too much for a send whose reply is on time.
+const LATE_REPLY_DELAY = "1 second";
+
+const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(function* (
   command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
   resend: boolean,
   maxResends?: number,
-) => sendTurnRequest(dispatch(command), resend, maxResends);
+) {
+  const send = sendTurnRequest(dispatch(command), resend, maxResends);
+  if (command.deliveryIntent !== "steer" && command.deliveryIntent !== "auto") return yield* send;
+
+  // The host commits a native steer before the provider reads it. The run keeps
+  // its original message ID. A restart has no provider turn on its steering item.
+  const threads = yield* Effect.serviceOption(EnvironmentThreads);
+  if (Option.isNone(threads)) return yield* send;
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const ref = { environmentId: supervisor.target.environmentId, threadId: command.threadId };
+  const recorded = threads.value.changes(ref, { onlyIfOpen: true }).pipe(
+    Stream.filter(
+      (state) =>
+        state.status === "live" &&
+        Option.exists(state.data, (thread) =>
+          thread.turnItems.some(
+            (item) =>
+              item.type === "user_message" &&
+              item.threadId === command.threadId &&
+              item.messageId === command.messageId &&
+              item.inputIntent === "steer" &&
+              item.providerTurnId !== null &&
+              (item.status === "pending" || item.status === "completed"),
+          ),
+        ),
+    ),
+    Stream.runHead,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.never,
+        onSome: ({ sequence }) => Effect.succeed({ sequence }),
+      }),
+    ),
+    Effect.delay(LATE_REPLY_DELAY),
+  );
+  return yield* Effect.raceFirst(send, recorded);
+});
 
 const getProjection = (
   threadId: ThreadId,

@@ -17,5 +17,6 @@
     "*.tsx",
     "settings/**/*.ts",
     "settings/**/*.tsx"
-  ]
+  ],
+  "exclude": ["vite.config.ts"]
 }

@@ -172,6 +172,8 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     let scrollView = webView.scrollView
     let atTop = scrollView.contentOffset.y <= -scrollView.contentInset.top + 1
     scrollView.contentInset.top = topInset
+    // The scroll inset alone leaves fixed elements laid out for the full height, below the screen.
+    if #available(iOS 26.0, *) { webView.obscuredContentInsets.top = topInset }
     applyIndicatorInsets(to: webView)
     if atTop { scrollView.contentOffset.y = -topInset }
   }
@@ -181,8 +183,15 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   // After a failed load the webview may show no page or the previous one, so retry what failed.
   func reload() {
     guard let proxy else { return reloadPage() }
-    proxy.ensureListening { [weak self] _ in
-      self?.reloadPage()
+    proxy.ensureListening { [weak self] port in
+      guard let self else { return }
+      // A failed listener start may have given up the initial attachment callback.
+      if self.webView == nil {
+        self.proxyPort = port
+        self.attachWebView()
+      } else {
+        self.reloadPage()
+      }
     }
   }
 
@@ -331,8 +340,7 @@ private final class T3EnvironmentProxy {
   @MainActor static func removeUnpaired(_ paired: Set<String>) {
     for page in pages.allObjects {
       guard let mac = page.mac, !paired.contains(mac) else { continue }
-      page.listener?.stop()
-      for entry in page.views { entry.view?.revoke() }
+      page.revoke()
     }
   }
 
@@ -342,10 +350,18 @@ private final class T3EnvironmentProxy {
 
   @MainActor static func close(_ profile: String) {
     for page in pages.allObjects where page.profile == profile {
-      page.listener?.stop()
-      for entry in page.views { entry.view?.revoke() }
-      page.dataStore = nil
+      page.revoke()
     }
+  }
+
+  @MainActor private func revoke() {
+    // A delayed startup retry can retain the page across unpairing and foregrounding.
+    Self.pages.remove(self)
+    waiting.removeAll()
+    listener?.stop()
+    listener = nil
+    for entry in views { entry.view?.revoke() }
+    dataStore = nil
   }
 
   static func storeID(_ profile: String) -> UUID {
@@ -359,14 +375,12 @@ private final class T3EnvironmentProxy {
     -> T3EnvironmentProxy
   {
     if let proxy = proxies[environmentId] { return proxy }
-    // A real device can drop listening sockets while the app is suspended; the simulator never does.
-    foregroundObserver =
-      foregroundObserver
-      ?? NotificationCenter.default.addObserver(
-        forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-      ) { _ in
-        for proxy in Array(proxies.values) + pages.allObjects { proxy.ensureListening { _ in } }
-      }
+    // iOS can drop the listening socket during suspension while NWListener still reports ready.
+    foregroundObserver = foregroundObserver ?? NotificationCenter.default.addObserver(
+      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+    ) { _ in
+      for proxy in Array(proxies.values) + pages.allObjects { proxy.ensureListening(rebind: true) { _ in } }
+    }
     let proxy = T3EnvironmentProxy()
     proxy.profile = environmentId
     proxy.app = app
@@ -406,16 +420,15 @@ private final class T3EnvironmentProxy {
   }
 
   /// Starts the listener, or restarts it on its port if iOS tore it down.
-  func ensureListening(_ onReady: @escaping (UInt16) -> Void) {
-    if let port, listener?.isListening == true { return onReady(port) }
+  func ensureListening(rebind: Bool = false, _ onReady: @escaping (UInt16) -> Void) {
+    if !rebind, waiting.isEmpty, let port, listener?.isListening == true { return onReady(port) }
     waiting.append(onReady)
     guard waiting.count == 1 else { return }
     startListener(attempt: 0)
   }
 
   private func startListener(attempt: Int) {
-    listener?.stop()
-    let listener = T3SocksListener(app: app) { [weak self] completion in
+    let listener = self.listener ?? T3SocksListener(app: app) { [weak self] completion in
       T3TunnelAccess.shared.request(
         ask: { requestId in
           DispatchQueue.main.async {
@@ -431,23 +444,21 @@ private final class T3EnvironmentProxy {
     self.listener = listener
     listener.start(
       port: port,
-      onReady: { [weak self] port in DispatchQueue.main.async { self?.ready(port) } },
+      onReady: { [weak self] port in self?.ready(port) },
       onFailed: { [weak self, weak listener] in
-        DispatchQueue.main.async {
-          guard let self, let listener, self.listener === listener else { return }
-          if self.waiting.isEmpty { return self.ensureListening { _ in } }
-          // Startup failed before it was ready: try again shortly, then give the waiters up so
-          // a later reload starts over instead of queueing behind a listener that never came.
-          guard attempt < 4 else {
-            self.listener = nil
-            self.waiting = []
-            for entry in self.views { entry.view?.listenerFailed() }
-            return
-          }
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            guard self.listener === listener, !self.waiting.isEmpty else { return }
-            self.startListener(attempt: attempt + 1)
-          }
+        guard let self, let listener, self.listener === listener else { return }
+        if self.waiting.isEmpty { return self.ensureListening { _ in } }
+        // Startup failed before it was ready: try again shortly, then give the waiters up so
+        // a later reload starts over instead of queueing behind a listener that never came.
+        guard attempt < 4 else {
+          // The listener still owns connections accepted before the rebind.
+          self.waiting = []
+          for entry in self.views { entry.view?.listenerFailed() }
+          return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+          guard self.listener === listener, !self.waiting.isEmpty else { return }
+          self.startListener(attempt: attempt + 1)
         }
       }
     )

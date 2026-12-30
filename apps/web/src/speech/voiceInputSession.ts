@@ -1,9 +1,4 @@
 import {
-  beginAttachmentAddition,
-  endAttachmentAddition,
-  type AttachmentAddition,
-} from "@t3tools/client-runtime/state/attachments";
-import {
   postProcessEnvironmentTranscript,
   VoiceInputController,
   resolveVoiceInputState,
@@ -13,6 +8,11 @@ import {
   type VoiceInputFailure,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
+import {
+  type AttachmentAddition,
+  beginAttachmentAddition,
+  endAttachmentAddition,
+} from "@t3tools/client-runtime/state/attachments";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -292,8 +292,8 @@ export class VoiceInputSession {
       recorder: platform.recorder,
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
-        const attach = this.target?.attachRecording;
-        if (!attach) return null;
+        const owner = this.target;
+        if (!owner?.attachRecording) return null;
         return async (uri, { signal }) => {
           const addition = beginAttachmentAddition();
           try {
@@ -302,7 +302,11 @@ export class VoiceInputSession {
             signal.throwIfAborted();
             const wav = encodeSpeechWav(samples);
             // Another view can take over during each wait, so ask who holds the recording after it.
-            await (this.currentTarget()?.attachRecording ?? attach)(wav, addition);
+            const current = this.currentTarget();
+            if (!current?.attachRecording || current.ownerKey !== owner.ownerKey) {
+              throw translatableError(msg("This draft is no longer available."));
+            }
+            await current.attachRecording(wav, addition);
           } finally {
             endAttachmentAddition(addition);
           }
@@ -588,6 +592,11 @@ function activeRecording() {
       return session;
   }
   return null;
+}
+
+export function cancelRawRecordingMatching(matches: (ownerKey: string) => boolean): void {
+  const recording = activeRecording();
+  if (recording?.ownerKey && matches(recording.ownerKey)) recording.cancel();
 }
 
 export function useRetainedVoiceInputSession(input: {

@@ -26,6 +26,7 @@ interface Props {
   recentEntries: ReadonlyArray<BrowserHistoryEntry>;
   onRemoveRecent: (url: string) => void;
   onOpenUrl: (url: string) => void;
+  openDisabled: boolean;
   /** The browser's new tab page: saved and most visited pages across every chat. */
   library?:
     | {
@@ -40,6 +41,7 @@ function SiteTile(props: {
   threadRef: ScopedThreadRef;
   url: string;
   title: string;
+  disabled: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -48,6 +50,7 @@ function SiteTile(props: {
         render={
           <button
             type="button"
+            disabled={props.disabled}
             onClick={props.onOpen}
             className="flex w-24 cursor-pointer flex-col items-center gap-2 rounded-lg p-2 text-center hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
@@ -73,6 +76,7 @@ export function PreviewEmptyState({
   onRemoveRecent,
   onOpenUrl,
   library,
+  openDisabled,
 }: Props) {
   const servers = useDiscoveredLocalServers({
     environmentId,
@@ -125,6 +129,7 @@ export function PreviewEmptyState({
             <div className="flex flex-wrap gap-1">
               {bookmarks.map((bookmark) => (
                 <SiteTile
+                  disabled={openDisabled}
                   key={bookmark.id}
                   threadRef={threadRef}
                   url={bookmark.url}
@@ -146,6 +151,7 @@ export function PreviewEmptyState({
             <div className="flex flex-wrap gap-1">
               {topSites.map((site) => (
                 <SiteTile
+                  disabled={openDisabled}
                   key={site.url}
                   threadRef={threadRef}
                   url={site.url}
@@ -170,6 +176,7 @@ export function PreviewEmptyState({
                   key={entry.url}
                   threadRef={threadRef}
                   entry={entry}
+                  disabled={openDisabled}
                   onOpen={() => onOpenUrl(entry.url)}
                   onRemove={() => onRemoveRecent(entry.url)}
                 />
@@ -191,6 +198,7 @@ export function PreviewEmptyState({
                   key={`${server.host}:${server.port}`}
                   threadRef={threadRef}
                   server={server}
+                  disabled={openDisabled}
                   onOpen={() => onOpenUrl(server.requestedUrl)}
                 />
               ))}

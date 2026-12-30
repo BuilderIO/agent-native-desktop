@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
@@ -152,6 +153,19 @@ describe("DesktopEnvironment", () => {
       assert.equal(adHoc.branding.baseName, "Agent-Native");
       assert.equal(adHoc.stateDir, production.stateDir);
       assert.equal(adHoc.desktopSettingsPath, production.desktopSettingsPath);
+    }),
+  );
+
+  // regression: #67749
+  it.effect("expands a home-relative T3CODE_HOME the way the server does", () =>
+    Effect.gen(function* () {
+      const nested = yield* makeEnvironment({}, { T3CODE_HOME: "~/t3-data" });
+      const bare = yield* makeEnvironment({}, { T3CODE_HOME: "~" });
+
+      assert.equal(nested.stateDir, "/Users/alice/t3-data/userdata");
+      assert.equal(bare.stateDir, "/Users/alice/userdata");
+      // The AppImage link handler starts the app with this one.
+      assert.deepEqual(nested.configuredT3Home, Option.some("/Users/alice/t3-data"));
     }),
   );
 

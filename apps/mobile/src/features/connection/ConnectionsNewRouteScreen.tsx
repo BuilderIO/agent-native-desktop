@@ -135,7 +135,8 @@ function PairingForm({
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
-  const showSignIn = account === "signed-out" || account === "loading";
+  const addsRoute = routeFor !== undefined && linked === null;
+  const showSignIn = !addsRoute && (account === "signed-out" || account === "loading");
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
@@ -150,21 +151,23 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
+  // A pasted pairing link fills both fields, whichever one it lands in.
+  const fillFromPairingLink = (previous: string, value: string): boolean => {
+    if (insertedLength(previous, value) <= 1) return false;
+    const pairing = parsePairingUrl(value);
+    if (!pairing.code) return false;
+    setHostInput(pairing.host);
+    setCodeInput(pairing.code);
+    return true;
+  };
+
   const handleHostChange = (value: string) => {
-    // A pasted link splits into address and code. Splitting while someone types would move the
-    // text out from under them; a typed link is read when they connect.
-    const pairing = insertedLength(hostInput, value) > 1 ? parsePairingUrl(value) : null;
-    if (pairing?.code) {
-      setHostInput(pairing.host);
-      setCodeInput(pairing.code);
-    } else {
-      setHostInput(value);
-    }
+    if (!fillFromPairingLink(hostInput, value)) setHostInput(value);
     clearError();
   };
 
   const handleCodeChange = (value: string) => {
-    setCodeInput(value);
+    if (!fillFromPairingLink(codeInput, value)) setCodeInput(value);
     clearError();
   };
 
@@ -264,9 +267,11 @@ function PairingForm({
 
   const title = linked
     ? gt`Connect to ${{ environment: linked.label }}`
-    : fromApps
-      ? gt`Connect Mac`
-      : gt`Add environment`;
+    : addsRoute
+      ? gt`Add route`
+      : fromApps
+        ? gt`Connect Mac`
+        : gt`Add environment`;
 
   const signIn = showSignIn ? (
     <View className="gap-2">
@@ -374,7 +379,7 @@ function PairingForm({
             ) : null}
           </View>
 
-          {account === "signed-in" ? <T3ConnectSection /> : null}
+          {account === "signed-in" && !addsRoute ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>

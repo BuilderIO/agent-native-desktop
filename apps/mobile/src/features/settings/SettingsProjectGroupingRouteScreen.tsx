@@ -16,7 +16,7 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { SettingsSection } from "./components/SettingsSection";
 import { LanguageSettingsSection } from "./SettingsLanguageRouteScreen";
 import { AlwaysOnSettingsSection } from "../always-on/AlwaysOnSettingsSection";
-import { NewThreadSettingsSection } from "./ThreadSettingsSections";
+import { NewThreadSettingsSection, SidebarSettings } from "./ThreadSettingsSections";
 
 const GROUPING_OPTIONS: ReadonlyArray<{
   readonly mode: SidebarProjectGroupingMode;
@@ -76,6 +76,7 @@ export function SettingsProjectGroupingRouteScreen() {
             />
           ))}
         </SettingsSection>
+        <SidebarSettings />
         <NewThreadSettingsSection />
         <AlwaysOnSettingsSection />
       </ScrollView>

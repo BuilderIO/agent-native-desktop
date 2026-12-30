@@ -1,3 +1,4 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
@@ -53,6 +54,17 @@ export function isWslSettingsRowVisible(input: {
 }): boolean {
   const { state, error } = input;
   return state ? state.available || state.enabled || state.wslOnly : error !== null;
+}
+
+export function savedHostVersionLabel(
+  serverVersion: string | null,
+  builtAt: string | null | undefined,
+  connected: boolean,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (serverVersion === null) return null;
+  const version = formatBuildVersion(serverVersion, builtAt);
+  return connected ? version : resolve(msg`Last known host version ${{ version }}`);
 }
 
 /**

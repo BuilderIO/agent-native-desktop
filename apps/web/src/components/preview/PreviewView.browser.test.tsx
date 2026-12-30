@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   idleDesktopTab: false,
   idleDesktopOverlay: false,
   loading: false,
+  unreachableDesktopOverlay: false,
   nativeServerTab: false,
   streamedServerTab: false,
   serverEpoch: null as string | null,
@@ -114,7 +115,15 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
         hasWebContents: true,
         navStatus: mocks.idleDesktopOverlay
           ? { _tag: "Idle" }
-          : { _tag: "Success", url: "http://example.com/", title: "Example" },
+          : mocks.unreachableDesktopOverlay
+            ? {
+                _tag: "LoadFailed",
+                url: "http://example.com/",
+                title: "",
+                code: -2,
+                description: "ERR_FAILED",
+              }
+            : { _tag: "Success", url: "http://example.com/", title: "Example" },
         canGoBack: false,
         canGoForward: false,
         loading: mocks.loading,
@@ -216,6 +225,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { useBrowserPointerStore } from "~/browser/browserPointerStore";
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
+import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewView } from "./PreviewView";
 import { ToastProvider } from "~/components/ui/toast";
 import { ComposerHandleContext } from "~/composerHandleContext";
@@ -251,6 +261,7 @@ function setup() {
   mocks.idleDesktopTab = false;
   mocks.idleDesktopOverlay = false;
   mocks.loading = false;
+  mocks.unreachableDesktopOverlay = false;
   mocks.nativeServerTab = false;
   mocks.streamedServerTab = false;
   mocks.serverEpoch = null;
@@ -281,6 +292,46 @@ async function openInSystemBrowser() {
 }
 
 describe("PreviewView", () => {
+  it("disables bookmarks and frequently visited sites until the server grants control", async () => {
+    setup();
+    const onOpenUrl = vi.fn();
+    const library = {
+      bookmarks: [{ id: "one", title: "Saved site", url: "https://saved.invalid/", createdAt: 1 }],
+      topSites: [
+        {
+          title: "Frequent site",
+          url: "https://frequent.invalid/",
+          lastVisitedAt: 1,
+          visitCount: 2,
+        },
+      ],
+    };
+    const newTab = (openDisabled: boolean) => (
+      <PreviewEmptyState
+        threadRef={TEST_THREAD_REF}
+        environmentId={TEST_THREAD_REF.environmentId}
+        recentEntries={[]}
+        onRemoveRecent={vi.fn()}
+        openDisabled={openDisabled}
+        onOpenUrl={onOpenUrl}
+        library={library}
+      />
+    );
+    await using screen = await render(newTab(true));
+    const saved = page.getByRole("button", { name: "Saved site" });
+    const frequent = page.getByRole("button", { name: "Frequent site" });
+    await expect.element(saved).toBeDisabled();
+    await expect.element(frequent).toBeDisabled();
+    expect(onOpenUrl).not.toHaveBeenCalled();
+    await screen.rerender(newTab(false));
+    await userEvent.click(saved);
+    await userEvent.click(frequent);
+    expect(onOpenUrl.mock.calls).toEqual([
+      ["https://saved.invalid/"],
+      ["https://frequent.invalid/"],
+    ]);
+  });
+
   it("reports a blocked system browser launch and keeps the original tab for retry", async () => {
     setup();
     await using _screen = await render(<ToastProvider timeout={0}>{view()}</ToastProvider>);
@@ -385,5 +436,15 @@ describe("PreviewView", () => {
     await expect
       .element(page.getByRole("button", { name: "Float preview over chat" }))
       .toBeEnabled();
+  });
+
+  it("keeps Stop recording enabled when the recorded page fails", async () => {
+    setup();
+    mocks.unreachableDesktopOverlay = true;
+    mocks.recordingRuntimeTabId = TEST_RUNTIME_TAB_ID;
+    mocks.recordingTabIds = new Set([TEST_RUNTIME_TAB_ID]);
+    await using _screen = await render(view());
+
+    await expect.element(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
   });
 });

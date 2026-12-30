@@ -155,6 +155,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       modFile?: ComposerFileAttachment;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
+      /** Keeps Auto routing from moving the draft off the machine `projectRef` names. */
+      environmentSelection?: "manual";
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
       /**
@@ -389,6 +391,11 @@ function createRawNewThreadHandler(router: AnyRouter) {
     const hasEnvModeOption = options?.envMode !== undefined;
     const hasStartFromOriginOption = options?.startFromOrigin !== undefined;
     const group = options?.group;
+    const environmentOverride = options?.localSource
+      ? { environmentSelection: "manual" as const, loadBalancedEnvironmentId: null }
+      : options?.environmentSelection
+        ? { environmentSelection: options.environmentSelection }
+        : {};
     const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
     const storedDraftThreadRef = storedDraftThread
       ? scopeThreadRef(storedDraftThread.environmentId, storedDraftThread.threadId)
@@ -464,6 +471,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
             threadId: emptyStoredDraftThread.threadId,
             ...workspaceContext,
             ...originOption,
+            ...environmentOverride,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
             // Also takes the group's current name.
@@ -516,6 +524,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
         runtimeMode: latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
         ...originOption,
+        ...environmentOverride,
         ...pickExplicitWorkspaceOptions(options),
       });
       seedPrompt(currentRouteTarget.draftId);
@@ -545,9 +554,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
           ? { workspaceExplicit: true }
           : {}),
         runtimeMode: defaultRuntimeMode,
-        ...(options?.localSource
-          ? { environmentSelection: "manual" as const, loadBalancedEnvironmentId: null }
-          : {}),
+        ...environmentOverride,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
         ...originOption,
         ...(group ? { group } : {}),

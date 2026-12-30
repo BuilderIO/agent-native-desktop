@@ -44,6 +44,39 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "brands JavaScript with literal NUL separators while leaving binary data intact",
+  async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-chunk-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(dir, "package.json"), JSON.stringify({ build: {} }));
+      const chunk = NodePath.join(dir, "chunk.mjs");
+      const binary = NodePath.join(dir, "binary.mjs");
+      const plist = NodePath.join(dir, "binary.plist");
+      const source = 'export default "a\0b T3 Code";';
+      const invalid = Buffer.concat([Buffer.of(0xff), Buffer.from(source)]);
+      await NodeFSP.writeFile(chunk, source);
+      await NodeFSP.writeFile(binary, invalid);
+      await NodeFSP.writeFile(plist, source);
+      const before = await scan(dir);
+      NodeAssert.deepEqual(
+        before.map((finding) => NodePath.basename(finding.path)),
+        ["chunk.mjs"],
+      );
+      await transformStage(dir);
+      NodeAssert.equal(
+        await NodeFSP.readFile(chunk, "utf8"),
+        'export default "a\0b Agent-Native";',
+      );
+      NodeAssert.deepEqual(await NodeFSP.readFile(binary), invalid);
+      NodeAssert.equal(await NodeFSP.readFile(plist, "utf8"), source);
+      NodeAssert.deepEqual(await scan(dir), []);
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 NodeTest.test("launcher branding preserves the T3 Code catalog entry", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-launcher-"));
   try {

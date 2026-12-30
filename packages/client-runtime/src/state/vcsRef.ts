@@ -22,3 +22,5 @@ export function mergeBranchRefPages(pages: ReadonlyArray<VcsListRefsResult>) {
   }
   return [...refs.values()];
 }
+
+export { resolveDefaultWorktreeBaseBranch } from "@t3tools/shared/git";

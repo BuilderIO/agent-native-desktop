@@ -1,3 +1,5 @@
+import { getLocalStorageItem, removeLocalStorageItem } from "../../hooks/useLocalStorage";
+import { CodexCliNoticeDismissals } from "@t3tools/client-runtime/codex-cli-switch";
 import "../../index.css";
 import { StrictMode } from "react";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
@@ -118,7 +120,10 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
         [BUILDER_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("pi"), config: {} },
         [codexId]: {
           driver: ProviderDriverKind.make("codex"),
-          config: { setupMode: mocks.codexSetupMode },
+          config: {
+            setupMode: mocks.codexSetupMode,
+            ...(mocks.codexSetupMode === "existing" ? { switchedFromChatGpt: true } : {}),
+          },
         },
       },
     })) as never,
@@ -828,6 +833,9 @@ it("follows a first ChatGPT download and opens sign-in when it finishes", async 
   );
   await screen.getByRole("button", { name: /ChatGPT/ }).click();
   await vi.waitFor(() => expect(mocks.install).toHaveBeenCalledOnce());
+  expect(
+    mocks.mutateInstance.mock.calls[0]?.[0].input.providerInstanceMutation.instance.config,
+  ).not.toHaveProperty("switchedFromChatGpt");
   await report({ downloadedBytes: 40 });
   await expect.element(screen.getByText("Downloading... 40%")).toBeVisible();
   expect(mocks.start).not.toHaveBeenCalled();
@@ -1354,7 +1362,12 @@ it.each([
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
-it("opens the store once after connecting ChatGPT without a second sign-in", async () => {
+it("opens the store once after connecting ChatGPT without a second sign-in", async ({
+  onTestFinished,
+}) => {
+  const noticeKey = "t3code:codex-cli-notice-dismissals";
+  removeLocalStorageItem(noticeKey);
+  onTestFinished(() => removeLocalStorageItem(noticeKey));
   const onDone = vi.fn();
   const bridge = setup();
   using _bridge = stubGlobal("desktopBridge", bridge);
@@ -1395,6 +1408,9 @@ it("opens the store once after connecting ChatGPT without a second sign-in", asy
       timeout: 3500,
     },
   );
+  expect(
+    getLocalStorageItem(noticeKey, CodexCliNoticeDismissals)?.[`${environmentId}:${codexId}`],
+  ).toBeGreaterThan(0);
 });
 
 it("clears the macOS traffic-light inset on the Welcome header in fullscreen and restores it on exit", async ({

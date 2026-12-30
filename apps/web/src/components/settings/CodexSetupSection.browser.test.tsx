@@ -87,8 +87,6 @@ function card() {
         instanceId={instanceId}
         provider={provider}
         enabled
-        mode="managed"
-        onModeChange={vi.fn()}
       />
     </AppAtomRegistryProvider>
   );
