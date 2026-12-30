@@ -1,6 +1,6 @@
 # Release Runbook
 
-Unified release workflow: `.github/workflows/release.yml`. Alpha is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds).
+Unified release workflow: `.github/workflows/release.yml`. Alpha is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds). Older macOS builds without `keepMacAppName` in `DesktopUpdates.ts` can rename the app and fail to relaunch it. Wait until few of those installs remain before changing the product label.
 
 ## Channels and triggers
 

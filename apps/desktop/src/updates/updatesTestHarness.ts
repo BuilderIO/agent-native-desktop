@@ -66,6 +66,7 @@ export interface UpdatesHarnessOptions {
   readonly backendInstances?: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>;
   readonly env?: Record<string, string | undefined>;
   readonly platform?: NodeJS.Platform;
+  readonly resourcesPath?: string;
   readonly packageType?: string | undefined;
   readonly extractedAppImage?: boolean;
   readonly appUpdateYml?: string | undefined;
@@ -265,7 +266,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     ...(options.appBuiltAt === undefined ? {} : { appBuiltAt: options.appBuiltAt }),
     appPath: "/repo",
     isPackaged: true,
-    resourcesPath: "/missing/resources",
+    resourcesPath: options.resourcesPath ?? "/missing/resources",
     runningUnderArm64Translation: false,
   }).pipe(
     Layer.provide(
@@ -486,6 +487,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     installRecords,
     updateStatus: () =>
       [...updateMarkerContents].find(([path]) => path.endsWith("/updates-status.json"))?.[1],
+    /** Contents of the other files the updater reads and writes. */
+    files: updateMarkerContents,
     /** Paths removed behind the app's back, as by a cache cleaner. */
     deletedFiles,
     previousInstallRecord: () => previousInstallRecord,

@@ -1992,6 +1992,66 @@ describe("DesktopUpdates", () => {
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
   });
 
+  // regression: #20103 Squirrel.Mac renamed the app on a channel switch and could not relaunch it
+  it.effect("keeps the installed macOS app name when installing an update", () => {
+    const harness = makeHarness({
+      resourcesPath: "/Applications/Agent-Native (Alpha).app/Contents/Resources",
+    });
+    const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/com.agentnative.app.ShipIt/ShipItState.plist`;
+    const staged = {
+      targetBundleURL: "file:///Applications/Agent-Native%20(Alpha).app/",
+      launchAfterInstallation: false,
+    };
+    const otherState = statePath.replace("com.agentnative.app", "com.t3tools.t3code");
+    const contents = JSON.stringify({ ...staged, useUpdateBundleName: true });
+    harness.files.set(statePath, contents);
+    harness.files.set(otherState, contents);
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        yield* updates.install;
+        assert.equal(harness.quitAndInstalls(), 1);
+        assert.equal(harness.files.get(otherState), contents);
+        assert.isFalse(harness.files.has(`${statePath}.t3.tmp`));
+        assert.deepEqual(JSON.parse(harness.files.get(statePath) ?? ""), {
+          ...staged,
+          useUpdateBundleName: false,
+        });
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect.each([
+    ["darwin", "invalid JSON"],
+    ["darwin", '{"targetBundleURL":"file:///Applications/Other.app/","useUpdateBundleName":true}'],
+    [
+      "win32",
+      '{"targetBundleURL":"file:///Applications/Agent-Native.app/","useUpdateBundleName":true}',
+    ],
+  ] as const)(
+    "leaves unrelated or unreadable installer state intact on %s (%s)",
+    ([platform, contents]) => {
+      const harness = makeHarness({
+        platform,
+        resourcesPath: "/Applications/Agent-Native.app/Contents/Resources",
+      });
+      const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/com.agentnative.app.ShipIt/ShipItState.plist`;
+      harness.files.set(statePath, contents);
+      return Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+        yield* updates.install;
+        assert.equal(harness.quitAndInstalls(), 1);
+        assert.equal(harness.files.get(statePath), contents);
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    },
+  );
+
   it.effect("keeps windows and restarts backends when quitAndInstall fails", () => {
     const harness = makeHarness({
       quitAndInstall: Effect.fail(
