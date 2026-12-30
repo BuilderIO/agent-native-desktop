@@ -289,6 +289,29 @@ describe("resolveWorkEntryToolPresentation", () => {
     };
     expect(workEntryDisplayIndicatesToolFailure(childFailure)).toBe(false);
   });
+  it.each(["merged", "closed"])("does not claim a watch on a pull request already %s", (state) => {
+    const input = { url: "https://github.com/pingdotgg/t3code/pull/12" };
+    // Clients only receive the compact form of a tool's output.
+    const watchCall = (output: Record<string, unknown>) =>
+      resolveWorkEntryToolPresentation({
+        label: "mcp__t3-code__watch_pull_request",
+        toolLifecycleStatus: "completed",
+        toolData: { input, output: compactDynamicToolOutput(output) },
+      })?.displayName;
+    expect(watchCall({ watching: true })).toBe("Watching PR #12");
+    expect(watchCall({ watching: false, state })).not.toMatch(/^Watching/);
+    const group = summarizeToolGroup([
+      {
+        id: "watch",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        label: "mcp__t3-code__watch_pull_request",
+        tone: "tool",
+        toolLifecycleStatus: "completed",
+        toolData: { input, output: compactDynamicToolOutput({ watching: false, state }) },
+      },
+    ]);
+    expect(group.summary).toBe("Did not watch 1 pull request");
+  });
   it.each(["mcp__t3-code__preview_click", "T3-code.preview_click"])(
     "recognizes browser tool names across providers: %s",
     (label) => {

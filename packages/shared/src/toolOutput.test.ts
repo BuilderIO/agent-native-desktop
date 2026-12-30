@@ -13,10 +13,11 @@ import {
 } from "./toolOutput.ts";
 
 describe("compactDynamicToolOutput", () => {
-  it("extracts IDs through the MCP result envelopes used by T3 summaries", () => {
+  it("extracts IDs and outcomes through the MCP result envelopes used by T3 summaries", () => {
     const metadata = {
       threadId: "thread-1",
       messageId: "message-1",
+      watching: false,
       suggest: { label: "Add a GitHub filter?", prompt: "Save a GitHub split in Mail." },
     };
     const json = JSON.stringify({ ...metadata, response: "Private response body" });
