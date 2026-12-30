@@ -65,6 +65,11 @@ function resolveHomePath(path: Path.Path, home: string, value: string | undefine
   return path.resolve(expanded);
 }
 
+const isolatedEntry = (file: string) =>
+  NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+
 export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(function* (
   config: CodexSettings,
 ): Effect.fn.Return<CodexHomeLayout, never, Path.Path> {
@@ -84,9 +89,7 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
     yield* Effect.promise(async () => {
       await NodeFSP.mkdir(sharedHomePath, { recursive: true, mode: 0o700 });
       for (const file of [sharedHomePath, path.join(sharedHomePath, "config.toml")]) {
-        const stat = await NodeFSP.lstat(file).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-        });
+        const stat = await isolatedEntry(file);
         if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
           throw new Error("Isolated Codex cannot use a linked home or settings file.");
         }
@@ -118,6 +121,28 @@ export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(functi
         new Error("Codex account directory is outside the isolated profile."),
       );
     }
+    // A secondary account may link its settings to this profile's shared
+    // config. Reject a redirected directory before creating or changing files.
+    yield* Effect.promise(async () => {
+      let directory = root;
+      for (const part of relative.split(path.sep)) {
+        directory = path.join(directory, part);
+        const stat = await isolatedEntry(directory);
+        if (!stat) return;
+        if (stat.isSymbolicLink())
+          throw new Error("Isolated Codex cannot use a linked account directory.");
+      }
+      const configPath = path.join(effectiveHomePath, "config.toml");
+      const settings = await isolatedEntry(configPath);
+      if (settings?.isSymbolicLink()) {
+        const link = await NodeFSP.readlink(configPath);
+        if (path.resolve(effectiveHomePath, link) === path.join(sharedHomePath, "config.toml"))
+          return;
+      }
+      if (settings?.isSymbolicLink() || (settings?.isFile() && settings.nlink > 1)) {
+        throw new Error("Isolated Codex cannot use external account settings.");
+      }
+    });
   }
   return {
     ...scope,

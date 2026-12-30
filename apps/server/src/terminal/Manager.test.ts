@@ -1,3 +1,5 @@
+import { resolveManagedCodexHomeLayout } from "../provider/CodexManagedHome.ts";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -84,6 +86,7 @@ const POWERSHELL_ARGS = [
   "-Command",
   "[Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new()",
 ];
+const managedSettings = Schema.decodeSync(CodexSettings)({ setupMode: "managed" });
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 class FakePtyProcess implements PtyAdapter.PtyProcess {
@@ -2406,6 +2409,7 @@ it.layer(
         env: { OPENAI_API_KEY: "host-value", TEST_TERMINAL_KEEP: "keep-me" },
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
@@ -2461,6 +2465,7 @@ it.layer(
       const path = yield* Path.Path;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+        stateDir: path.resolve("/state"),
         deriveProviderInstanceConfigMap,
         serverSettings,
         path,
@@ -2484,6 +2489,51 @@ it.layer(
     ),
   );
 
+  it.effect.each(["nested", "separate"] as const)(
+    "keeps a switched account's terminal in its managed home with %s server state",
+    (location) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const profile = yield* fs.makeTempDirectoryScoped({ prefix: "terminal-profile-" });
+        const host = yield* fs.makeTempDirectoryScoped({ prefix: "terminal-host-" });
+        const stateDir = path.join(location === "nested" ? profile : host, "userdata");
+        const providerInstanceId = ProviderInstanceId.make("codex_secondary");
+        const env = { AGENT_NATIVE_PROFILE_ROOT: profile, CODEX_HOME: host };
+        const managed = yield* resolveManagedCodexHomeLayout(
+          stateDir,
+          providerInstanceId,
+          managedSettings,
+        ).pipe(Effect.provideService(HostProcess.Environment, env));
+        const terminal = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings: yield* ServerSettings.ServerSettingsService,
+          path,
+          stateDir,
+          rawProviderInstanceId: providerInstanceId,
+          env: undefined,
+        }).pipe(Effect.provideService(HostProcess.Environment, env));
+        expect(managed.mode).toBe("authOverlay");
+        expect(managed.effectiveHomePath).toBe(
+          path.join(profile, "userdata", "providers", "codex", providerInstanceId, "shadow"),
+        );
+        expect(terminal.env.CODEX_HOME).toBe(managed.effectiveHomePath);
+        expect(terminal.env.CODEX_SQLITE_HOME).toBe(path.join(profile, ".codex"));
+        expect(yield* fs.readDirectory(host)).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("codex_secondary")]: {
+                driver: ProviderDriverKind.make("codex"),
+                config: { setupMode: "existing", switchedFromChatGpt: true },
+              },
+            },
+          }),
+        ),
+      ),
+  );
+
   it.effect.each([
     { name: "keeps an inherited SQLite home", host: { CODEX_SQLITE_HOME: "/db" }, expected: "/db" },
     { name: "points a shadow home at the shared databases", host: {}, expected: "shared" },
@@ -2495,6 +2545,7 @@ it.layer(
         env: host,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
@@ -2535,6 +2586,7 @@ it.layer(
         env: host,
         resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
           TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            stateDir: path.resolve("/state"),
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,

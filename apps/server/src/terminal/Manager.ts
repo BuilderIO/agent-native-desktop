@@ -83,10 +83,8 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
-import {
-  resolveCodexHomeLayout,
-  withCodexSqliteHome,
-} from "../provider/Drivers/CodexHomeLayout.ts";
+import { withCodexSqliteHome } from "../provider/Drivers/CodexHomeLayout.ts";
+import { resolveCodexInstanceHomeLayout } from "../provider/CodexManagedHome.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2275,6 +2273,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly path: Path.Path;
+  readonly stateDir: string;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
 }) {
@@ -2301,7 +2300,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
         ...input.env,
       });
       const environmentHome = effective.CODEX_HOME?.trim();
-      const layout = yield* resolveCodexHomeLayout(
+      const layout = yield* resolveCodexInstanceHomeLayout(
+        input.stateDir,
+        providerInstanceId,
         // Only a shadow needs the shared home; a direct terminal keeps an inherited CODEX_HOME as is.
         !config.value.homePath.trim() && config.value.shadowHomePath.trim() && environmentHome
           ? { ...config.value, homePath: environmentHome }
@@ -2364,6 +2365,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     "terminal.resolveProviderInstanceEnvironment",
   )((rawProviderInstanceId: string, env: Record<string, string> | undefined) =>
     resolveProviderInstanceTerminalEnvironment({
+      stateDir: config.stateDir,
       deriveProviderInstanceConfigMap: deriveConfigMap,
       serverSettings,
       path,

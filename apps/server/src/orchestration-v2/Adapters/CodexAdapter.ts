@@ -200,9 +200,9 @@ import {
 import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
-  resolveCodexHomeLayout,
   withCodexSqliteHome,
 } from "../../provider/Drivers/CodexHomeLayout.ts";
+import { resolveCodexInstanceHomeLayout } from "../../provider/CodexManagedHome.ts";
 import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
@@ -2769,7 +2769,11 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const serverConfig = yield* ServerConfig;
-  const homeLayout = yield* resolveCodexHomeLayout(config);
+  const homeLayout = yield* resolveCodexInstanceHomeLayout(
+    serverConfig.stateDir,
+    instanceId,
+    config,
+  );
 
   yield* materializeCodexShadowHome(homeLayout).pipe(
     Effect.mapError(

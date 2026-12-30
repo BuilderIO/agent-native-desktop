@@ -27,7 +27,7 @@ import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneratio
 import { makeCodexTerminalAssist } from "../../textGeneration/CodexTerminalAssist.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { resolveManagedCodexHomeLayout } from "../CodexManagedHome.ts";
+import { resolveCodexInstanceHomeLayout } from "../CodexManagedHome.ts";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -83,7 +83,6 @@ import {
   codexHomeLaunchArgs,
   codexSharedConfigChanges,
   materializeCodexShadowHome,
-  resolveCodexHomeLayout,
   withCodexSqliteHome,
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
@@ -245,14 +244,11 @@ export const CodexDriver: ProviderDriver<
       !config.homePath.trim() && environmentHome?.trim()
         ? { ...config, homePath: environmentHome }
         : config;
-    const homeLayout =
-      config.switchedFromChatGpt && (yield* HostProcess.Environment).AGENT_NATIVE_PROFILE_ROOT
-        ? yield* resolveManagedCodexHomeLayout(
-            (yield* ServerConfig.ServerConfig).stateDir,
-            instanceId,
-            config,
-          )
-        : yield* resolveCodexHomeLayout(homeConfig);
+    const homeLayout = yield* resolveCodexInstanceHomeLayout(
+      (yield* ServerConfig.ServerConfig).stateDir,
+      instanceId,
+      homeConfig,
+    );
     const processEnv = withCodexSqliteHome(homeLayout, instanceEnv);
     let login = { changed: Deferred.makeUnsafe<void>(), account: "" };
     const continuationIdentity = codexContinuationIdentity(homeLayout);

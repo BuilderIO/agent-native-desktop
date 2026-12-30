@@ -127,6 +127,30 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
         }),
       );
     }
+    it.effect.skipIf(!symlinksSupported)("rejects linked account paths outside the profile", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const real = yield* makeTempDir("codex-host-");
+        const profile = yield* makeTempDir("codex-profile-");
+        const shadow = path.join(profile, "account");
+        const hostSettings = path.join(real, "config.toml");
+        yield* writeTextFile(hostSettings, "untouched");
+        const resolve = resolveCodexHomeLayout(
+          decodeCodexSettings({ shadowHomePath: shadow }),
+        ).pipe(
+          Effect.provideService(HostProcess.Environment, { AGENT_NATIVE_PROFILE_ROOT: profile }),
+          Effect.exit,
+        );
+        yield* fs.symlink(real, shadow);
+        expect((yield* resolve)._tag).toBe("Failure");
+        yield* fs.remove(shadow);
+        yield* fs.makeDirectory(shadow);
+        yield* fs.symlink(hostSettings, path.join(shadow, "config.toml"));
+        expect((yield* resolve)._tag).toBe("Failure");
+        expect(yield* fs.readFileString(hostSettings)).toBe("untouched");
+      }),
+    );
     it.effect("uses the shared home for continuation and the shadow home for runtime", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
