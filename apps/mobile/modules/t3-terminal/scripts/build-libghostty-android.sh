@@ -82,10 +82,8 @@ ensure_ghostty_source() {
 }
 
 apply_ghostty_patches() {
-  [[ -d "${PATCH_DIR}" ]] || return
-
   local patch_file patch_name
-  for patch_file in "${PATCH_DIR}"/*.patch; do
+  for patch_file in "${VENDOR_DIR}/aro.patch" "${PATCH_DIR}"/*.patch; do
     [[ -e "${patch_file}" ]] || continue
     patch_name="$(basename "${patch_file}")"
     if git -C "${GHOSTTY_SOURCE_DIR}" apply --reverse --check "${patch_file}" >/dev/null 2>&1; then

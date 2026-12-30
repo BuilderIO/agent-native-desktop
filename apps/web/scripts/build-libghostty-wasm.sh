@@ -94,6 +94,11 @@ ensure_ghostty_source() {
 ensure_zig
 ensure_ghostty_source
 
+aro_patch="${CANONICAL_VENDOR_DIR}/aro.patch"
+if ! git -C "${GHOSTTY_SOURCE_DIR}" apply --reverse --check "${aro_patch}" 2>/dev/null; then
+  git -C "${GHOSTTY_SOURCE_DIR}" apply "${aro_patch}"
+fi
+
 build_root="$(mktemp -d)"
 trap 'rm -rf "${build_root}"' EXIT
 
