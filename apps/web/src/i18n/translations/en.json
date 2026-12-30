@@ -15292,7 +15292,7 @@
   "012d4bb10e779ed1": "Stop and restart",
   "99f1cca0cc6f0bb4": "update Agent-Native on that machine",
   "22aefb6fc29a0a3d": ["Agent-Native is still on ", ["current"], ". Install ", ["version"], " again from the update button."],
-  "9b776daa5fcc8233": "Agent-Native reads these from each agent, system-wide. Pick which agents to allow.",
+  "d940c8f5da84e7da": "Choose which agents Agent-Native can read system-wide. The server where each agent runs reads the data listed below and sends usage totals to this app. It may use your sign-in or key to check limits with the provider.",
   "2593f5e4546ae3a6": "Agent-Native cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
   "edb98fbe2a7d3ed6": "Environment",
   "e5f1755606f6398f": ["Turn them on for this server in", " ", { "t": "Link", "i": 1, "c": "Settings → Advanced" }, "."],
