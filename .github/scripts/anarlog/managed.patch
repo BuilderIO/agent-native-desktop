@@ -582,7 +582,7 @@ index 0000000..0a11eb6
 +    Some(profile)
 +}
 diff --git a/apps/desktop/src/meeting/automation/mod.rs b/apps/desktop/src/meeting/automation/mod.rs
-index d0cc06f..967d2ef 100644
+index d0cc06f..7ad92b0 100644
 --- a/apps/desktop/src/meeting/automation/mod.rs
 +++ b/apps/desktop/src/meeting/automation/mod.rs
 @@ -96,6 +96,8 @@ pub enum Observed {
@@ -594,6 +594,28 @@ index d0cc06f..967d2ef 100644
      AskToRecord { key: String, app: MicApp },
      OpenSession { session: SessionId, listen: bool },
      NewMeeting(Vec<String>),
+@@ -606,15 +608,15 @@ impl MeetingAutomation {
+             }
+         }
+         cx.emit(Observed::Notification {
+-            key: key.clone(),
++            key,
+             action,
+             context: context.clone(),
+         });
+-        let context = context.unwrap_or(NotificationContext {
+-            key,
+-            source: None,
+-            action: None,
+-        });
++        // A consumed or expired notification has no action left. Fabricating
++        // an empty context would turn a second click into ShowMain.
++        let Some(context) = context else {
++            return;
++        };
+         let (show_main, step) = notify::respond(action, &context);
+         if show_main {
+             cx.emit(Request::ShowMain);
 @@ -627,15 +629,15 @@ impl MeetingAutomation {
              }),
              Step::TeamSettings => cx.emit(Request::OpenSettings("team")),
