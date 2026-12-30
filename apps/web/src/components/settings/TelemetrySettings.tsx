@@ -11,7 +11,8 @@ import {
   type TelemetryChangeResult,
   type TelemetryHost,
 } from "~/lib/telemetryFleet.logic";
-import type { TelemetryTier } from "@t3tools/contracts/settings";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { lowerTelemetryTier, type TelemetryTier } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
@@ -219,8 +220,12 @@ export function TelemetrySettings() {
   // cannot change it.
   const lock = useAtomValue(primaryTelemetryLockAtom);
   const note = useHostNote();
-  const tier = lock?.status.effectiveTier ?? loaded ?? (unreadable ? "off" : null);
   const hosts = useAtomValue(telemetryFleet.hostsAtom);
+  const primary = useAtomValue(primaryEnvironmentIdAtom);
+  const active = hosts.find((host) => host.environmentId === primary)?.status?.effectiveTier;
+  const tier =
+    lock?.status.effectiveTier ??
+    (loaded !== null ? lowerTelemetryTier(loaded, active ?? loaded) : unreadable ? "off" : null);
   const [confirming, setConfirming] = useState<TelemetryTier | null>(null);
   const [failed, setFailed] = useState<ReadonlyArray<string>>([]);
 

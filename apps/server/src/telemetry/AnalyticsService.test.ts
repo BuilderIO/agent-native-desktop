@@ -7,6 +7,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 
+import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity } from "./Identify.ts";
@@ -151,6 +156,262 @@ const sendFor = <E = never>(
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+  it.effect(
+    "ignores a delayed echo of our own Off after a reviewed raise, but honors an external Off",
+    () =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const delayedSettings = Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.map(ServerSettings.ServerSettingsService, (service) => ({
+            ...service,
+            subscribeChanges: service.subscribeChanges.pipe(
+              Effect.map((changes) => changes.pipe(Stream.tap(() => Deferred.await(release)))),
+            ),
+          })),
+        ).pipe(Layer.provide(ServerSettings.layerTest({ telemetryTier: "full" })));
+        yield* Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const service = yield* AnalyticsService.AnalyticsService;
+          yield* service.setTier({ tier: "off" });
+          yield* service.setTier({ tier: "full", raise: true });
+          yield* Deferred.succeed(release, undefined);
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, "full");
+          assert.equal((yield* settings.getSettings).telemetryTier, "full");
+          yield* settings.updateSettings({ telemetryTier: "off" });
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, "off");
+        }).pipe(
+          Effect.provide(
+            analyticsLayerWith(HttpClient.make(respondWithStatus(204)), undefined, {}).pipe(
+              Layer.provideMerge(delayedSettings),
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+      }),
+  );
+
+  it.effect.each(["minimal", "off"] as const)(
+    "drops retries and queued events on an external reduction to %s",
+    (tier) =>
+      Effect.gen(function* () {
+        let attempts = 0;
+        const client = HttpClient.make((request) =>
+          respondWithStatus(++attempts === 1 ? 503 : 204)(request),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* AnalyticsService.AnalyticsService;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* service.record("client.turn.requested");
+          yield* service.flush;
+          assert.equal(attempts, 1);
+          yield* service.record("client.turn.requested");
+          yield* settings.updateSettings({ telemetryTier: tier });
+          // A second writer restoring the file before the subscription runs is not consent.
+          yield* settings.updateSettings({ telemetryTier: "full" });
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, tier);
+          yield* settings.updateSettings({ telemetryTier: "full" });
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, tier);
+          yield* service.setTier({
+            tier: "full",
+            source: "fleet_sync",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          });
+          assert.equal((yield* service.status).effectiveTier, tier);
+          yield* service.setTier({ tier: "full" });
+          assert.equal((yield* service.status).effectiveTier, tier);
+          yield* service.setTier({ tier: "full", raise: true });
+          assert.equal((yield* service.status).effectiveTier, "full");
+          yield* service.flush;
+          assert.equal(attempts, 1);
+          yield* service.record("client.turn.requested");
+          yield* service.flush;
+          assert.equal(attempts, 2);
+          yield* service.record("client.turn.requested");
+          yield* service.setTier({ tier: "off" });
+          yield* service.setTier({ tier: "full", raise: true });
+          yield* TestClock.adjust(1);
+          assert.equal((yield* service.status).effectiveTier, "full");
+          yield* service.flush;
+          assert.equal(attempts, 2);
+        }).pipe(
+          Effect.provide(
+            analyticsLayerWith(client, undefined, {}).pipe(
+              Layer.provideMerge(ServerSettings.layerTest({ telemetryTier: "full" })),
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+      }),
+  );
+
+  it.effect("honors edits, atomic replacements and unreadable settings while running", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      const fs = yield* FileSystem.FileSystem;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const waitForTier = (tier: "off" | "minimal") =>
+        analytics.statusChanges.pipe(
+          Stream.filter((s) => s.effectiveTier === tier),
+          Stream.runHead,
+          Effect.timeout("4 seconds"),
+        );
+      yield* settings.start;
+      yield* analytics.setTier({ tier: "full", raise: true });
+      yield* fs.writeFileString(settingsPath, '{"telemetryTier":"minimal"}');
+      yield* waitForTier("minimal");
+      yield* fs.writeFileString(settingsPath + ".next", '{"telemetryTier":"off"}');
+      yield* fs.rename(settingsPath + ".next", settingsPath);
+      yield* waitForTier("off");
+      yield* analytics.setTier({ tier: "full", raise: true });
+      yield* fs.writeFileString(settingsPath, '{"telemetryTier":');
+      yield* waitForTier("off");
+      yield* fs.writeFileString(settingsPath, '{"telemetryTier":"off"}');
+      yield* analytics.setTier({ tier: "full", raise: true });
+      const changes = yield* settings.subscribeChanges;
+      yield* fs.remove(settingsPath);
+      yield* fs.makeDirectory(settingsPath);
+      yield* waitForTier("off");
+      const fallback = yield* changes.pipe(
+        Stream.filter((s) => s.telemetryTier === "off"),
+        Stream.runHead,
+        Effect.timeout("4 seconds"),
+      );
+      assert.equal(fallback._tag, "Some");
+      if (fallback._tag === "Some") assert.isUndefined(fallback.value.telemetryTierUpdatedAt);
+      assert.isFalse(yield* analytics.record("client.turn.requested"));
+    }).pipe(
+      Effect.provide(
+        AnalyticsService.layer.pipe(
+          Layer.provideMerge(
+            ServerSettings.layer.pipe(
+              Layer.provide(ServerSecretStore.layer),
+              Layer.provide(SqlitePersistence.layerMemory),
+              Layer.provideMerge(
+                ServerConfig.layerTest(process.cwd(), { prefix: "analytics-settings-" }),
+              ),
+            ),
+          ),
+          Layer.provide(ManagedPolicy.layerTest()),
+          Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+          Layer.provide(
+            Layer.succeed(HttpClient.HttpClient, HttpClient.make(respondWithStatus(204))),
+          ),
+        ),
+      ),
+      Effect.provideService(HostProcess.Environment, {}),
+      TestClock.withLive,
+    ),
+  );
+  it.effect(
+    "a running server honors an installed telemetry ban even with an enabling environment",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const file = NodePath.join(yield* fs.makeTempDirectoryScoped(), "policy.json");
+        let attempts = 0;
+        const client = HttpClient.make((request) => {
+          attempts += 1;
+          return respondWithStatus(204)(request);
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* AnalyticsService.AnalyticsService;
+          assert.isTrue(yield* service.record("client.turn.requested"));
+          yield* fs.writeFileString(
+            file,
+            JSON.stringify({
+              schemaVersion: 1,
+              organization: "Example",
+              limits: { telemetry: false },
+            }),
+          );
+          yield* service.statusChanges.pipe(
+            Stream.filter((s) => s.lockedBy === "managed_policy"),
+            Stream.runHead,
+            Effect.timeout("4 seconds"),
+          );
+          assert.isFalse(yield* service.isEnabled);
+          assert.isTrue(
+            Exit.isFailure(yield* Effect.exit(service.setTier({ tier: "full", raise: true }))),
+          );
+          yield* service.flush;
+          assert.equal(attempts, 0);
+        }).pipe(
+          Effect.provide(
+            AnalyticsService.layer.pipe(
+              Layer.provide(ManagedPolicy.layer),
+              Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "analytics-policy-" })),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromUnknown({ T3CODE_DEV_MANAGED_POLICY_PATH: file }),
+                ),
+              ),
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, { T3CODE_TELEMETRY_ENABLED: "true" }),
+        );
+      }).pipe(TestClock.withLive),
+  );
+
+  it.effect.each(["minimal", "off"] as const)(
+    "revoking Full to %s during a record and a failed send discards both",
+    (tier) =>
+      Effect.gen(function* () {
+        const blocked = yield* Deferred.make<void>();
+        const sending = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        let hold = false;
+        let attempts = 0;
+        const client = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            attempts++;
+            yield* Deferred.succeed(sending, undefined);
+            yield* Deferred.await(resume);
+            return yield* respondWithStatus(503)(request);
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* AnalyticsService.AnalyticsService;
+          yield* service.setTier({ tier: "full", raise: true });
+          yield* service.record("client.turn.requested");
+          const flush = yield* service.flush.pipe(Effect.forkChild);
+          yield* Deferred.await(sending);
+          hold = true;
+          const writing = yield* service.record("client.turn.requested").pipe(Effect.forkChild);
+          yield* Deferred.await(blocked);
+          yield* service.setTier({ tier });
+          yield* service.setTier({ tier: "full", raise: true });
+          yield* Deferred.succeed(resume, undefined);
+          assert.isFalse(yield* Fiber.join(writing));
+          yield* Fiber.join(flush);
+          yield* service.flush;
+          assert.equal(attempts, 1);
+        }).pipe(
+          Effect.provide(analyticsLayerWith(client, undefined, {})),
+          Effect.provideService(HostProcess.Environment, {}),
+          Effect.updateService(SecureRandom.SecureRandom, (random) => ({
+            ...random,
+            uuidV7: new Proxy(random.uuidV7, {
+              apply(target, self, args) {
+                const uuid: Effect.Effect<string | Uint8Array> = Reflect.apply(target, self, args);
+                return hold
+                  ? Deferred.succeed(blocked, undefined).pipe(
+                      Effect.andThen(Deferred.await(resume)),
+                      Effect.andThen(uuid),
+                    )
+                  : uuid;
+              },
+            }),
+          })),
+        );
+      }),
+  );
   it.effect("stops the rest of a batch after an opt-out even if consent returns", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
