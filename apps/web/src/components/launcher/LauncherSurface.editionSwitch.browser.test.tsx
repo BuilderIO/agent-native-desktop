@@ -860,6 +860,10 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     await expect.element(handle).toBeVisible();
     // The same resize cursor as the sidebar divider, so both dividers read alike.
     expect(getComputedStyle(handle.element()).cursor).toBe("ew-resize");
+    // A mouse six pixels inside the chat pane should still grab the divider.
+    const bounds = pane().getBoundingClientRect();
+    const x = pane().dataset.chatEdge === "right" ? bounds.left + 6 : bounds.right - 6;
+    expect(document.elementFromPoint(x, bounds.top + bounds.height / 2)).toBe(handle.element());
     const start = width();
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());
