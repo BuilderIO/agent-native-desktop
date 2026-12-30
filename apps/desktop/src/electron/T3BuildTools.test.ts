@@ -94,3 +94,53 @@ it("uses only compatible local tools and prompts for missing dependencies separa
   await expect(tools.ensure(true, confirm)).rejects.toThrow("cancelled");
   expect(confirm).toHaveBeenLastCalledWith({ tools: [], downloadBytes: 0, dependencies: true });
 });
+
+it.each([
+  {
+    arch: "x64" as const,
+    expectedBytes: 158_312_715,
+    expectedFiles: [
+      "dugite-native-v2.56.1-238326e-ubuntu-x64.tar.gz",
+      "exe.linux-x64-12.26.0.tgz",
+      "node-v26.14.0-linux-x64.tar.gz",
+    ],
+  },
+  {
+    arch: "arm64" as const,
+    expectedBytes: 113_194_150,
+    expectedFiles: [
+      "dugite-native-v2.56.1-238326e-ubuntu-arm64.tar.gz",
+      "exe.linux-arm64-12.26.0.tgz",
+      "node-v26.14.0-linux-arm64.tar.gz",
+    ],
+  },
+])(
+  "selects pinned Linux $arch archives before consent and rejects corrupt downloads",
+  async ({ arch, expectedBytes, expectedFiles }) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), `linux-${arch}-tools-`),
+    );
+    vi.resetModules();
+    const HostProcess = await import("@t3tools/shared/HostProcess");
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("linux");
+    using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue(arch);
+    const linux = await import("./T3BuildTools.ts");
+    const tools = linux.createT3BuildTools(root.path, { PATH: "" });
+    const confirm = vi.fn(async () => false);
+    const request = vi.fn(async (_url: string) => new Response("bad data"));
+    vi.stubGlobal("fetch", request);
+    try {
+      await expect(tools.ensure(true, confirm)).rejects.toThrow("cancelled");
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ downloadBytes: expectedBytes }),
+      );
+      expect(request).not.toHaveBeenCalled();
+      await expect(tools.ensure(true, async () => true)).rejects.toThrow("checksum");
+      expect(request.mock.calls.map(([url]) => url.split("/").pop()).sort()).toEqual(expectedFiles);
+      expect(await NodeFSP.readdir(root.path)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  },
+);

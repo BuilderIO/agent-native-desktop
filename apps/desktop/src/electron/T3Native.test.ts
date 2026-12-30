@@ -6,8 +6,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeVM from "node:vm";
-import { expect, it } from "vite-plus/test";
-import { nativeArchive, nativeBuild } from "./T3Native.ts";
+import { expect, it, vi } from "vite-plus/test";
+import * as bundleCommands from "./T3BundleCommand.ts";
+import { nativeArchive, nativeBuild, stageNativeT3 } from "./T3Native.ts";
 import { buildT3Standalone, isT3Standalone, t3StandaloneBundleId } from "./T3Standalone.ts";
 
 function fixture() {
@@ -359,4 +360,44 @@ it("records bounded, redacted startup breadcrumbs until the window loads the loc
     failing.window().contents.emit("did-finish-load");
     failing.tick(1_000);
   }).not.toThrow();
+});
+
+it("selects the pinned Intel Mac desktop zip on darwin-x64 and rejects Linux", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3-native-arch-"),
+  );
+  const runSpy = vi
+    .spyOn(bundleCommands, "runBundleCommand")
+    .mockRejectedValue(new Error("curl stubbed"));
+  const platformSpy = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const archSpy = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
+  try {
+    await expect(
+      stageNativeT3({
+        stage: dir.path,
+        root: dir.path,
+        launcher: "/Applications/Agent-Native.app",
+        cache: NodePath.join(dir.path, "cache"),
+        version: "0.1.16",
+      }),
+    ).rejects.toThrow("curl stubbed");
+    expect(runSpy).toHaveBeenCalledWith(
+      "/usr/bin/curl",
+      expect.arrayContaining([expect.stringContaining("/T3-Code-0.1.16-x64.zip")]),
+    );
+    platformSpy.mockReturnValue("linux");
+    await expect(
+      stageNativeT3({
+        stage: dir.path,
+        root: dir.path,
+        launcher: "/opt/Agent-Native",
+        cache: NodePath.join(dir.path, "cache"),
+        version: "0.1.16",
+      }),
+    ).rejects.toThrow("No verified native T3 build");
+  } finally {
+    runSpy.mockRestore();
+    platformSpy.mockRestore();
+    archSpy.mockRestore();
+  }
 });

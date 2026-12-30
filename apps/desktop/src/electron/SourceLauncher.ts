@@ -877,6 +877,7 @@ export function createSourceLauncher(
   ghosttyHudBackend?: GhosttyHudBackendBridge,
   personalTransport?: (env: string) => TeamTransport | undefined,
   posthogPhone?: (request: Request) => Promise<Response>,
+  appleSiliconSupported = t3Supported,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -915,7 +916,7 @@ export function createSourceLauncher(
   check();
   const reviewApp = createPlannotator(NodePath.join(root, "plannotator"));
   const review = reviewApp.tab;
-  const blender = createBlenderApp(NodePath.join(root, "blender"), t3Supported);
+  const blender = createBlenderApp(NodePath.join(root, "blender"), appleSiliconSupported);
   const appflowyRoot = NodePath.join(root, "appflowy");
   const appflowyTools = createEditorBuildTools(
     NodePath.join(appflowyRoot, "tool-git"),
@@ -940,7 +941,7 @@ export function createSourceLauncher(
   });
   const appflowy = createAppFlowyApp(
     appflowyRoot,
-    t3Supported,
+    appleSiliconSupported,
     defaultAppFlowyRunner(appflowySource.edition, appflowySource.previewEdition),
   );
   const dbeaverRoot = NodePath.join(root, "dbeaver");
@@ -960,7 +961,7 @@ export function createSourceLauncher(
   });
   const dbeaver = createDBeaverApp(
     dbeaverRoot,
-    t3Supported,
+    appleSiliconSupported,
     defaultDBeaverRunner(
       () => resolveBundledEditorDir("editor-mods", "dbeaver"),
       dbeaverSource.edition,
@@ -969,12 +970,12 @@ export function createSourceLauncher(
   );
   const mailspring = createMailspringApp(
     root,
-    t3Supported,
+    appleSiliconSupported,
     defaultMailspringRunner(() => resolveBundledEditorDir("editor-mods", "mailspring")),
   );
   const nativeExternalApps = createNativeExternalApps(
     NodePath.join(root, "native-apps"),
-    t3Supported,
+    appleSiliconSupported,
     defaultNativeExternalRunner((appId, stage) => {
       // oxlint-disable-next-line effecttsgo/global-date -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
@@ -1291,7 +1292,7 @@ export function createSourceLauncher(
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
-  const macToolsSupported = t3Supported || isIntelMac();
+  const macToolsSupported = appleSiliconSupported || isIntelMac();
   const windows = HostProcess.Platform.defaultValue() === "win32";
   const developerToolsSupported = macToolsSupported || windows;
   const supportsRuntime = (id: string) =>
@@ -2437,7 +2438,7 @@ export function createSourceLauncher(
           }),
         );
       }
-      if (id === "appflowy" && t3Supported)
+      if (id === "appflowy" && appleSiliconSupported)
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, (signal, publish, report) =>
             appflowySource.install(
@@ -4997,16 +4998,26 @@ export function createSourceLauncher(
       } else throw new Error("Invalid app tab request.");
       return {};
     }
-    if (
-      macToolsSupported &&
-      (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove")
-    ) {
+    if (id && id !== "t3" && (action === "open" || action === "close" || action === "bounds")) {
+      throw new Error("This app is not supported on this platform.");
+    }
+    if (action === "studioRemove" || action === "reviewRemove" || action === "opencodeRemove") {
+      if (!macToolsSupported) throw new Error("This app requires macOS.");
       await (
         action === "studioRemove" ? studio : action === "reviewRemove" ? review : opencode
       ).remove();
       return {};
     }
-    if (!t3Supported) throw new Error("T3 requires an Apple silicon Mac.");
+    if (
+      action === "nativeWindow" ||
+      action === "meetilyCopyRecording" ||
+      action === "meetilyMeeting" ||
+      action === "nativeSelection" ||
+      action === "windowWidth"
+    ) {
+      if (!appleSiliconSupported) throw new Error("This app requires an Apple silicon Mac.");
+    }
+    if (!t3Supported) throw new Error("T3 requires macOS or Linux.");
     if (action === "bounds") {
       if (still) return { still: owner && (await pictureOf(view?.capture(owner))) };
       if (owner) view?.bounds(owner, rect ?? null, theme);
