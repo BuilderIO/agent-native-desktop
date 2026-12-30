@@ -3288,7 +3288,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       });
       const blue = { key: "mcp_app_item-1", text: "The user picked BLUE" };
       const red = { key: "mcp_app_item-2", text: "The user picked RED" };
-      yield* (yield* b.thread.startTurn("hello", { appContext: [blue] })).steer(
+      const workspaceApps = "Use the project notes app to read meeting notes.";
+      yield* (yield* b.thread.startTurn("hello", { appContext: [blue], workspaceApps })).steer(
         "also cover README",
         { appContext: [blue, red] },
       );
@@ -3305,6 +3306,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       );
       assert.deepInclude(start, { agent: "plan", variant: "high" });
       assert.include(start?.system ?? "", "OpenCode");
+      assert.include(start?.system ?? "", "with high reasoning effort");
+      assert.include(start?.system ?? "", workspaceApps);
       assert.deepEqual(
         { agent: steer?.agent, variant: steer?.variant, system: steer?.system },
         { agent: start?.agent, variant: start?.variant, system: start?.system },
