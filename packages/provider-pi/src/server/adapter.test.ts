@@ -1384,6 +1384,45 @@ describe("PiAdapter", () => {
     }),
   );
 
+  piEach(
+    ["failed", "interrupted", "completed"] as const,
+    "settles a streamed tool exactly once when %s",
+    (outcome) =>
+      Effect.gen(function* () {
+        const { fake, harness, thread } = yield* openPi();
+        const turn = yield* beginTurn(thread, fake);
+        yield* fake.emit({
+          type: "message_update",
+          assistantMessageEvent: {
+            type: "toolcall_start",
+            contentIndex: 0,
+            id: "partial",
+            toolName: "read",
+          },
+        });
+        const streamed = yield* awaitToolEvents(harness, "partial");
+        assert.equal(streamed.item.status, "running");
+        if (outcome === "interrupted") {
+          yield* turn.interrupt();
+          yield* fake.takeRequest("abort");
+        } else if (outcome === "completed") {
+          yield* fake.emitAll(
+            pi.toolStart("partial", "read", {}),
+            pi.toolEnd("partial", "read", textResult("ok")),
+          );
+        }
+        yield* fake.emit(pi.settled());
+        yield* turn.awaitTerminal();
+        assert.deepEqual(
+          harness
+            .eventsOf("turn_item.updated")
+            .filter(({ turnItem }) => turnItem.id === streamed.item.id)
+            .map(({ turnItem }) => turnItem.status),
+          outcome === "completed" ? ["running", "running", "completed"] : ["running", outcome],
+        );
+      }),
+  );
+
   piTest(
     "nests tools called through another tool under their caller",
     Effect.gen(function* () {
