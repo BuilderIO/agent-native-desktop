@@ -74,7 +74,7 @@ vi.mock("../../native/SelectableMarkdownText", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => null },
 }));
-vi.mock("../../state/entities", () => ({
+vi.mock("./useLiveThreadLinkLabels", () => ({
   useLiveThreadLinkLabels: (markdown: string) => markdown,
 }));
 vi.mock("../../state/server", () => ({
