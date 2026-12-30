@@ -67,52 +67,58 @@ it("rejects inactive reservations and invalid targets", () => {
   expect(open).not.toHaveBeenCalled();
 });
 
-it.each([false, true])(
-  "limits copying to recent focused guest input (standalone %s)",
-  async (standalone) => {
-    const { EventEmitter } = await import("node:events");
-    const setPermissionRequestHandler =
-      vi.fn<WebContents["session"]["setPermissionRequestHandler"]>();
-    const setPermissionCheckHandler = vi.fn<WebContents["session"]["setPermissionCheckHandler"]>();
-    const frame = Object.assign(new EventEmitter(), {
-      session: { setPermissionRequestHandler, setPermissionCheckHandler },
-      isDestroyed: () => false,
-      isFocused: vi.fn(() => true),
-      getURL: () => origin + "/welcome",
-    });
-    const contents = frame as unknown as WebContents;
-    configureGuestWrites(contents, origin, standalone);
-    const request = setPermissionRequestHandler.mock.calls[0]![0]!;
-    const check = setPermissionCheckHandler.mock.calls[0]![0]!;
-    const details = { isMainFrame: true, requestingUrl: frame.getURL() };
-    const write = "clipboard-sanitized-write";
-    const input = () => frame.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
-    function attempt() {
-      const answer = vi.fn();
-      request(contents, write, answer, details);
-      return answer.mock.calls[0]![0];
-    }
-    expect(attempt()).toBe(false);
+it("allows T3 alerts in the background and limits copying to recent focused guest input", async () => {
+  const { EventEmitter } = await import("node:events");
+  const setPermissionRequestHandler =
+    vi.fn<WebContents["session"]["setPermissionRequestHandler"]>();
+  const setPermissionCheckHandler = vi.fn<WebContents["session"]["setPermissionCheckHandler"]>();
+  const frame = Object.assign(new EventEmitter(), {
+    session: { setPermissionRequestHandler, setPermissionCheckHandler },
+    isDestroyed: () => false,
+    isFocused: vi.fn(() => true),
+    getURL: () => origin + "/welcome",
+  });
+  const contents = frame as unknown as WebContents;
+  configureGuestWrites(contents, origin);
+  const request = setPermissionRequestHandler.mock.calls[0]![0]!;
+  const check = setPermissionCheckHandler.mock.calls[0]![0]!;
+  const details = { isMainFrame: true, requestingUrl: frame.getURL() };
+  const write = "clipboard-sanitized-write";
+  const input = () => frame.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
+  function attempt(permission: Parameters<typeof request>[1] = write, frameDetails = details) {
+    const answer = vi.fn();
+    request(contents, permission, answer, frameDetails);
+    return answer.mock.calls[0]![0];
+  }
+  const alerts = "notifications";
+  frame.isFocused.mockReturnValue(false);
+  expect(check(contents, alerts, origin, details)).toBe(true);
+  expect(attempt(alerts)).toBe(true);
+  expect(check(null, alerts, origin, details)).toBe(false);
+  expect(check(contents, alerts, url, details)).toBe(false);
+  expect(attempt(alerts, { ...details, isMainFrame: false })).toBe(false);
+  expect(attempt(alerts, { ...details, requestingUrl: url })).toBe(false);
+  frame.isFocused.mockReturnValue(true);
+  expect(attempt()).toBe(false);
+  input();
+  expect(check(contents, "clipboard-read", origin, details)).toBe(false);
+  expect(check(null, write, origin, details)).toBe(false);
+  expect(check(contents, write, url, details)).toBe(false);
+  expect(check(contents, write, origin, { ...details, isMainFrame: false })).toBe(false);
+  expect(check(contents, write, origin, { ...details, requestingUrl: url })).toBe(false);
+  expect(check(contents, write, origin, details)).toBe(true);
+  frame.isFocused.mockReturnValueOnce(false);
+  expect(attempt()).toBe(false);
+  expect(attempt()).toBe(true);
+  expect(attempt()).toBe(false);
+  for (const event of ["blur", "did-start-navigation"]) {
     input();
-    expect(check(contents, "clipboard-read", origin, details)).toBe(false);
-    expect(check(null, write, origin, details)).toBe(false);
-    expect(check(contents, write, url, details)).toBe(false);
-    expect(check(contents, write, origin, { ...details, isMainFrame: false })).toBe(false);
-    expect(check(contents, write, origin, { ...details, requestingUrl: url })).toBe(false);
-    expect(check(contents, write, origin, details)).toBe(true);
-    frame.isFocused.mockReturnValueOnce(false);
+    frame.emit(event);
     expect(attempt()).toBe(false);
-    expect(attempt()).toBe(true);
-    expect(attempt()).toBe(false);
-    for (const event of ["blur", "did-start-navigation"]) {
-      input();
-      frame.emit(event);
-      expect(attempt()).toBe(false);
-    }
-    input();
-    vi.spyOn(performance, "now").mockReturnValueOnce(performance.now() + 1100);
-    expect(attempt()).toBe(false);
-    frame.emit("before-input-event", {}, { type: "keyDown", key: "Enter" });
-    expect(attempt()).toBe(true);
-  },
-);
+  }
+  input();
+  vi.spyOn(performance, "now").mockReturnValueOnce(performance.now() + 1100);
+  expect(attempt()).toBe(false);
+  frame.emit("before-input-event", {}, { type: "keyDown", key: "Enter" });
+  expect(attempt()).toBe(true);
+});

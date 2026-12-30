@@ -371,7 +371,8 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
           if (file !== "wsl.exe") return Effect.die(`spawned ${file}`);
           wslArgs.push(args);
           return real.spawn(
-            ChildProcess.make("sh", ["-s"], { ...options, env: distroEnv, extendEnv: false }),
+            // With no operands sh reads stdin. The cached runner’s shell rejects explicit -s.
+            ChildProcess.make("sh", [], { ...options, env: distroEnv, extendEnv: false }),
           );
         });
         const command = yield* commandIn({ home, platform: "win32", wslOnly: "Ubuntu" }, spawner);
