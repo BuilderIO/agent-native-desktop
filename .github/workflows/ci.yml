@@ -649,9 +649,16 @@ jobs:
             done
           ) > "$diagnostics" 2>&1 &
           monitor_pid=$!
+          # StoreInstall, ChatView and CommunityApps compete for Chromium on shard 6.
+          # Keep the same shard membership and run its files one at a time.
+          web_args=(--shard ${{ matrix.shard }}/${{ strategy.job-total }})
+          if [[ ${{ matrix.shard }} == 6 ]]; then
+            web_args+=(--maxWorkers=1)
+            echo "Web 6: $(nproc) CPUs, one Vitest worker"
+          fi
           set +e
           log="$RUNNER_TEMP/web-test-output.log"
-          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$log"
+          vp run --filter @t3tools/web test "${web_args[@]}" 2>&1 | tee "$log"
           result=${PIPESTATUS[0]}
           # Chromium sometimes drops the Vitest browser connection with every test passing
           # (vitest-dev/vitest#11968, investigated in #486). Rerun the shard up to twice for
@@ -662,7 +669,7 @@ jobs:
               break
             fi
             echo "::warning::Browser connection dropped with no failed tests; rerunning shard ($rerun/2, #486)"
-            vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$log"
+            vp run --filter @t3tools/web test "${web_args[@]}" 2>&1 | tee "$log"
             result=${PIPESTATUS[0]}
           done
           kill "$monitor_pid" 2>/dev/null
