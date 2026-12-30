@@ -94,3 +94,15 @@ it("requires login for local installs and updates until the new version is loade
   expect((await setup.state()).status).toBe("disabled");
   setup.close();
 });
+
+it("offers a newer bundle before asking the user to sign out of GNOME", async () => {
+  await installGnomeCaptureBundle({ bundle, dataHome });
+  const file = NodePath.join(installedPath(), "metadata.json");
+  const metadata = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+  await NodeFSP.writeFile(file, JSON.stringify({ ...metadata, version: 2 }));
+  for (const options of [{}, { state: 1, version: 1 }]) {
+    const { setup } = fixture(options);
+    expect((await setup.state()).status).toBe("update-required");
+    setup.close();
+  }
+});
