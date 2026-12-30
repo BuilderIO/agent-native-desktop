@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Community sources from desktop_v2.0.22. Never build the enterprise workspace.
 revision=a755e7843bd832b7ce4077913ec47b82e5eb45bb
-export APP_VERSION=2.0.22
+# Give the patched Store build a distinct version so existing installs can update.
+export APP_VERSION=2.0.23
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "$TMPDIR/anarlog.XXXXXXXX")"
 out="$TMPDIR/stock"
@@ -21,6 +22,11 @@ git apply "$scripts/managed.patch"
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
+# Cargo.lock pins the same commit in the author's GitHub mirror. Codeberg's
+# Git endpoint can time out even when it returns the refs successfully.
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=url.https://github.com/tazz4843/whisper-rs.git.insteadOf
+export GIT_CONFIG_VALUE_0=https://codeberg.org/tazz4843/whisper-rs
 (
   cd apps/desktop
   rustup toolchain install --profile minimal
