@@ -13,6 +13,13 @@ import { classify, findLeaks } from "./brand-url-guard.mjs";
 
 const leaksIn = (text: string) => classify(findLeaks(text, "bundle.js"));
 
+it("allows only the audio.cpp repository literal and still scans its neighbors", () => {
+  const audio = 'const repo = "pingdotgg/audio.cpp";';
+  expect(leaksIn(audio).foreign).toHaveLength(0);
+  expect(leaksIn(audio + 'fetch("https://github.com/pingdotgg/t3code")').foreign).toHaveLength(1);
+  expect(leaksIn('"pingdotgg/audio.cpp-extra"').foreign).toHaveLength(1);
+});
+
 it("recognizes only the complete launcher package pin inside the desktop archive", () => {
   const source = NodeFS.readFileSync(
     new URL("../agent-native/shell/t3Guest.ts", import.meta.url),
