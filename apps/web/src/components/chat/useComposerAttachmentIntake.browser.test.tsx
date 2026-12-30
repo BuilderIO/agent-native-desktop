@@ -871,7 +871,6 @@ it.each([
         isLiteralPendingAnswer: false,
         projectSelectionRequired: false,
         questionAttachmentTarget: null,
-        attachmentTargetKey: target,
         attachmentDraftTarget: target,
         fileStagingLimit: PROVIDER_SEND_TURN_MAX_FILE_BYTES + limit,
         indirectUploadRoute: null,
