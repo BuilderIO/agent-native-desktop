@@ -54,20 +54,14 @@ import {
 } from "./nativeExternalClient";
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
-import {
-  hasAppleSilicon,
-  hasSource,
-  hasT3,
-  hasT3Shortcut,
-  source,
-  type SourceMod,
-} from "./sourceClient";
+import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
 import { useEffect, useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
   readonly windowsSupported?: boolean;
+  readonly appleSiliconSupported?: boolean;
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
   onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
@@ -468,6 +462,8 @@ const genofficeApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/genspark-ai/genoffice",
 };
+// Older preloads exposed T3 only on Apple silicon.
+const hasAppleSilicon = hasSource && (runtime?.appleSiliconSupported ?? hasT3);
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasAppleSilicon);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
 /** Apps built from source into their own Mac app, with no web edition. */

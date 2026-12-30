@@ -687,7 +687,6 @@ type Reply = Partial<SourceStatus> & {
 const bridge = (
   globalThis as typeof globalThis & {
     launcherPackages?: {
-      appleSiliconSupported?: boolean;
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
       source?: (
@@ -710,8 +709,6 @@ const bridge = (
 ).launcherPackages;
 export const hasSource = !!bridge?.source;
 export const hasT3 = hasSource && bridge?.t3Supported !== false;
-export const hasAppleSilicon =
-  hasSource && (bridge?.appleSiliconSupported ?? bridge?.t3Supported !== false);
 export const hasT3Shortcut = hasT3 && bridge?.t3ShortcutSupported === true;
 export function subscribeToTabStop(listener: (id: string, feedback?: string) => void) {
   return bridge?.onAppTabStopped?.(listener);
