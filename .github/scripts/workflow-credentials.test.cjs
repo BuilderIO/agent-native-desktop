@@ -68,15 +68,9 @@ test("jobs that push run this workflow's own actions", () => {
   }
 });
 
-test("the team DMG queues whole runs: one runs, only the newest waits, none is cancelled", () => {
+test("team releases coalesce before platform builds and queue all feed writers", () => {
   const file = read("workflows/desktop-team-dmg.yml");
-  const top = file.split(/^jobs:\n/m)[0];
-  assert.ok(
-    top.includes(
-      "concurrency:\n  group: ${{ inputs.sign_anarlog && 'anarlog-sign' || 'desktop-team-dmg-run' }}-${{ github.ref }}\n  cancel-in-progress: false\n",
-    ),
-  );
-  assert.doesNotMatch(file, /cancel-in-progress: true/);
+  assert.doesNotMatch(file, /^concurrency:|cancel-in-progress: true/m);
   const all = jobs("workflows/desktop-team-dmg.yml");
   // Manual guest signing neither queues behind a release nor starts a Desktop build.
   assert.ok(all.editors.includes("if: ${{ !inputs.sign_anarlog }}"));
@@ -84,15 +78,26 @@ test("the team DMG queues whole runs: one runs, only the newest waits, none is c
   assert.match(guest, /github\.event_name == 'workflow_dispatch'/);
   assert.match(guest, /github\.ref == 'refs\/heads\/main' && inputs\.sign_anarlog/);
   assert.doesNotMatch(guest, /needs:|contents: write|create-github-app-token/);
-  // Builds queue with their run, so one commit never ships Apple silicon while Intel is replaced.
-  for (const name of ["arm64", "intel", "linux", "windows", "editors"]) {
+  assert.ok(guest.includes("concurrency: anarlog-sign-${{ github.ref }}"));
+  assert.ok(all.editors.includes("concurrency: desktop-team-editors-${{ github.ref }}"));
+  assert.match(all.editors, /uses: \.\/\.github\/workflows\/desktop-team-editors\.yml/);
+  assert.doesNotMatch(all.editors, /matrix:/);
+  for (const name of ["arm64", "intel", "linux", "windows"]) {
+    assert.match(all[name], /^    needs: editors$/m, name);
     assert.doesNotMatch(all[name], /concurrency:/, name);
   }
-  // A publish group must differ from the run group, or its job would wait on its own run.
-  for (const name of ["publish", "attach-intel", "publish-linux", "publish-windows"]) {
-    const group = /concurrency: (\S+)/.exec(all[name])[1];
-    assert.notEqual(group, "desktop-team-dmg-run-${{ github.ref }}", name);
+  assert.doesNotMatch(file, /run-id:/);
+  assert.match(all.publish, /^    needs: arm64$/m);
+  assert.ok(
+    all.publish.includes(
+      "concurrency: &feed-writer\n      group: desktop-team-dmg-${{ github.ref }}\n      queue: max",
+    ),
+  );
+  for (const name of ["attach-intel", "publish-linux"]) {
+    assert.match(all[name], /concurrency: \*feed-writer/, name);
   }
+  assert.match(all["attach-intel"], /needs: \[publish, intel\]/);
+  assert.match(all["publish-windows"], /queue: max/);
   // Windows build configures the public update feed and publish-windows installs no project code.
   assert.match(
     all.windows,
@@ -543,4 +548,65 @@ test("signed Windows updates trust exactly the installer publisher", () => {
   ]) {
     assert.throws(() => verifyPublisher(raw, subject), /publisher/);
   }
+});
+
+test("late Intel files extend their own tag and only a matching team feed", () => {
+  const script = join(__dirname, "attach-intel-team-dmg.sh");
+  // Exercise the actual upload and manifest swap with the same arm64 alias
+  // in both versions, so only the feed version can distinguish them.
+  const result = spawnSync(
+    "bash",
+    [
+      "-c",
+      `
+    set -euo pipefail
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    cd "$dir"
+    mkdir release
+    echo arm >release/Agent-Native-arm64.dmg
+    echo intel >release/Agent-Native-x64.dmg
+    echo combined >release/latest-mac.yml
+    export GITHUB_RUN_NUMBER=2633 GITHUB_RUN_ID=11
+    gh() {
+      case "$1 $2" in
+        "api repos/repo/releases/tags/$target") cat assets ;;
+        "release download") echo "version: $feed" ;;
+        "release upload")
+          test "$3" = "$tag"
+          name=$(basename "$4")
+          digest=$(shasum -a 256 "$4" | cut -d' ' -f1)
+          jq --arg n "$name" --arg d "sha256:$digest" \
+            '.assets += [{name:$n,digest:$d,id:(.assets|length),state:"uploaded"}]' assets >next
+          mv next assets
+          echo "$name" >>writes ;;
+        "api --silent")
+          test "$4" = DELETE || echo "$7" >>writes ;;
+        *) exit 1 ;;
+      esac
+    }
+    for feed in 0.2.2633 0.2.2634; do
+      for target in v0.2.2633 team-latest; do
+        echo '{"assets":[]}' >assets
+        tag=$target
+        gh release upload "$target" release/Agent-Native-arm64.dmg
+        echo old >latest-mac.yml
+        gh release upload "$target" latest-mac.yml
+        : >writes
+        (source "$1" repo "$target")
+        if [[ $target == team-latest && $feed == 0.2.2634 ]]; then
+          test ! -s writes
+        else
+          grep -qx Agent-Native-x64.dmg writes
+          grep -qx name=latest-mac.yml writes
+        fi
+      done
+    done
+  `,
+      "test",
+      script,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
 });
