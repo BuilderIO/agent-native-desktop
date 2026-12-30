@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["@", ["account"], "을(를) 신뢰하는 경우에만 설치하세요. 이 코드는 독립적으로 검토되지 않았습니다. 커뮤니티 코드는 앱의 모든 부분을 변경할 수 있습니다. 파일을 읽거나 명령을 실행하거나 인터넷으로 데이터를 전송할 수 있습니다."],
   "db7af60c99ab5b4a": "이 파일을 공유한 사람을 신뢰하는 경우에만 설치하세요. 이 코드는 독립적으로 검토되지 않았습니다. 파일을 읽거나 명령을 실행하거나 인터넷으로 데이터를 전송할 수 있습니다.",
   "3cdc82d6554f7846": "계속",
+  "15f913e6b551c2f3": "모드를 적용해 다시 빌드하면 macOS에서 키체인 암호를 요청할 수 있습니다. 일반적으로 Mac 로그인 암호와 같습니다. macOS 창에만 입력하세요.",
   "6cc2f8bec5d5ada7": ["GitHub에서 “", ["name"], "”을(를) 설치할까요?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

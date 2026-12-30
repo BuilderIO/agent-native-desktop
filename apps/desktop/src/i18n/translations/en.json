@@ -232,6 +232,7 @@
   "3c444a014b6744ca": ["Only install if you trust @", ["account"], ". This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet."],
   "db7af60c99ab5b4a": "Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.",
   "3cdc82d6554f7846": "Continue",
+  "15f913e6b551c2f3": "After a rebuild with mods, macOS may ask for your keychain password, usually your Mac login password. Enter it only in the macOS window.",
   "6cc2f8bec5d5ada7": ["Install “", ["name"], "” from GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",

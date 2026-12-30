@@ -92,6 +92,22 @@ it("keeps the Mac app ... menu beside the Window layout menu and offers Install"
   await vi.waitFor(() => expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneInstall" }));
 });
 
+it("explains the macOS password prompt on a pending rebuild with Keychain data", async () => {
+  await using _view = await setup("t3", { installed: true, onDesktop: false });
+  mocks.call.mockResolvedValueOnce({
+    enabled: true,
+    updatePending: true,
+    keychainNotice:
+      "After a rebuild with mods, macOS may ask for your keychain password, usually your Mac login password. Enter it only in the macOS window.",
+  });
+  await trigger().click();
+  await expect
+    .element(item("Update T3 (Custom)"))
+    .toHaveAccessibleDescription(
+      /macOS may ask for your keychain password.*Enter it only in the macOS window/,
+    );
+});
+
 it("offers Update T3 (Custom) and Remove desktop shortcut once installed", async () => {
   await using _view = await setup("t3", { installed: true, onDesktop: true });
   await page.getByRole("button", { name: "App options" }).click();
