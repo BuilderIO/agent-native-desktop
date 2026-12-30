@@ -2,7 +2,7 @@ import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useEffect, useState } from "react";
 import { useGT } from "gt-react";
 import { Button } from "../ui/button";
-import { source, type SourceStatus } from "./sourceClient";
+import { hasT3Shortcut, source, type SourceStatus } from "./sourceClient";
 import { BackgroundChat } from "./BackgroundChat";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { requestT3Update } from "./t3Update";
@@ -12,10 +12,14 @@ export function useSourceUpdate() {
   const [issue, setIssue] = useState(false);
   const [busy, setBusy] = useState(false);
   async function update() {
+    if (busy) return;
+    const mac = hasT3Shortcut
+      ? await source({ action: "standaloneStatus" }).catch(() => undefined)
+      : undefined;
+    const question = gt`Update ${{ appName: T3_APP_NAME }} and replay your mods? This restarts the open app.`;
     if (
-      busy ||
       !(await requestConfirmDialog(
-        gt`Update ${{ appName: T3_APP_NAME }} and replay your mods? This restarts the open app.`,
+        mac?.keychainNotice ? question + "\n\n" + mac.keychainNotice : question,
       ))
     )
       return;

@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -7,7 +8,7 @@ import { ComposerCommandMenu } from "./ComposerCommandMenu";
 
 const UNAVAILABLE = "Pull requests are not available for this project.";
 
-function Composer() {
+function Composer({ path }: { path?: string }) {
   const composerFormRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(true);
   return (
@@ -20,10 +21,28 @@ function Composer() {
         <ComposerCommandMenu
           listId="composer-suggestions"
           composerFormRef={composerFormRef}
-          items={[]}
+          items={
+            path
+              ? [
+                  {
+                    id: "entry",
+                    type: "path",
+                    path,
+                    pathKind: "file",
+                    label: "notes.md",
+                    description: path,
+                    searchTarget: {
+                      environmentId: EnvironmentId.make("local"),
+                      cwd: "/project",
+                      query: "notes",
+                    },
+                  },
+                ]
+              : []
+          }
           resolvedTheme="light"
           isLoading={false}
-          triggerKind="pull-request"
+          triggerKind={path ? "path" : "pull-request"}
           emptyStateText={UNAVAILABLE}
           activeItemId={null}
           onHighlightedItemChange={() => {}}
@@ -45,4 +64,10 @@ it("closes on a click outside the drawer and the composer, and stays open on cli
 
   await page.getByRole("button", { name: "Conversation" }).click();
   await expect.element(notice).not.toBeInTheDocument();
+});
+
+it("keeps mixed-direction file paths left to right in suggestions", async () => {
+  const path = "تقارير/notes.md";
+  await using _ = await render(<Composer path={path} />);
+  await expect.element(page.getByText(path, { exact: true })).toHaveAttribute("dir", "ltr");
 });

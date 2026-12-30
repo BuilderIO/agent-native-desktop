@@ -11,10 +11,10 @@ import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
-import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { applyRepoEnv, relayBundleGuard } from "../../scripts/lib/public-config.ts";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
-const repoEnv = loadRepoEnv();
+const repoEnv = applyRepoEnv();
 const domTests = [
   "src/preview/PickPreload.test.ts",
   "src/electron/GuestRecovery.test.ts",
@@ -159,6 +159,7 @@ export default defineConfig({
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
       plugins: [
+        relayBundleGuard(),
         {
           name: "desktop:drawdb",
           writeBundle({ dir }) {
@@ -214,6 +215,7 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       define: publicConfigDefine,
+      plugins: [relayBundleGuard()],
       entry: [
         "src/app/DesktopWaylandOutputWorker.ts",
         "src/backend/DesktopBackendRecoveryWorker.ts",
@@ -250,6 +252,7 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       define: publicConfigDefine,
+      plugins: [relayBundleGuard()],
       entry: ["src/preload.ts"],
       deps: {
         // Bundle runtime imports because sandboxed preloads cannot resolve them inside ASAR.

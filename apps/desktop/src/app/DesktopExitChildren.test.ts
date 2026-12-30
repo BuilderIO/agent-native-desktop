@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Spawns a real process tree for /proc.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 
 import { stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 
@@ -25,6 +25,13 @@ describe.runIf(NodeFS.existsSync("/proc/self/task"))("stopChildProcessesBeforeEx
     const zygote = await spawnTitled("/opt/T3 Code/t3code --type=zygote --no-sandbox");
     const utility = await spawnTitled("/opt/T3 Code/t3code --type=utility");
     try {
+      // Linux can still expose an empty cmdline after Node emits "spawn".
+      await vi.waitFor(() => {
+        for (const child of [zygote, utility]) {
+          const argv = NodeFS.readFileSync(`/proc/${child.pid}/cmdline`, "utf8");
+          assert.equal(argv.split("\0")[0], child.spawnargs[0]);
+        }
+      });
       stopZygotesBeforeExit(process.pid);
 
       assert.isFalse(isRunning(zygote.pid!));

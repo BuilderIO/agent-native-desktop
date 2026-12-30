@@ -86,19 +86,22 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
   let running = true;
   let identity = "managed";
   let active = false;
+  let independent = false;
   let fail = !failure;
   const actions: string[] = [];
   mac.exec.mockImplementation(async (file, args) => {
     if (file === "/usr/bin/plutil") return { stdout: await NodeFSP.readFile(args.at(-1)!, "utf8") };
     if (file === "/bin/ps") {
+      expect(args).toContain("pid=,ppid=,comm=");
       const rows = [
-        [42, appPath],
-        [71, appPath + ".other/T3 (Custom).app"],
+        [42, 1, appPath],
+        [43, independent ? 1 : 42, appPath],
+        [71, 1, appPath + ".other/T3 (Custom).app"],
       ] as const;
       return {
         stdout: rows
-          .filter(([pid]) => pid !== 42 || running)
-          .map(([pid, dir]) => pid + " " + dir + "/Contents/MacOS/T3 (Custom)")
+          .filter(([pid]) => pid === 71 || running)
+          .map(([pid, parent, dir]) => `${pid} ${parent} ${dir}/Contents/MacOS/T3 (Custom)`)
           .join("\n"),
       };
     }
@@ -194,6 +197,10 @@ async function exercise(failure?: "refused" | "both refused" | "already running"
   expect(actions).toEqual([]);
   expect(await installed()).toBe("sidebar");
   active = false;
+  independent = true;
+  await expect(update()).rejects.toThrow("Quit");
+  expect(actions).toEqual([]);
+  independent = false;
   for (const refusal of ["neighbor", "veto"]) {
     identity = refusal;
     await expect(update()).rejects.toThrow("Could not quit");

@@ -298,6 +298,17 @@ describe("ScheduledTasksSettings", () => {
     );
   });
 
+  it("keeps an existing checkout path left to right", async () => {
+    setupEffortTask();
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    await page.getByRole("combobox", { name: "Workspace" }).click();
+    await page.getByRole("option", { name: "Use a specific checkout" }).click();
+    const checkout = page.getByRole("textbox", { name: "Checkout path" });
+    await checkout.fill("/tmp/تقارير/notes");
+    await expect.element(checkout).toHaveAttribute("dir", "ltr");
+  });
+
   it("keeps model options when the same model is reselected on a new task", async () => {
     const selection = setupEffortTask();
     await using screen = await render(<ScheduledTasksSettings />);

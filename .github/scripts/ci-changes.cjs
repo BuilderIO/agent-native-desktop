@@ -231,7 +231,7 @@ function decide(files, packages, full) {
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
       rust: everything || rust,
-      release_smoke: scriptsChanged,
+      release_smoke: scriptsChanged || has("@t3tools/audio-cpp"),
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
   };

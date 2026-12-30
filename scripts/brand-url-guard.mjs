@@ -44,14 +44,20 @@ export const findLeaks = (text, file = "") => {
   const archive = NodePath.basename(file) === "app.asar";
   let guestPins = 0;
   for (const original of text.split("\n")) {
-    const line =
+    const source =
       archive && original.includes("pkg:github/")
         ? original.replace(GUEST_PIN, () => {
             guestPins++;
             return '""';
           })
         : original;
+    // Read aloud downloads hash-pinned assets. Exempt only the quoted repository slug.
+    const line = source.replace(/(["'`])pingdotgg\/audio\.cpp\1/g, '""');
     if (!line.trim()) continue;
+    if (/\brelay\.t3\.codes\b/i.test(line)) {
+      leaks.push({ file, line: "Upstream relay in bundle", own: false });
+      continue;
+    }
     const trimmed = line.trim().slice(0, 400);
     const hits = UPSTREAM_PATTERNS.filter((entry) => entry.pattern.test(line));
     // A dependency patch's provenance note is a code comment (bundled diffs keep their "+"), never shown to a user.

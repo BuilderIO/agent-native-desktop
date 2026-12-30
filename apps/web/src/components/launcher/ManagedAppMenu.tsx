@@ -347,7 +347,11 @@ function T3Actions({
         if (result.status === "busy")
           toastManager.add({ type: "info", title: gt`Mac app will update when idle` });
         else if (result.status !== "ok" && result.status !== "declined")
-          toastManager.add({ type: "error", title: gt`Could not update the Mac app` });
+          toastManager.add({
+            type: "error",
+            title: gt`Could not update the Mac app`,
+            description: result.message,
+          });
       } else if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
       else {
         const result = await source({
@@ -422,6 +426,9 @@ function T3Actions({
             <span className="font-medium">{title}</span>
             <span id={description} className="text-xs text-muted-foreground">
               {subtitle}
+              {pending && !deferred && !latest && app?.keychainNotice && (
+                <span className="block max-w-64 whitespace-normal">{app.keychainNotice}</span>
+              )}
             </span>
           </span>
         </MenuItem>

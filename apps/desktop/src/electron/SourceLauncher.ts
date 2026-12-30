@@ -150,6 +150,7 @@ import {
   hostElectronApp,
   isT3Standalone,
   standaloneUpdatePending,
+  standaloneKeychainPrompt,
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
 import { createT3Updates } from "./T3Updates.ts";
@@ -1404,6 +1405,8 @@ export function createSourceLauncher(
   const standaloneRoot = standaloneDataRoot();
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   let standaloneRetry: NodeJS.Timeout | undefined;
+  const standaloneSyncError =
+    "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
   // An idle retry can overlap another commit. Stage one bundle at a time
   // and resolve the saved edition only when this request reaches the front.
   let standaloneSync = Promise.resolve();
@@ -1439,13 +1442,19 @@ export function createSourceLauncher(
       });
       relaunched = "relaunched" in result && result.relaunched === true;
       await writeT3StandaloneConfig(standaloneRoot, { clientDir });
+      if (updateError === standaloneSyncError) updateError = undefined;
       clearTimeout(standaloneRetry);
       standaloneRetry = undefined;
     });
     standaloneSync = next.catch(() => {});
     return next.then(() => relaunched);
   };
-  async function standaloneStatus() {
+  async function standaloneStatus(): Promise<{
+    enabled: boolean;
+    updatePending?: boolean;
+    reopenBlocked?: boolean;
+    keychainNotice?: string;
+  }> {
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
     const clientDir = await editions.current().catch((error: unknown) => {
@@ -1454,7 +1463,21 @@ export function createSourceLauncher(
     });
     if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
     const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
-    return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
+    let keychainNotice: string | undefined;
+    if (clientDir && (await standaloneKeychainPrompt())) {
+      const { m } = await import("../i18n/messages.ts");
+      keychainNotice = m(
+        msg(
+          "After a rebuild with mods, macOS may ask for your keychain password, usually your Mac login password. Enter it only in the macOS window.",
+        ),
+      );
+    }
+    return {
+      enabled,
+      updatePending,
+      reopenBlocked: !!standaloneRetry,
+      ...(keychainNotice && { keychainNotice }),
+    };
   }
   const refreshStandalone = async (relaunch = false): Promise<void> => {
     // The installed native bundle owns its edition marker. The launcher sidecar
@@ -1467,8 +1490,7 @@ export function createSourceLauncher(
       await syncStandalone(relaunch);
     } catch {
       if (standaloneRetry || disposed) return;
-      updateError =
-        "Could not sync your Mac app. Quit T3 (Custom) and reopen it from Agent Native.";
+      updateError = standaloneSyncError;
       reportReplay("failed");
     }
   };
@@ -5536,8 +5558,9 @@ export function createSourceLauncher(
           await ask("T3 is busy", "Finish your current task or changes before updating.");
           return;
         }
+        const installed = await standaloneStatus();
+        const notice = installed.keychainNotice ? "\n\n" + installed.keychainNotice : "";
         if (!status.updatePending) {
-          const installed = await standaloneStatus();
           if (installed.reopenBlocked) {
             await ask("Update queued", "T3 (Custom) will restart when its work finishes.");
             return;
@@ -5546,7 +5569,7 @@ export function createSourceLauncher(
             if (
               !(await ask(
                 "Update T3 (Custom)?",
-                "Use your latest saved edition. The Mac app will restart when idle.",
+                "Use your latest saved edition. The Mac app will restart when idle." + notice,
                 true,
               )) ||
               blocked()
@@ -5587,7 +5610,8 @@ export function createSourceLauncher(
         if (
           !(await ask(
             "Update T3 with your mods?",
-            "Download the latest available version and rebuild with your mods. T3 will restart when idle.",
+            "Download the latest available version and rebuild with your mods. T3 will restart when idle." +
+              notice,
             true,
           ))
         )

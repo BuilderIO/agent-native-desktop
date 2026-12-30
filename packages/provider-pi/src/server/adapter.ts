@@ -2422,6 +2422,11 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
+        for (const [toolCallId, toolName] of turn.streamedToolCalls) {
+          yield* emitToolItem(turn, { toolCallId, toolName, isError: true }, "end");
+        }
+        turn.streamedToolCalls.clear();
+        turn.streamToolBlocks.clear();
         if (
           !interrupted &&
           turn.failure === null &&

@@ -60,21 +60,34 @@ function storeChoice(host: Host, provider?: ProviderInstanceId) {
   return preferredAppChoice(host.config, { instanceId: provider, purpose: "mod" });
 }
 
+async function waitForInstallChat(ref: ScopedThreadRef, signal: AbortSignal) {
+  // Turn detail can finish before the shell clears its active run. Only wait for
+  // that completed turn, never for an intervening user turn or approval.
+  const runtime = readThreadShell(ref)?.runtime;
+  const active = threadRuntimeIsActive(runtime) && runtime?.activeRunId;
+  const latest = active
+    ? appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs.at(-1)
+    : undefined;
+  const draining = latest?.status === "completed" && latest.id === active ? latest.id : undefined;
+  const ready = await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentThreadShells.threadShellAtom(ref),
+    signal,
+    timeoutMs: 10_000,
+    predicate: (shell) =>
+      !!shell &&
+      (!draining ||
+        shell.runtime?.activeRunId !== draining ||
+        !threadRuntimeIsActive(shell.runtime)),
+  });
+  return ready && idleChat(ref, draining);
+}
+
 export async function installTarget(host: Host, ref: ScopedThreadRef, signal: AbortSignal) {
-  if (
-    !(await waitForAtomValue({
-      registry: appAtomRegistry,
-      atom: environmentThreadShells.threadShellAtom(ref),
-      signal,
-      timeoutMs: 10000,
-      predicate: (shell) => !!shell,
-    }))
-  )
-    throw new RepairError({ kind: "stopped" });
+  if (!(await waitForInstallChat(ref, signal))) throw new RepairError({ kind: "stopped" });
   signal.throwIfAborted();
   const target = captureChat(ref);
-  if (!target || !connected(host, target) || !idleChat(ref))
-    throw new RepairError({ kind: "stopped" });
+  if (!target || !connected(host, target)) throw new RepairError({ kind: "stopped" });
   return target;
 }
 
@@ -271,15 +284,9 @@ export async function diagnoseReviewedGet(
     environmentId: EnvironmentId.make(thread.environmentId),
     threadId: ThreadId.make(thread.threadId),
   };
-  const ready = await waitForAtomValue({
-    registry: appAtomRegistry,
-    atom: environmentThreadShells.threadShellAtom(ref),
-    signal,
-    timeoutMs: 10_000,
-    predicate: (shell) => !!shell,
-  });
+  const ready = await waitForInstallChat(ref, signal);
   signal.throwIfAborted();
-  if (!ready || !idleChat(ref) || readPrimaryEnvironmentId() !== host.localId)
+  if (!ready || readPrimaryEnvironmentId() !== host.localId)
     throw new RepairError({ kind: "paused" });
   // Keep an existing chat pinned. A new diagnostic turn is ordinary app
   // assistance and can use the selected provider's saved project model.

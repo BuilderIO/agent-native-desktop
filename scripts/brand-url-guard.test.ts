@@ -13,6 +13,13 @@ import { classify, findLeaks } from "./brand-url-guard.mjs";
 
 const leaksIn = (text: string) => classify(findLeaks(text, "bundle.js"));
 
+it("allows only the audio.cpp repository literal and still scans its neighbors", () => {
+  const audio = 'const repo = "pingdotgg/audio.cpp";';
+  expect(leaksIn(audio).foreign).toHaveLength(0);
+  expect(leaksIn(audio + 'fetch("https://github.com/pingdotgg/t3code")').foreign).toHaveLength(1);
+  expect(leaksIn('"pingdotgg/audio.cpp-extra"').foreign).toHaveLength(1);
+});
+
 it("recognizes only the complete launcher package pin inside the desktop archive", () => {
   const source = NodeFS.readFileSync(
     new URL("../agent-native/shell/t3Guest.ts", import.meta.url),
@@ -130,4 +137,10 @@ it("exits 1 on a built dir with a leak and 0 on a clean one", async () => {
   ).toBe(2);
   expect(spawnSync(process.execPath, [script], { encoding: "utf8" }).status).toBe(2);
   NodeFS.rmSync(dir, { recursive: true, force: true });
+});
+
+it("rejects upstream Relay even beside fork attribution without printing configuration", () => {
+  const { foreign } = leaksIn('const brand="Agent-Native",url="https://relay.t3.codes";');
+  expect(foreign).toHaveLength(1);
+  expect(foreign[0].line).toBe("Upstream relay in bundle");
 });

@@ -160,4 +160,4 @@ export const getServerOwners = Effect.gen(function* () {
   return Option.isSome(connectUser) && connectUser.value.trim() !== ""
     ? [{ source: "connect", ownerId: hashTelemetryId(connectUser.value) } satisfies TelemetryOwner]
     : [];
-});
+}).pipe(Effect.withSpan("getServerOwners"));

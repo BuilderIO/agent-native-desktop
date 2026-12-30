@@ -79,7 +79,7 @@ it.effect(
       {
         isReady: (file) =>
           Effect.succeed(
-            file.id !== "pingdotgg/audio.cpp" &&
+            file.id !== AUDIO_CPP_RELEASE_REPOSITORY &&
               !file.filename.startsWith("Piper") &&
               !file.filename.endsWith("-alba.safetensors"),
           ),

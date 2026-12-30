@@ -5,6 +5,7 @@ import {
   usageAccessAgentKeys,
   usageAccessAgents,
   type UsageAccessPrompt,
+  usageAccessDisclosure,
   usageAccessReadsLabel,
 } from "@t3tools/client-runtime/state/usage-access";
 import { useAtomValue } from "@effect/atom-react";
@@ -75,7 +76,7 @@ export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageA
       <EmptyState
         variant="plain"
         title={gt`Show agent usage?`}
-        detail={gt`Pick the agents whose usage Agent-Native may read.`}
+        detail={usageAccessDisclosure(messages)}
       />
       <View className="gap-5">
         <SettingsSection separated footer={gt`You can change this in Settings → Providers.`}>

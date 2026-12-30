@@ -1,7 +1,23 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { applyRepoEnv, assertSafeBundle } = require("../../scripts/lib/public-config.ts");
+applyRepoEnv();
 const config = require("./metro.base.js");
+
+// Expo returns a string for Metro requests, a code object for embedded bundles,
+// and an artifact list for static exports (including Hermes bytecode).
+const serialize = config.serializer.customSerializer;
+config.serializer.customSerializer = async (...args) => {
+  const output = await serialize(...args);
+  if (typeof output === "string") assertSafeBundle(output);
+  else if (output.artifacts) {
+    for (const artifact of output.artifacts) {
+      if (artifact.type === "js") assertSafeBundle(artifact.source.toString());
+    }
+  } else assertSafeBundle(output.code.toString());
+  return output;
+};
 
 const workspaceRoot = path.resolve(__dirname, "../..");
 const generatedLicenseModuleRoot =

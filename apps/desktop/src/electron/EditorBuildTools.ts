@@ -1178,12 +1178,13 @@ export function createEditorBuildTools(
     }
 
     if (spec.kind === "npm-electron") {
-      // Its Rust sidecar links Apple's own libraries, so the linker check throws without them.
+      // The native sidecar requires Apple's tools. Reject before spawning any version probes.
+      await macLinker(spec, signal);
+      signal?.throwIfAborted();
       const [git, node, rust] = await Promise.all([
         findGit("probe", signal),
         findNode(spec.nodeMajor, true),
         findRust(spec.minRustMinor, false),
-        macLinker(spec, signal),
       ]);
       signal?.throwIfAborted();
       const releases = {
@@ -1278,13 +1279,20 @@ export function createEditorBuildTools(
       return;
     }
 
+    // A missing prerequisite rejects immediately. Starting the other probes in parallel
+    // would leave them using the editor directory after the caller tears it down.
+    const linkerCheck = macLinker(spec, signal);
+    if (spec.needsAppleTools) {
+      await linkerCheck;
+      signal?.throwIfAborted();
+    }
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor, !spec.native),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       spec.native ? undefined : findWasmBindgen(spec.wasmBindgen),
-      macLinker(spec, signal),
+      linkerCheck,
     ]);
     signal?.throwIfAborted();
     const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen" | "linker"> = [];

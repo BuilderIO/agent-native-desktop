@@ -16,6 +16,18 @@ interface Rule {
 }
 
 const RULES: ReadonlyArray<Rule> = [
+  {
+    name: "Connect setting enabled in the example environment",
+    paths: /^\.env\.example$/,
+    pattern:
+      /^\s*(?:export\s+)?(?:(?:VITE_|EXPO_PUBLIC_)(?:T3CODE_)?|T3CODE_)(?:RELAY_URL|CLERK_\w+)\s*=/,
+  },
+  {
+    name: "upstream team named as a recipient",
+    paths: /^apps\/(?:web|mobile|mobile-nitro)\/src\//,
+    pattern:
+      /T3(?:[ -]Code)?[ -]?(?:team|팀|チーム|团队)|(?:équipe|equipo de|equipe do|zespoł(?:u|owi)|команде) T3\b/i,
+  },
   { name: "upstream T3 ingest host", pattern: /ingest\.t3\.codes/ },
   { name: "PostHog project key", pattern: /phc_[A-Za-z0-9]{20,}/ },
   { name: "Axiom ingest host", pattern: /api\.axiom\.co/ },

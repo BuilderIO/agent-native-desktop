@@ -1,5 +1,5 @@
 /**
- * ManagedPolicy - the administrator's machine-wide policy file, read once at startup. A file this
+ * ManagedPolicy - the administrator's machine-wide policy file, read at startup. A file this
  * build cannot fully enforce stops the server instead of leaving it looking managed.
  *
  * @module ManagedPolicy
@@ -9,6 +9,8 @@ import * as NodeModule from "node:module";
 import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -19,6 +21,7 @@ import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  MACOS_MANAGED_PREFERENCES_PATH,
   ManagedPolicyFileError,
   managedPolicyPath,
   layerWindowsRegistry,
@@ -27,6 +30,7 @@ import {
   resolveRemotePolicy,
 } from "@t3tools/shared/managedPolicyFile";
 
+import { pollSingleEntry } from "../darwinWatchBackend.ts";
 import { telemetryChannel } from "../config.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
@@ -37,6 +41,8 @@ export class ManagedPolicy extends Context.Service<
   {
     /** Where the policy is read from, whether or not a file exists there. */
     readonly path: string;
+    /** A live restriction can stop collection. Removing one never grants consent. */
+    readonly telemetryDenials?: Stream.Stream<string>;
     readonly document: ManagedPolicyDocument | undefined;
     readonly settings: ManagedSettings.ManagedSettings;
     readonly providers: ManagedProviders.ManagedProviders;
@@ -226,7 +232,7 @@ const make = Effect.gen(function* () {
         )
       : Option.none<string>();
   const platform = yield* HostProcess.Platform;
-  const policy = yield* Option.match(devPath, {
+  const read = Option.match(devPath, {
     onSome: load,
     onNone: () =>
       readManagedPolicy(
@@ -239,6 +245,7 @@ const make = Effect.gen(function* () {
         ),
       ),
   });
+  const policy = yield* read;
   const path = policy.path;
   if (policy.summary !== undefined) {
     yield* Effect.logInfo("Managed policy applies.", {
@@ -247,7 +254,37 @@ const make = Effect.gen(function* () {
       lockedSettings: policy.summary.lockedSettings,
     });
   }
-  return policy;
+  if (deniedBy(policy, "telemetry") !== undefined) return policy;
+
+  // Only the running analytics service subscribes. Watch the installed files, including
+  // replacement by rename. Registry and signed remote policies have no local file event.
+  const sources = [Option.getOrElse(devPath, () => managedPolicyPath(platform))];
+  if (Option.isNone(devPath) && platform === "darwin") sources.push(MACOS_MANAGED_PREFERENCES_PATH);
+  const triggers: Array<Stream.Stream<void>> = sources.map((file) =>
+    Stream.unwrap(
+      Effect.map(Deferred.make<void>(), (ready) =>
+        pollSingleEntry(file, ready, 250).pipe(
+          // Recheck after acquiring the watch so a change during startup cannot be missed.
+          Stream.merge(Stream.fromEffect(Deferred.await(ready))),
+        ),
+      ),
+    ).pipe(Stream.catch(() => Stream.tick("10 seconds"))),
+  );
+  if (/^https?:/i.test(path)) triggers.push(Stream.tick("1 minute"));
+  else if (Option.isNone(devPath) && platform === "win32") triggers.push(Stream.tick("5 seconds"));
+  const services = yield* Effect.context<Effect.Services<typeof read>>();
+  const telemetryDenials = Stream.mergeAll(triggers, { concurrency: "unbounded" }).pipe(
+    Stream.mapEffect(() =>
+      read.pipe(
+        Effect.provide(services),
+        Effect.map((next) => deniedBy(next, "telemetry")),
+        Effect.orElseSucceed(() => policy.document?.organization ?? ""),
+      ),
+    ),
+    Stream.filter((organization): organization is string => organization !== undefined),
+    Stream.take(1),
+  );
+  return ManagedPolicy.of({ ...policy, telemetryDenials });
 });
 
 // A single-executable server resolves packages on disk only through `require`.

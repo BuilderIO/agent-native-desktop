@@ -619,6 +619,7 @@ type Reply = Partial<SourceStatus> & {
   enabled?: boolean;
   reopened?: boolean;
   reopenBlocked?: boolean;
+  keychainNotice?: string;
   needsReview?: boolean;
   patch?: string;
   matchesMod?: boolean;

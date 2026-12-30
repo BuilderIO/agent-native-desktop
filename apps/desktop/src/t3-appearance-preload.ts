@@ -1,3 +1,9 @@
+import {
+  readBanners,
+  bannerState,
+  openBanners,
+  refreshBannersOnFocus,
+} from "./electron/T3BannerChannels.ts";
 import { installGuestLinks } from "./electron/T3GuestLinks.ts";
 import { contextBridge, ipcRenderer } from "electron";
 import {
@@ -29,6 +35,23 @@ import {
 // Isolated sandbox world. Expose only the narrow opt-in guest preview/picker bridge on the local guest main frame.
 if (process.isMainFrame && location.protocol === "http:" && location.hostname === "127.0.0.1") {
   contextBridge.executeInMainWorld({ func: installGuestLinks, args: [] });
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Only macOS hosts expose the app notification pane.
+  if (process.platform === "darwin") {
+    let off = false;
+    contextBridge.exposeInMainWorld("t3MacBanners", {
+      off: () => off,
+      open: () => {
+        if (off && navigator.userActivation.isActive) ipcRenderer.send(openBanners);
+      },
+    });
+    ipcRenderer.on(bannerState, (_event, disabled: unknown) => {
+      if (off === (disabled === true)) return;
+      off = disabled === true;
+      window.dispatchEvent(new Event("t3-banner-settings"));
+    });
+    refreshBannersOnFocus(window, () => ipcRenderer.send(readBanners));
+    ipcRenderer.send(readBanners);
+  }
   const previewBridge: T3GuestPreviewBridge = {
     version: 1,
     capability: T3_GUEST_PREVIEW_CAPABILITY,

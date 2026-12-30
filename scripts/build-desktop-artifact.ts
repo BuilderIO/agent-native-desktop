@@ -11,6 +11,7 @@ import * as NodeModule from "node:module";
 import { macOfficeUnpackPatterns } from "./lib/mac-update-assets.ts";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
+import { macCapturePermissions } from "./lib/mac-capture-permissions.ts";
 
 import {
   createPackageWithOptions,
@@ -3236,14 +3237,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "Agent-Native connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsWriteOnlyAccessUsageDescription:
           "Commands you run in Agent-Native may need to add events to your calendars.",
-        NSScreenCaptureUsageDescription:
-          "Agent-Native captures the active window with the window capture shortcut, lets agents see your screen when you turn on computer use, and starts chat minimap audio sync (stopping video immediately).",
-        NSAudioCaptureUsageDescription:
-          "Agent-Native records system audio when you enable Record system audio for a screen recording, and powers the chat minimap's system audio reaction locally on this Mac.",
+        ...macCapturePermissions,
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
-        NSMicrophoneUsageDescription:
-          "Agent-Native records your microphone when you start dictation or a meeting recording.",
         NSAppleEventsUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
@@ -4134,6 +4130,26 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
       return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
     }
     for (const asarPath of asarPaths) {
+      const plistPath = path.join(path.dirname(asarPath), "..", "Info.plist");
+      const xml = yield* fs.readFileString(plistPath);
+      const info = yield* Effect.try({
+        try: () => Plist.parse(xml),
+        catch: () =>
+          new BuildCommandFailedError({
+            command: "verify macOS capture permissions",
+            exitCode: 1,
+            stderrTail: "Invalid packaged Info.plist",
+          }),
+      });
+      for (const [key, description] of Object.entries(macCapturePermissions)) {
+        if (typeof info !== "object" || info === null || Reflect.get(info, key) !== description) {
+          return yield* new BuildCommandFailedError({
+            command: "verify macOS capture permissions",
+            exitCode: 1,
+            stderrTail: `Missing or stale ${key} in packaged Info.plist`,
+          });
+        }
+      }
       for (const resource of input.stagedEditors ?? []) {
         const dir = path.join(path.dirname(asarPath), resource.to);
         if (!(yield* fs.exists(dir)) || (yield* fs.readDirectory(dir)).length === 0) {
