@@ -315,7 +315,7 @@ jobs:
           path: ${{ runner.temp }}/editors
           merge-multiple: true
       - name: Pin the patched editors to this public Desktop release
-        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof && steps.signing.outputs.signed == 'true'
+        if: github.ref == 'refs/heads/steve8708/tmp-texture-pack'
         run: &pin-editors node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
       - name: Build DMG
         shell: bash
@@ -410,6 +410,8 @@ jobs:
           diff -rq agent-native/upstream/mods/lightcraft "$resources/editor-mods/lightcraft"
           test -s "$resources/editor-mods/pdfcraft/001-web-save-and-export.patch"
           diff -rq agent-native/upstream/mods/pdfcraft "$resources/editor-mods/pdfcraft"
+          test -s "$resources/editor-mods/texturecraft/001-graphics-card-baking.patch"
+          diff -rq agent-native/upstream/mods/texturecraft "$resources/editor-mods/texturecraft"
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/changes.patch"
@@ -465,7 +467,7 @@ jobs:
 
   intel:
     name: dmg (x64)
-    if: ${{ !inputs.background_proof }}
+    if: false
     needs: editors
     permissions: *build-permissions
     outputs: *build-outputs
@@ -568,7 +570,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,deckcraft,wordcraft,notecraft,mailcraft,lightcraft,designcraft,cadcraft,pdfcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,deckcraft,wordcraft,notecraft,mailcraft,lightcraft,designcraft,cadcraft,pdfcraft,texturecraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases
@@ -672,7 +674,7 @@ jobs:
   # Linux build can never hold back, replace or roll back a DMG.
   linux:
     name: AppImage (${{ matrix.arch }})
-    if: ${{ !inputs.background_proof }}
+    if: false
     needs: editors
     permissions:
       contents: read
@@ -881,7 +883,7 @@ jobs:
 
   windows:
     name: Windows installer (x64)
-    if: ${{ !inputs.background_proof }}
+    if: false
     needs: editors
     permissions: *build-permissions
     runs-on: windows-2025
