@@ -17,6 +17,7 @@ the editor under the MIT License while retaining upstream `LICENSE-MIT`,
 - Pinned revision: `ba453860ff28cca2a571b95cebbe19753a8713e5`
 - Base patches:
   - `001-graphics-card-baking.patch`
+  - `002-credit-line.patch`
 
 ## What `001-graphics-card-baking.patch` changes
 
@@ -34,3 +35,9 @@ the editor under the MIT License while retaining upstream `LICENSE-MIT`,
   is too large for the device.
 - Shares one baking routine between the browser and the native app. The native
   app's results and its existing tests stay the same.
+
+## What `002-credit-line.patch` changes
+
+- About says "Based on TextureCraft by the ArtCraft team." in place of "Made by
+  the ArtCraft team and community.", because this is a modified build. The nine
+  translations say the same.
