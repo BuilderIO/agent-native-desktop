@@ -206,6 +206,7 @@ function SetupComposer({
               resolvedTheme={theme.resolvedTheme}
               settings={settings}
               keybindings={keybindings}
+              scriptKeybindings={serverConfig?.keybindings ?? keybindings}
               getShortcutContext={() => ({
                 terminalFocus: false,
                 terminalOpen: false,
