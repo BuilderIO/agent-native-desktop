@@ -13,6 +13,7 @@
     "../../agent-native/upstream/packages/mods/desktop/**/*.ts",
     "../../agent-native/upstream/packages/mods/desktop/**/*.json",
     "../../agent-native/upstream/mods/**/*.json",
+    "../../agent-native/upstream/mods/editorAssets.ts",
     "../../agent-native/upstream/mods/source-lock.json"
   ]
 }
