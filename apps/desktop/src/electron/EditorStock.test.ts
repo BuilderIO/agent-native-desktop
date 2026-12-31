@@ -6,13 +6,15 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
-import {
-  editorSourceById,
-  releaseStockApps,
-  type EditorSourceSpec,
-} from "@agent-native/shell/editorSources";
+import { editorSourceById, sourceFirstApps } from "@agent-native/shell/editorSources";
 import { expect, it, vi } from "vite-plus/test";
-import { checkBundledPlugins, createStockDownloads, stockManifestName } from "./EditorStock.ts";
+import {
+  checkBundledPlugins,
+  createStockDownloads,
+  legacyStock,
+  type LegacyStockSpec,
+  stockManifestName,
+} from "./EditorStock.ts";
 
 type Entry = { readonly data: string; readonly mode?: number };
 
@@ -62,7 +64,7 @@ function release(files: Record<string, string>, extra: Record<string, string | E
   return zip({ ...files, [stockManifestName]: JSON.stringify(manifest), ...extra });
 }
 
-function pinned(archive: Buffer, size = archive.length): EditorSourceSpec {
+function pinned(archive: Buffer, size = archive.length): LegacyStockSpec {
   return {
     ...base,
     stock: { url: "https://example.invalid/squoosh.zip", size, sha256: sha(archive) },
@@ -241,6 +243,18 @@ it("keeps the previous verified release beside a new one and prunes older copies
   );
 });
 
+it("keeps the compatibility archive out of Get and limits it to its original source", async () => {
+  const app = editorSourceById("super-productivity")!;
+  await using root = await profile();
+  const fetchStock = server();
+  const downloads = createStockDownloads(root.path, fetchStock);
+  await expect(downloads.ensure(app)).resolves.toBeUndefined();
+  expect(fetchStock).not.toHaveBeenCalled();
+  expect(legacyStock(app)?.stock?.sha256).toMatch(/^[a-f0-9]{64}$/);
+  expect(legacyStock({ ...app, revision: "a".repeat(40) })).toBeUndefined();
+  expect(legacyStock({ ...app, version: "21.0.0" })).toBeUndefined();
+});
+
 it("does nothing for a release that pins no stock", async () => {
   await using root = await profile();
   const fetchStock = server();
@@ -249,14 +263,14 @@ it("does nothing for a release that pins no stock", async () => {
   expect(fetchStock).not.toHaveBeenCalled();
 });
 
-it("keeps build-editor-stock.ts CLI options aligned with releaseStockApps", () => {
-  for (const id of releaseStockApps) expect(editorSourceById(id)).toBeDefined();
+it("keeps build-editor-stock.ts CLI options aligned with sourceFirstApps", () => {
+  for (const id of sourceFirstApps) expect(editorSourceById(id)).toBeDefined();
   const script = NodePath.resolve(import.meta.dirname, "../../scripts/build-editor-stock.ts");
-  const result = NodeChildProcess.spawnSync(process.execPath, [script, "not-a-stock-app", "/tmp"], {
+  const result = NodeChildProcess.spawnSync(process.execPath, [script, "not-a-stock-app"], {
     encoding: "utf8",
   });
   expect(result.status).toBe(2);
   expect(result.stderr.trim()).toBe(
-    `Usage: build-editor-stock.ts <${[...releaseStockApps].join("|")}> <out-dir>`,
+    `Usage: build-editor-stock.ts <${[...sourceFirstApps].join("|")}>`,
   );
 });
