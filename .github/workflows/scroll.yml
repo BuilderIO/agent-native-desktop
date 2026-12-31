@@ -18,7 +18,7 @@ jobs:
           U=agent-native/upstream; git init -q $U; git -C $U config remote.origin.url https://github.com/BuilderIO/agent-native.git
           git -C $U config remote.origin.promisor true; git -C $U config remote.origin.partialclonefilter blob:none
           git -C $U sparse-checkout set --no-cone /mods/
-          git -C $U fetch -q --depth=1 --filter=blob:none origin c986ebe736ea968f66e1371cd4965a1cc2664365; git -C $U checkout -q --detach FETCH_HEAD
+          git -C $U fetch -q --depth=1 --filter=blob:none origin 71acdfb5b14b93d69ebf956fd828de74994bc737; git -C $U checkout -q --detach FETCH_HEAD
           rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
           RUSTUP_TOOLCHAIN=1.100.0 bash $U/mods/build.sh ${{ matrix.app }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         app: [gridcraft]
-        rev: [c986ebe736ea968f66e1371cd4965a1cc2664365, 6f6cdd0020b9b12895cdcbb07097445997a50069]
+        rev: [71acdfb5b14b93d69ebf956fd828de74994bc737, 8338e13d8ed8f2af66a7281b638535e25eaa2f43]
     steps:
       - run: |
           set -euo pipefail
