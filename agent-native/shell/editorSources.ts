@@ -1294,6 +1294,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
     canvasId: "texturecraft_canvas",
+    baseOnlyPaths: [
+      "crates/render/Cargo.toml",
+      "crates/ui-egui/Cargo.toml",
+      "crates/ui-egui/tests/it/settings_window.rs",
+    ],
     editableRoots: ["apps/texturecraft-web/", "crates/"],
   },
   {

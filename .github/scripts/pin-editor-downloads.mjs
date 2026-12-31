@@ -24,6 +24,7 @@ for (const id of [
   "designcraft",
   "cadcraft",
   "pdfcraft",
+  "texturecraft",
 ]) {
   const bytes = NodeFS.readFileSync(NodePath.join(folder, id + ".zip"));
   if (!bytes.length) throw new Error("Missing editor " + id);
