@@ -72,10 +72,11 @@ it.each(["notecraft", "pdfcraft"])(
     await NodeFSP.writeFile(NodePath.join(directory, previous.sha256 + ".zip"), old);
     await NodeFSP.writeFile(NodePath.join(directory, web.sha256 + ".zip"), next);
     const index = NodePath.join(directory, "installed.json");
-    await NodeFSP.writeFile(index, JSON.stringify({ ...previous, checkedAt: Date.now() }));
+    const now = 10 * day;
+    await NodeFSP.writeFile(index, JSON.stringify({ ...previous, checkedAt: now }));
     let sourceVersion = previous.version;
     const start = () =>
-      createLauncherPackages(cache.path, origin, [{ id, web }], Date.now, {
+      createLauncherPackages(cache.path, origin, [{ id, web }], () => now, {
         inspectStatus: () => ({ sourceVersion }),
       });
     const first = start();
