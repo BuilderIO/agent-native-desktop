@@ -18,6 +18,7 @@ const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/s
 const THREAD_TITLE = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
+const STARTUP_TIMEOUT_MS = 120_000;
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -126,7 +127,7 @@ try {
   // CDP can attach to a blank window while Electron is still loading the app.
   step = "waiting for the desktop renderer";
   const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
-  const rendererDeadline = Date.now() + STEP_TIMEOUT_MS;
+  const startupDeadline = Date.now() + STARTUP_TIMEOUT_MS;
   const waitForRenderer = (timeout: number) =>
     page.waitForURL((url) => url.hostname === "app", { waitUntil: "domcontentloaded", timeout });
   try {
@@ -139,14 +140,36 @@ try {
     )
       throw error;
     console.warn("Desktop startup navigation was blocked. Checking renderer readiness.");
-    const remaining = rendererDeadline - Date.now();
+    const remaining = startupDeadline - Date.now();
     if (remaining <= 0) throw error;
     await thread.waitFor({ state: "visible", timeout: remaining });
-    const left = rendererDeadline - Date.now();
+    const left = startupDeadline - Date.now();
     if (left <= 0) throw error;
     await waitForRenderer(left);
   }
   const applicationUrl = page.url();
+  // Let the first renderer connect and show the migrated thread before navigating
+  // away for the network checks. Slow Intel starts can spend most of a minute
+  // bringing up the backend. A reload could hide a broken first launch.
+  try {
+    step = `finding "${THREAD_TITLE}" in the sidebar`;
+    await thread.waitFor({ timeout: Math.max(1, startupDeadline - Date.now()) });
+    step = "opening the thread";
+    await thread.click();
+    const message = page.locator('[data-message-role="assistant"]', { hasText: THREAD_MESSAGE });
+    await message.waitFor({ timeout: STEP_TIMEOUT_MS });
+    await message.scrollIntoViewIfNeeded();
+    NodeFS.mkdirSync(artifactsDir, { recursive: true });
+    await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
+  } catch (error) {
+    try {
+      NodeFS.mkdirSync(artifactsDir, { recursive: true });
+      await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
+    } catch (artifactError) {
+      console.error("Could not save the smoke check screenshot.", artifactError);
+    }
+    throw error;
+  }
   step = "checking loopback smoke boundaries";
   loopbackServer = NodeHttp.createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/plain" });
@@ -229,26 +252,9 @@ try {
   )
     throw new Error("A browser non-loopback or service-worker smoke request was not refused");
   console.log("Real Electron smoke network proof passed (7 cases).");
+  step = "returning to the desktop after the network checks";
   await page.goto(applicationUrl, { timeout: STEP_TIMEOUT_MS });
-  try {
-    step = `finding "${THREAD_TITLE}" in the sidebar`;
-    await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "opening the thread";
-    await thread.click();
-    const message = page.locator('[data-message-role="assistant"]', { hasText: THREAD_MESSAGE });
-    await message.waitFor({ timeout: STEP_TIMEOUT_MS });
-    await message.scrollIntoViewIfNeeded();
-    NodeFS.mkdirSync(artifactsDir, { recursive: true });
-    await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
-  } catch (error) {
-    try {
-      NodeFS.mkdirSync(artifactsDir, { recursive: true });
-      await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
-    } catch (artifactError) {
-      console.error("Could not save the smoke check screenshot.", artifactError);
-    }
-    throw error;
-  }
+  await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
   step = "submitting the mod sharing waitlist form";
   const signup = await page.evaluate(async () => {
     const response = await window.fetch("/api/mod-sharing-waitlist", {
