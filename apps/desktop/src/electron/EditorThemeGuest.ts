@@ -169,19 +169,26 @@ function installTheme(origin: string, id: string) {
   }).observe(document.documentElement);
 }
 
-/** The catalog editor a pinned offline frame belongs to; nothing for any other page. */
-export function catalogFrame(url: URL, app: { version: string; sha256: string }, origin: string) {
+/** Entry page identity only. A cached archive may predate the current release. */
+export function catalogEntry(url: URL, origin: string) {
   const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
   const release = artcraftCatalog.find((item) => item.id === id)?.web;
   if (
     !id ||
     !release ||
-    release.version !== app.version ||
-    release.sha256 !== app.sha256 ||
     url.protocol !== new URL(origin).protocol ||
     (url.pathname !== "/" && url.pathname !== "/index.html")
   )
     return undefined;
+  return { id, release };
+}
+
+/** The catalog editor a pinned offline frame belongs to; nothing for any other page. */
+export function catalogFrame(url: URL, app: { version: string; sha256: string }, origin: string) {
+  const entry = catalogEntry(url, origin);
+  if (!entry) return undefined;
+  const { id, release } = entry;
+  if (release.version !== app.version || release.sha256 !== app.sha256) return undefined;
   return { id, matchTheme: release.matchTheme === true };
 }
 
