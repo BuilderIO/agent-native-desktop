@@ -1795,6 +1795,27 @@ describe("createNativeExternalApps", () => {
     },
   );
 
+  it("checks Yogurt's full setup space before fetching even the installer", async () => {
+    const root = await makeTempDir();
+    const fetchImpl = vi.fn(async () => new Response("test", { status: 503 }));
+    const apps = createNativeExternalApps(root, true, makeRunner("yogurt", { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      yogurt: { ...NATIVE_EXTERNAL_APP_MANIFESTS.yogurt, minDarwinMajor: 0 },
+    });
+    const fs = await NodeFSP.statfs(root);
+    using space = vi
+      .spyOn(NodeFS.promises, "statfs")
+      .mockResolvedValueOnce({ ...fs, bsize: 1000, bavail: 17_999_999 } as never)
+      .mockResolvedValueOnce({ ...fs, bsize: 1000, bavail: 18_000_000 } as never);
+    await expect(apps.install("yogurt")).rejects.toThrow(
+      "Yogurt needs 18 GB free before setup. Free up space and try again.",
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(apps.install("yogurt")).rejects.toThrow(/503/);
+    expect(fetchImpl).toHaveBeenCalled();
+    expect(space).toHaveBeenCalledTimes(2);
+  });
+
   it("checks disk space before downloading the Meetily installer", async () => {
     const root = await makeTempDir();
     const fetchImpl = vi.fn(async () => new Response());

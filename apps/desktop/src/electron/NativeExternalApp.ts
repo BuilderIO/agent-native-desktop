@@ -3726,22 +3726,24 @@ function run([id]) {
         manifest.id === "meetily" ||
         manifest.id === "openwhispr" ||
         manifest.id === "handy" ||
+        manifest.id === "yogurt" ||
         manifest.id === "compositor"
       ) {
         const free = await NodeFS.promises.statfs(base);
         // Allow room for the mounted image, expanded application and all missing models.
-        const required =
-          manifest.id === "compositor"
-            ? 40_000_000
-            : manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
-        if (free.bavail * free.bsize < required)
+        let required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
+        if (manifest.id === "compositor") required = 40_000_000;
+        // Yogurt starts downloading models on first launch. Keep its 10 GB reserve
+        // in addition to the app and models (about 7.5 GB on Apple silicon).
+        if (manifest.id === "yogurt") required = 18_000_000_000;
+        if (free.bavail * free.bsize < required) {
+          if (manifest.id === "compositor") throw new Error(compositorSpace);
+          if (manifest.id === "yogurt")
+            throw new Error("Yogurt needs 18 GB free before setup. Free up space and try again.");
           throw new Error(
-            manifest.id === "compositor"
-              ? compositorSpace
-              : "Not enough space to install " +
-                  manifest.name +
-                  ". Free up disk space and try again.",
+            "Not enough space to install " + manifest.name + ". Free up disk space and try again.",
           );
+        }
       }
       signal?.throwIfAborted();
       const workDir = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));

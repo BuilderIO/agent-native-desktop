@@ -118,7 +118,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "emdash":
         return gt`Emdash needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile while keeping your local Git repositories and installed coding agents available.`;
       case "yogurt":
-        return gt`Yogurt needs an Apple silicon Mac with macOS 14.4 or later. Have about 17 GB free before setup. Yogurt downloads about 6 GB of speech and summary models and keeps 10 GB free. It stores your data and models separately. Live recording needs Microphone and Screen Recording access.`;
+        return gt`Yogurt requires an Apple silicon Mac with macOS 14.4 or later and 18 GB free for setup. The app and local models use about 7.5 GB. Yogurt keeps 10 GB free and stores your data separately from the models. Recording needs microphone and system audio access.`;
       case "opensky":
         return gt`Opensky needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile. Driving apps on screen requires Accessibility and Screen Recording access, plus Microphone access for voice commands.`;
       case "invokeai":
