@@ -14,6 +14,7 @@ import {
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { ReplayCancelled } from "./EditorReplay.ts";
 import type { LauncherPackageUpgrade, createLauncherPackages } from "./LauncherPackages.ts";
 import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
@@ -216,6 +217,7 @@ const isBlockedMod = Schema.is(BlockedModError);
 const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isUnverified = Schema.is(CheckpointUnverifiedError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
+const isReplayCancelled = Schema.is(ReplayCancelled);
 function conflictReply(
   error: unknown,
 ): { conflict: true } | { restoreBlocked: true } | { restoreIssue: "unverified" | "offline" } {
@@ -1124,6 +1126,32 @@ export function createSourceLauncher(
     async beforeEditionSwitch(id) {
       if (id === "mailcraft") await splitMail();
       await nativeApps[id]?.requireClosed();
+    },
+    async confirmReplay(spec, files, signal) {
+      const owner = requesters.get(spec.id) ?? shellWindow;
+      if (!owner || disposed) return false;
+      const { m } = await import("../i18n/messages.ts");
+      return showSetupDialog(
+        {
+          type: "question",
+          message: m(
+            msg`Keep your edits where they conflict with the ${{ name: spec.name }} update?`,
+          ),
+          detail: [
+            m(
+              msg(
+                "Your edits will replace the conflicting parts of the update. Your current version stays active until the new build passes its checks.",
+              ),
+            ),
+            files.join("\n"),
+          ].join("\n\n"),
+          buttons: [m(msg("Keep my edits and update")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      );
     },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
@@ -4781,20 +4809,26 @@ export function createSourceLauncher(
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          if (web && packages) {
-            const installed = await packages.ensure(id, "now");
-            const status = await editorEditions.status(id);
-            if (
-              status.updatePending ||
-              status.activeVersion !== installed.version ||
-              status.viewingOriginal ||
-              (status.saved && (await editorEditions.activeDist(id))?.version !== installed.version)
-            )
-              throw new Error("Could not verify the updated edition.");
-            return withEditionUrl(status);
+          try {
+            if (web && packages) {
+              const installed = await packages.ensure(id, "now");
+              const status = await editorEditions.status(id);
+              if (
+                status.updatePending ||
+                status.activeVersion !== installed.version ||
+                status.viewingOriginal ||
+                (status.saved &&
+                  (await editorEditions.activeDist(id))?.version !== installed.version)
+              )
+                throw new Error("Could not verify the updated edition.");
+              return withEditionUrl(status);
+            }
+            await editorEditions.upgrade(id, false);
+            return withEditionUrl(await editorEditions.status(id));
+          } catch (error) {
+            if (isReplayCancelled(error)) return setupReply("cancelled");
+            throw error;
           }
-          await editorEditions.upgrade(id, false);
-          return withEditionUrl(await editorEditions.status(id));
         }
         default:
           throw new Error("Unknown editor source action.");
