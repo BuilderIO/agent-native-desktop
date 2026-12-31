@@ -1,9 +1,0 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Univer</title><style>html,body,#app{height:100%;margin:0}</style>
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script><script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script><script src="https://unpkg.com/rxjs@7.8.1/dist/bundles/rxjs.umd.min.js"></script>
-<script src="https://unpkg.com/@univerjs/presets@0.15.0/lib/umd/index.js"></script><script src="https://unpkg.com/@univerjs/preset-sheets-core@0.15.0/lib/umd/index.js"></script><script src="https://unpkg.com/@univerjs/preset-sheets-core@0.15.0/lib/umd/locales/en-US.js"></script><link rel="stylesheet" href="https://unpkg.com/@univerjs/preset-sheets-core@0.15.0/lib/index.css"></head><body><div id="app"></div><script>
-const {createUniver}=UniverPresets,{LocaleType,mergeLocales}=UniverCore,{UniverSheetsCorePreset}=UniverPresetSheetsCore;
-const {univerAPI}=createUniver({locale:LocaleType.EN_US,locales:{[LocaleType.EN_US]:mergeLocales(UniverPresetSheetsCoreEnUS)},presets:[UniverSheetsCorePreset({container:"app"})]});
-const n=200,c={0:{0:{v:"Setting"},1:{v:"Value"},3:{v:"Total"}},1:{0:{v:"Rate"},1:{v:1},3:{f:"=SUM(H5:H"+(n+4)+")"}},3:{}};["id","region","product","owner","units","price","net","gross"].forEach((t,i)=>c[3][i]={v:t});
-for(let i=0;i<n;i++){const r=i+5,u=(i*7)%50+1,p=((i*13)%900)/10+1;c[r-1]={0:{v:i+1},1:{v:"Region "+i%12},2:{v:"Product "+i%97},3:{v:"Person "+i%40},4:{v:u},5:{v:p},6:{f:`=E${r}*F${r}`},7:{f:`=G${r}*$B$2`}}}
-univerAPI.createWorkbook({id:"w",name:"big",sheetOrder:["s"],sheets:{s:{id:"s",name:"Sales",rowCount:n+20,columnCount:20,cellData:c}}});window.univerAPI=univerAPI;window.ready=1;
-</script></body></html>
