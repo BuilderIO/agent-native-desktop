@@ -50,8 +50,7 @@ export function editorDialogsScript(
   const id = catalogEntry(url, origin)?.id;
   if (!id?.endsWith("craft")) return "";
   let script = `(${installCommunityLink.toString()})();`;
-  if (id === "filmcraft" || id === "solidcraft")
-    script += `(${removeOpenPicker.toString()})();`;
+  if (id === "filmcraft" || id === "solidcraft") script += `(${removeOpenPicker.toString()})();`;
   if (catalogEditor(url, app, origin)?.id === "effectcraft")
     script += `(${installSaveName.toString()})();`;
   return `<script>${script}</script>`;
