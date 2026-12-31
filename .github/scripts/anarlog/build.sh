@@ -4,7 +4,7 @@ set -euo pipefail
 # Community sources from desktop_v2.0.22. Never build the enterprise workspace.
 revision=a755e7843bd832b7ce4077913ec47b82e5eb45bb
 # Give the patched Store build a distinct version so existing installs can update.
-export APP_VERSION=2.0.23
+export APP_VERSION=2.0.24
 scripts="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d "$TMPDIR/anarlog.XXXXXXXX")"
 out="$TMPDIR/stock"
