@@ -29,6 +29,7 @@ jobs:
             designcraft,
             cadcraft,
             pdfcraft,
+            texturecraft,
           ]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -92,6 +93,12 @@ jobs:
           elif [[ "${{ matrix.app }}" == wordcraft ]]; then
             test "$(cat VERSION)" = 0.21.0
             grep -Fq 'id="wordcraft_canvas"' index.html
+            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md i18n-notices/ATTRIBUTION.md i18n-notices/LICENSE-MIT i18n-notices/LICENSE-APACHE; do
+              test -s "$file"
+            done
+          elif [[ "${{ matrix.app }}" == texturecraft ]]; then
+            test "$(cat VERSION)" = 0.7.3
+            grep -Fq 'id="texturecraft_canvas"' index.html
             for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md i18n-notices/ATTRIBUTION.md i18n-notices/LICENSE-MIT i18n-notices/LICENSE-APACHE; do
               test -s "$file"
             done
