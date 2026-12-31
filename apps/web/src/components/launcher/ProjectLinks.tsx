@@ -8,7 +8,10 @@ import snapshot from "./stars.json";
 const frameworkRepo = "BuilderIO/agent-native";
 const stars: Readonly<Record<string, number>> = snapshot.stars;
 // Repositories added after the snapshot, with the day each was counted.
-const countedLater: Readonly<Record<string, string>> = { "dbgate/dbgate": "2026-12-28" };
+const countedLater: Readonly<Record<string, string>> = {
+  "context-dot-dev/blood-browser": "2026-12-31",
+  "dbgate/dbgate": "2026-12-28",
+};
 const compactCount = new Intl.NumberFormat(undefined, {
   notation: "compact",
   maximumFractionDigits: 1,

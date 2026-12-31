@@ -42,6 +42,7 @@ export const refreshStars = Effect.fn("launcher.refreshStars")(function* () {
   const launcher = path.join(root, "apps/web/src/components/launcher");
   const sources = [
     path.join(root, "agent-native/shell/artcraftCatalog.ts"),
+    path.join(root, "packages/shared/src/bloodBrowserRelease.ts"),
     path.join(launcher, "openApps.ts"),
     path.join(launcher, "developerToolsCatalog.ts"),
     path.join(launcher, "nativeExternalClient.ts"),
