@@ -16,7 +16,7 @@ let syncCount = 0;
 const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
 
 // These keep copies of unsaved work to bring back after a crash, and drop them when told.
-const KEEPING = new Set(["deckcraft", "gridcraft"]);
+const KEEPING = new Set(["cadcraft", "deckcraft", "designcraft", "gridcraft"]);
 const DISCARD_TIMEOUT_MS = 500;
 
 /**
