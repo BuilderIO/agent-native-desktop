@@ -1079,8 +1079,23 @@ export function createLauncherPackages(
           (!current.desktopVersion ||
             (desktopVersion !== undefined &&
               compareSemverVersions(desktopVersion, current.desktopVersion) > 0));
+        // The editor commits before installed.json. After an interrupted update, finish
+        // the switch only for a matching staged package, before mounting a live page.
+        const resumeSwitch =
+          frequency === "open" &&
+          current &&
+          current.version !== release.version &&
+          current.skippedSha256 !== release.sha256 &&
+          current.skippedVersion !== release.version &&
+          priorZips?.includes(release.sha256 + ".zip") &&
+          (
+            await Promise.resolve()
+              .then(() => hooks?.inspectStatus?.({ id, version: current.version }))
+              .catch(() => undefined)
+          )?.sourceVersion === release.version;
         if (
           existing &&
+          !resumeSwitch &&
           ((sameVersion && !allowSameVersion) ||
             (frequency !== "now" &&
               (frequency === "manual" ||
@@ -1126,6 +1141,7 @@ export function createLauncherPackages(
                 version,
                 verifyArchive: hooks?.verifyArchive,
               }));
+        if (resumeSwitch && !staged && existing) return existing;
         // An open document can still load files, so never swap a background rebuild underneath it.
         if (existing && sameVersion && frequency !== "now" && staged && inUse && !closedVersion) {
           staged.close();
