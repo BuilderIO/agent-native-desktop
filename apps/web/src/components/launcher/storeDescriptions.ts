@@ -861,6 +861,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
   ),
+  "blood-browser": msg(
+    "Blood Browser Local is an independent window for testing the Blood Browser engine offline. Open the sample guide or turn a short article into Markdown and a PNG.",
+  ),
   firefox: msg(
     "Firefox is a free, open-source web browser built around privacy and Reader View. Browse in a dedicated profile that stays completely separate from any Firefox bookmarks, tabs or settings you already have.",
   ),
@@ -1557,6 +1560,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
     msg("Optional Classic meters and Larger controls mods for readable booth setups"),
   ],
+  "blood-browser": [
+    msg("Follow links and expand notes in the sample guide"),
+    msg("Render trusted plain text in a fixed article layout"),
+    msg("Copy Markdown or save the rendered page as a PNG"),
+    msg("Switch between a tab strip and a sidebar with spaces"),
+  ],
   firefox: [
     msg("Fast, independent browsing with Enhanced Tracking Protection"),
     msg("Built-in Reader View for distraction-free articles"),
@@ -1837,6 +1846,7 @@ const notes: Readonly<Record<string, string>> = {
   storybook: msg(
     "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
   ),
+  "blood-browser": msg("Requires an Apple silicon Mac with macOS 15 or later."),
   firefox: msg(
     "Runs the verified official Mozilla release (MPL-2.0) in a separate profile with no modified binary. Not endorsed by Mozilla.",
   ),

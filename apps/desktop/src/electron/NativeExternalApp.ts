@@ -159,6 +159,8 @@ export type NativeExternalEditSession = Omit<UpstreamNativeExternalEditSession, 
 };
 export type NativeExternalManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
   readonly id: NativeExternalAppId;
+  /** Independent testing builds can share the same short version. */
+  readonly bundleVersion?: string;
 };
 export type {
   NativeExternalLaunchOptions,
@@ -340,6 +342,7 @@ const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
   "yogurt",
   "opensky",
   "cap",
+  "blood-browser",
 ]);
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -2631,6 +2634,7 @@ async function readAppMetadata(appPath: string, executableName: string) {
     execPath,
     bundleId: parsePlistValue(plist, "CFBundleIdentifier"),
     version: parsePlistValue(plist, "CFBundleShortVersionString"),
+    bundleVersion: parsePlistValue(plist, "CFBundleVersion"),
     mtimeMs: execStat.mtimeMs,
   };
 }
@@ -2649,6 +2653,16 @@ async function verifyCodeSignature(
     if (id !== manifest.bundleId || teamId !== manifest.teamId) {
       return { verified: false, teamId };
     }
+    if (manifest.bundleVersion !== undefined) {
+      const metadata = await readAppMetadata(appPath, manifest.executableName);
+      if (
+        !metadata ||
+        metadata.bundleVersion !== manifest.bundleVersion ||
+        metadata.version !== manifest.version ||
+        metadata.bundleId !== manifest.bundleId
+      )
+        return { verified: false, teamId };
+    }
     const verify = () =>
       runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
     await verify().catch(async (error: unknown) => {
@@ -2660,7 +2674,11 @@ async function verifyCodeSignature(
       }
       await verify();
     });
-    if (manifest.id === "openwhispr" || manifest.id === "anarlog") {
+    if (
+      manifest.id === "openwhispr" ||
+      manifest.id === "anarlog" ||
+      manifest.id === "blood-browser"
+    ) {
       await runner.execFile("/usr/bin/codesign", [
         "--verify",
         "--check-notarization",
@@ -2990,7 +3008,11 @@ function createSingleNativeExternalApp(
   async function verifyCached(appPath: string, mtimeMs: number) {
     // An external updater can replace signed resources without changing executable mtime.
     // Checking an existing OpenWhispr bundle must never "repair" its metadata.
-    if (manifest.id === "openwhispr" || manifest.id === "handy")
+    if (
+      manifest.id === "openwhispr" ||
+      manifest.id === "handy" ||
+      manifest.bundleVersion !== undefined
+    )
       return verifyCodeSignature(appPath, manifest, runner);
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;

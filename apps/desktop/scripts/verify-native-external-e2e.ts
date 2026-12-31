@@ -198,12 +198,18 @@ async function verifyApp(
           const val = env[key];
           if (typeof val === "string") extra[key] = val;
         }
+        if (id === "blood-browser") {
+          if (!env.BLOOD_STORE_PROFILE || env.BLOOD_STORE_MODS === undefined)
+            throw new Error("Blood Browser needs its managed offline profile.");
+          extra.BLOOD_STORE_PROFILE = env.BLOOD_STORE_PROFILE;
+          extra.BLOOD_STORE_MODS = env.BLOOD_STORE_MODS;
+        }
         const child = NodeChildProcess.spawn(file, [...args], {
           detached: true,
           stdio: "ignore",
           env: buildMinimalSyntheticEnv(syntheticHome, syntheticTmp, extra),
         });
-        child.unref();
+        // Keep the verifier alive through the unreferenced launch timer and owned-PID cleanup.
         if (child.pid) spawnedPids.push(child.pid);
         return child;
       },
@@ -264,7 +270,55 @@ async function verifyApp(
       );
     }
 
-    if (id === "zen" || id === "brave") {
+    if (id === "blood-browser") {
+      const verifyLayout = async (expected: string, selector: string) => {
+        const { enabledMods } = await apps.status(id);
+        const { args, env } = manifest.buildLaunch(profileDir, minimalEnv, undefined, enabledMods);
+        const data = NodePath.join(profileDir, "data");
+        if (env.BLOOD_STORE_PROFILE !== data || env.BLOOD_STORE_MODS !== expected) {
+          throw new Error("Incorrect Blood Browser launch profile or layout order.");
+        }
+        if (gui) {
+          const { _electron } = await import("playwright-core");
+          const desktop = await _electron.launch({
+            executablePath: execPath,
+            args: [...args],
+            env: {
+              HOME: profileDir,
+              CFFIXED_USER_HOME: profileDir,
+              TMPDIR: syntheticTmp,
+              PATH: MINIMAL_PATH,
+              BLOOD_STORE_PROFILE: data,
+              BLOOD_STORE_MODS: expected,
+            },
+            timeout: 20_000,
+          });
+          try {
+            const page = await desktop.firstWindow({ timeout: 10_000 });
+            page.setDefaultTimeout(10_000);
+            await page.locator("#safety").filter({ hasText: "Offline edition" }).waitFor();
+            await page.locator(selector).waitFor();
+            await page
+              .locator(".blood-paper img")
+              .first()
+              .evaluate(async (img: HTMLImageElement) => {
+                await img.decode();
+                if (!img.naturalWidth || !img.src.startsWith("data:image/png;base64,")) {
+                  throw new Error("Expected an image rendered by Blood.");
+                }
+              });
+          } finally {
+            await desktop.close();
+          }
+        }
+        steps.push({ step: "verify_layout", ok: true, detail: { enabledMods, gui } });
+      };
+      await verifyLayout("chrome,arc-sidebar", ".a-frame");
+      await apps.setMod(id, "arc-sidebar", false);
+      await verifyLayout("chrome", ".cc-shell");
+      await apps.setMod(id, "chrome", false);
+      await verifyLayout("", ".guide-shell");
+    } else if (id === "zen" || id === "brave") {
       const layout = NodePath.join(afterMods.editableWorkspace, "layout.json");
       const readLayout = () =>
         NodeFS.existsSync(layout) ? NodeFSP.readFile(layout, "utf8") : undefined;

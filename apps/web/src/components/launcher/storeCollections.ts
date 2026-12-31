@@ -139,6 +139,7 @@ const collections = [
       "zen",
       "brave",
       "firefox",
+      "blood-browser",
       "jan",
       "opensky",
       "rustyfiles",

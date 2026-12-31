@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Electron main prepares isolated profile folders for native Store apps.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { bloodBrowser, bloodBrowserRelease } from "@t3tools/shared/bloodBrowserRelease";
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 
 export const CATALOG_NATIVE_APP_IDS = [
@@ -10,6 +12,7 @@ export const CATALOG_NATIVE_APP_IDS = [
   "opensky",
   "invokeai",
   "cap",
+  bloodBrowser.id,
 ] as const;
 
 export type CatalogNativeAppId = (typeof CATALOG_NATIVE_APP_IDS)[number];
@@ -31,9 +34,62 @@ async function prepareProfileDirs(profileDir: string, label: string, subdirs: re
   }
 }
 
+function bloodBrowserManifest(): NativeExternalManifest {
+  const pin = bloodBrowserRelease;
+  const { id, name, version, source } = bloodBrowser;
+  const tag = `blood-browser-local-v${version}-test.${pin.build}`;
+  const file = `Blood-Browser-Local-${version}-test.${pin.build}-arm64.dmg`;
+  const mods = nativeToolListings.filter((mod) => mod.appId === id);
+  return {
+    id,
+    name,
+    version,
+    minCompatibleVersion: version,
+    bundleVersion: String(pin.build),
+    minDarwinMajor: 24,
+    sourceUrl: source,
+    license: "MIT",
+    urls: [`https://github.com/BuilderIO/agent-native/releases/download/${tag}/${file}`],
+    bytes: pin.bytes,
+    maxDownloadBytes: pin.bytes,
+    sha256: pin.sha256,
+    bundleName: name + ".app",
+    executableName: name,
+    bundleId: "com.builder.blood-browser-local",
+    teamId: pin.teamId,
+    systemAppNames: [],
+    stripCopyMetadataPreserveQuarantine: true,
+    verifyGatekeeper: true,
+    guardWhileRunning: true,
+    mods,
+    editableRelativeDir: "settings",
+    editableFiles: [],
+    async syncProfile(profileDir, _enabledMods, state) {
+      await prepareProfileDirs(profileDir, name, ["data", "settings"]);
+      return state;
+    },
+    buildLaunch(profileDir, _baseEnv, _options, enabledMods = []) {
+      const data = NodePath.resolve(profileDir, "data");
+      const layouts = Array.from(enabledMods).filter((layout) =>
+        mods.some((mod) => mod.id === layout),
+      );
+      return {
+        args: [`--user-data-dir=${data}`],
+        env: {
+          PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+          HOME: profileDir,
+          BLOOD_STORE_PROFILE: data,
+          BLOOD_STORE_MODS: layouts.join(","),
+        },
+      };
+    },
+  };
+}
+
 export const CATALOG_NATIVE_MANIFESTS: Readonly<
   Record<CatalogNativeAppId, NativeExternalManifest>
 > = {
+  [bloodBrowser.id]: bloodBrowserManifest(),
   jan: {
     id: "jan",
     name: "Jan",
