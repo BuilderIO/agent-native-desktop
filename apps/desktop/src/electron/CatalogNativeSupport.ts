@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { bloodBrowser, bloodBrowserRelease } from "@t3tools/shared/bloodBrowserRelease";
-import { nativeToolListings } from "@t3tools/shared/storeModListings";
+import { bloodBrowserLayouts } from "@t3tools/shared/storeModListings";
 import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 
 export const CATALOG_NATIVE_APP_IDS = [
@@ -39,7 +39,7 @@ function bloodBrowserManifest(): NativeExternalManifest {
   const { id, name, version, source } = bloodBrowser;
   const tag = `blood-browser-local-v${version}-test.${pin.build}`;
   const file = `Blood-Browser-Local-${version}-test.${pin.build}-arm64.dmg`;
-  const mods = nativeToolListings.filter((mod) => mod.appId === id);
+  const mods = bloodBrowserLayouts;
   return {
     id,
     name,
