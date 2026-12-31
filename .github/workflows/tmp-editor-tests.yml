@@ -1,0 +1,36 @@
+name: Editor fix tests
+on:
+  push:
+    branches: [steve8708/tmp-editor-fixes-build]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: gridcraft
+            rev: fc9fd456b70041e7beced6d295085b83349c3ea3
+            fonts: b076417b5880bd4154bd22f00695b1d28c6bea83
+            tests: tabs::tests
+          - app: photocraft
+            rev: 3d66f4ef4448acd3ff969884df052d4b8cacf2f7
+            fonts: cc9269cd8d8258785dac603fba3122e5d2556795
+            tests: save_identity_tests
+    steps:
+      - run: |
+          set -euo pipefail
+          get() { git init -q "$1"; git -C "$1" fetch -q --depth=1 "https://github.com/$2.git" "$3"; GIT_LFS_SKIP_SMUDGE=1 git -C "$1" checkout -q --detach "$3"; }
+          get app "storytold/${{ matrix.app }}" "${{ matrix.rev }}"
+          get craft-fonts storytold/craft-fonts "${{ matrix.fonts }}"
+          git init -q mods; git -C mods config remote.origin.url https://github.com/BuilderIO/agent-native.git
+          git -C mods config remote.origin.promisor true; git -C mods config remote.origin.partialclonefilter blob:none
+          git -C mods sparse-checkout set --no-cone /mods/${{ matrix.app }}/
+          git -C mods fetch -q --depth=1 --filter=blob:none origin a4a48d645fa7ddccb5084b43f95c28f8138f3c1e; git -C mods checkout -q --detach a4a48d645fa7ddccb5084b43f95c28f8138f3c1e
+          rustup toolchain install 1.100.0 --profile minimal
+          export CRAFT_FONTS_DIR="$PWD/craft-fonts"
+          cd app; git apply "$OLDPWD"/mods/mods/${{ matrix.app }}/*.patch
+          cargo +1.100.0 test --locked -p ${{ matrix.app }}-ui-egui --lib ${{ matrix.tests }}
