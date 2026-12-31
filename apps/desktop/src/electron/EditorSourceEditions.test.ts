@@ -1368,6 +1368,88 @@ async function createCoordinatedHarness(
   };
 }
 
+it("asks before keeping conflicting FigCraft edits and cancels both the package and source update", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "replay-"));
+  const id = "figcraft";
+  const webDir = "apps/figcraft-web";
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "FigCraft",
+    webDir,
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129",
+    v1: "0.19.0",
+    v2: "0.20.0",
+    basePatchesDir: () => undefined,
+  });
+  using fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(h.zip1));
+  const old = h.makeStack();
+  const file = webDir + "/src/web.rs";
+  try {
+    await old.packages.ensure(id, "weekly");
+    await old.editions.ensureTools(id, async () => true);
+    const path = NodePath.join(await old.editions.prepare(id), file);
+    await NodeFSP.writeFile(
+      path,
+      (await NodeFSP.readFile(path, "utf8")).replace("0.19.0", "Custom"),
+    );
+    await old.editions.preview(id, await old.editions.diff(id));
+    await old.editions.save(id);
+  } finally {
+    old.packages.close();
+  }
+  const prior = await old.editions.activeDist(id);
+  h.setV2();
+  const hooks: LauncherPackageHooks = {};
+  const origin = "t3code-dev://app";
+  const packages = createLauncherPackages(
+    h.pkgRoot,
+    origin,
+    [{ id, web: h.release2 }],
+    () => 2000,
+    hooks,
+  );
+  const confirmReplay = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const launcher = createSourceLauncher(
+    tmp.path,
+    origin,
+    packages.version,
+    true,
+    undefined,
+    packages,
+    undefined,
+    undefined,
+    { ...old.options, confirmReplay },
+  );
+  Object.assign(hooks, { onBeforeUpgrade: launcher.beforeEditorUpgrade });
+  const update = () => launcher.handle({ action: "editorUpgrade", id });
+  try {
+    await expect(
+      launcher.beforeEditorUpgrade({
+        id,
+        from: h.release1,
+        to: h.release2,
+        automatic: true,
+      }),
+    ).rejects.toThrow(/merge saved/);
+    expect(confirmReplay).not.toHaveBeenCalled();
+    fetch.mockImplementation(async () => new Response(h.zip2));
+    expect(await update()).toMatchObject({ setupIssue: "cancelled" });
+    expect(confirmReplay.mock.calls[0]?.[1]).toEqual([file]);
+    expect(packages.version(id)).toBe("0.19.0");
+    expect((await old.editions.activeDist(id))?.id).toBe(prior?.id);
+    await update();
+    expect(packages.version(id)).toBe("0.20.0");
+    const next = await old.editions.activeDist(id);
+    expect(await NodeFSP.readFile(NodePath.join(next!.dir, "app.wasm"), "utf8")).toContain(
+      'built:0.20.0:pub const RELEASE: &str = "Custom";',
+    );
+  } finally {
+    await launcher.dispose();
+    packages.close();
+  }
+});
+
 it("updates and restores the SolidCraft package and both saved changes inside the weekly interval", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "solid-update-"),
@@ -2035,7 +2117,11 @@ it("gives backup advice and disables broken Mods rollback when state.previous di
   }
 });
 
-async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
+async function excalidrawBuildTools(
+  root: string,
+  html = "Excalidraw stock\n",
+  files: Record<string, string> = {},
+) {
   const upstream = NodePath.join(root, "upstream");
   const bin = NodePath.join(root, "bin");
   await NodeFSP.mkdir(bin);
@@ -2100,14 +2186,15 @@ async function excalidrawBuildTools(root: string, html = "Excalidraw stock\n") {
     "packages/excalidraw/package.json": "{}",
     "excalidraw-app/package.json": "{}",
     "excalidraw-app/index.html": html,
+    ...files,
   });
   const log = NodePath.join(root, "installs");
   return { upstream, revision, bin, log };
 }
 
 // A saved Excalidraw edition whose workspace has its packages installed once.
-async function excalidrawWithDeps(root: string) {
-  const tools = await excalidrawBuildTools(root);
+async function excalidrawWithDeps(root: string, files?: Record<string, string>) {
+  const tools = await excalidrawBuildTools(root, undefined, files);
   // Only the first install of the shared fixture is interrupted.
   await NodeFSP.writeFile(tools.log, "");
   const patchesDir = NodePath.join(root, "patches");
@@ -2159,6 +2246,46 @@ async function excalidrawWithDeps(root: string) {
 
 const linkedApp = (workspace: string) =>
   NodeFSP.realpath(NodePath.join(workspace, "node_modules/@excalidraw/app"));
+
+it("replays a saved Excalidraw menu and nested locale keys beside upstream changes", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "canvas-qa-"));
+  const id = "excalidraw";
+  const locale = "packages/excalidraw/locales/en.json";
+  const menu = "excalidraw-app/menu.ts";
+  const panel = "excalidraw-app/components/qa/Panel.ts";
+  const labels = (extra: Record<string, string>) =>
+    JSON.stringify({ menu: { open: "Open", ...extra } }, null, 2) + "\n";
+  const fixture = await excalidrawWithDeps(tmp.path, {
+    [locale]: labels({}),
+    [menu]: "export const title = 'Canvas';\nexport const panel = false;\n",
+  });
+  const { editions, workspace, upstream } = fixture;
+  await NodeFSP.mkdir(NodePath.dirname(NodePath.join(workspace, panel)), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(workspace, panel), "export const qa = true;\n");
+  await NodeFSP.writeFile(NodePath.join(workspace, locale), labels({ qa: "Canvas QA Companion" }));
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, menu),
+    "export const title = 'Canvas';\nexport const panel = true;\n",
+  );
+  await editions.preview(id, await editions.diff(id));
+  await editions.save(id);
+
+  await NodeFSP.writeFile(NodePath.join(upstream, locale), labels({ share: "Share" }));
+  await NodeFSP.writeFile(
+    NodePath.join(upstream, menu),
+    "export const title = 'Drawing';\nexport const panel = false;\n",
+  );
+  await git(upstream, ["commit", "-qam", "Update menu"]);
+  fixture.setRevision(await git(upstream, ["rev-parse", "HEAD"]));
+  await editions.upgrade(id, false);
+  const next = await fixture.makeEditions().prepare(id);
+  const read = (file: string) => NodeFSP.readFile(NodePath.join(next, file), "utf8");
+  expect(JSON.parse(await read(locale))).toEqual({
+    menu: { open: "Open", share: "Share", qa: "Canvas QA Companion" },
+  });
+  expect(await read(menu)).toBe("export const title = 'Drawing';\nexport const panel = true;\n");
+  expect(await read(panel)).toBe("export const qa = true;\n");
+});
 
 it("updates Excalidraw on a new bundled base with the installed packages, linked to the new checkout", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "deps-copy-"));
