@@ -153,9 +153,11 @@ it.each(editors)(
   `%s waits for a matching write, handles cancel and failure, and accepts a retry`,
   (id) => {
     const e = editor(id);
+    e.connect();
     for (const state of ["cancelled", "interrupted", "completed"]) {
       expect(e.begin()).toBe(true);
-      expect(e.begin()).toBe(false);
+      if (id === "photocraft") expect(e.begin).toThrow("Could not start another save");
+      else expect(e.begin()).toBe(false);
       e.done(e.clicked.at(-2) ?? "blob:export", "completed");
       const url = e.clicked.at(-1)!;
       e.done(url, "progressing");
@@ -169,14 +171,33 @@ it.each(editors)(
   },
 );
 
-it.each(editors)(`%s fails closed without a host and ignores late success`, (id) => {
+it.each(editors)(`%s gives up when the host never reports and ignores late success`, (id) => {
   const e = editor(id);
+  e.connect();
   expect(e.begin()).toBe(true);
   e.expire();
   expect(e.result()).toBe("interrupted");
   expect(e.begin()).toBe(true);
   e.done(e.clicked[0]!, "completed");
   expect(e.result()).toBe("");
+});
+
+it("figcraft fails closed without a host", () => {
+  const e = editor("figcraft");
+  expect(e.begin()).toBe(true);
+  e.expire();
+  expect(e.result()).toBe("interrupted");
+});
+
+it("photocraft leaves a save without a host to the editor's browser writer", () => {
+  const e = editor("photocraft");
+  expect(e.begin()).toBe(false);
+  expect(e.clicked).toHaveLength(0);
+  expect(e.result()).toBe("interrupted");
+  // Nothing is left pending, so a host that connects later can still save.
+  e.connect();
+  expect(e.begin()).toBe(true);
+  expect(e.clicked).toHaveLength(1);
 });
 
 it("uses only current selected image references on new FigCraft frame children", () => {
