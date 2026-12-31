@@ -5,7 +5,7 @@ import {
   type AdaptedDraft,
   type CommunityModOrigin,
 } from "./CommunitySafety.ts";
-import { checkBundledPlugins } from "./EditorStock.ts";
+import { checkBundledPlugins } from "./SuperProductivityAssets.ts";
 import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {

@@ -8,8 +8,8 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { editorSourceById, sourceFirstApps } from "@agent-native/shell/editorSources";
 import { expect, it, vi } from "vite-plus/test";
+import { checkBundledPlugins } from "./SuperProductivityAssets.ts";
 import {
-  checkBundledPlugins,
   createStockDownloads,
   legacyStock,
   type LegacyStockSpec,
