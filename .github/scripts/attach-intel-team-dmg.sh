@@ -16,6 +16,37 @@ matches() {
   digest=$(shasum -a 256 "$file" | awk '{print "sha256:" $1}')
   asset "${file##*/}" | jq -e --arg digest "$digest" '.digest == $digest' >/dev/null
 }
+# GitHub release mutations can fail transiently (e.g. HTTP 500) after partially
+# applying. Retry uploads outright; verify renames and deletes by re-reading
+# asset state instead of trusting the failed response.
+retry_upload() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if gh release upload "$@"; then return 0; fi
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+rename_asset() {
+  local id=$1 name=$2 attempt
+  for attempt in 1 2 3 4 5; do
+    if gh api --silent -X PATCH "$api/assets/$id" -f name="$name"; then return 0; fi
+    if [[ "$(gh api "$api/assets/$id" --jq .name 2>/dev/null || true)" == "$name" ]]; then
+      return 0
+    fi
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+delete_asset() {
+  local id=$1 attempt
+  for attempt in 1 2 3 4 5; do
+    if gh api --silent -X DELETE "$api/assets/$id"; then return 0; fi
+    if ! gh api "$api/assets/$id" >/dev/null 2>&1; then return 0; fi
+    sleep $((attempt * 5))
+  done
+  return 1
+}
 if [[ "$tag" == team-latest ]]; then
   # Read under the same lock as promotion. Even identical arm64 bytes are
   # insufficient authority to change a different version's Intel alias.
@@ -34,9 +65,9 @@ for file in release/*-x64.*; do
     if matches "$file"; then continue; fi
     # Only the private moving alias can still refer to the previous Intel build.
     [[ "$tag" == team-latest && "$file" == release/Agent-Native-x64.dmg ]]
-    gh release upload "$tag" "$file" --repo "$repo" --clobber
+    retry_upload "$tag" "$file" --repo "$repo" --clobber
   else
-    gh release upload "$tag" "$file" --repo "$repo"
+    retry_upload "$tag" "$file" --repo "$repo"
   fi
 done
 release=$(gh api "$api/tags/$tag")
@@ -50,16 +81,13 @@ if matches release/latest-mac.yml; then exit 0; fi
 old=$(asset latest-mac.yml | jq -er .id)
 next="pending-mac-$GITHUB_RUN_ID.yml"
 cp release/latest-mac.yml "$next"
-gh release upload "$tag" "$next" --repo "$repo" --clobber
+retry_upload "$tag" "$next" --repo "$repo" --clobber
 release=$(gh api "$api/tags/$tag")
 matches "$next"
 new=$(asset "$next" | jq -er .id)
-rename_asset() {
-  gh api --silent -X PATCH "$api/assets/$1" -f name="$2"
-}
 rename_asset "$old" "previous-mac-$GITHUB_RUN_ID.yml"
 if ! rename_asset "$new" latest-mac.yml; then
   rename_asset "$old" latest-mac.yml
   exit 1
 fi
-gh api --silent -X DELETE "$api/assets/$old"
+delete_asset "$old"
