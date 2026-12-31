@@ -506,8 +506,8 @@ function nativeFixture(app = "zed") {
 it.each([
   ["meetily", "0.5.1", "correct-transcript", "Correct transcript", "Label speakers"],
   ["meetily", "0.5.1", "label-speakers", "Label speakers", "Correct transcript"],
-  ["anarlog", "2.0.22", "check-summary-details", "Check summary details", "Find missed notes"],
-  ["anarlog", "2.0.22", "find-missed-notes", "Find missed notes", "Check summary details"],
+  ["anarlog", "2.0.23", "check-summary-details", "Check summary details", "Find missed notes"],
+  ["anarlog", "2.0.23", "find-missed-notes", "Find missed notes", "Check summary details"],
 ] as const)("verifies %s %s %s without claiming a live edit", async (app, version, id, on, off) => {
   const { nativeExternalListing } = await import("./nativeExternalClient");
   const listing = nativeExternalListing(app);

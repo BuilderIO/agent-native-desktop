@@ -54,7 +54,7 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
     "caption-check",
   ]);
   expect(manifests.anarlog).toMatchObject({
-    version: "2.0.22",
+    version: "2.0.23",
     bundleId: "com.builder.agentnative.anarlog",
     teamId: "W3PMF2T3MW",
     minDarwinMajor: 25,

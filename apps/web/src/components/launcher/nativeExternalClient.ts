@@ -153,7 +153,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
   {
     id: "anarlog",
     name: "Anarlog",
-    version: "2.0.22",
+    version: "2.0.23",
     source: "https://github.com/fastrepl/anarlog",
     website: "https://anarlog.so/",
     summary: msg(
