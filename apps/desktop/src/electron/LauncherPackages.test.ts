@@ -59,6 +59,48 @@ const origin = "t3code-dev://app";
 const day = 86_400_000;
 const tempCache = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
 
+it.each(["notecraft", "pdfcraft"])(
+  "finishes an interrupted %s package switch on cold open after the saved build advanced",
+  async (id) => {
+    await using cache = await tempCache();
+    const old = zip({ "index.html": "old package" });
+    const next = zip({ "index.html": "new package" });
+    const previous = pin(old, "0.0.34");
+    const web = pin(next, "0.0.42");
+    const directory = NodePath.join(cache.path, id);
+    await NodeFSP.mkdir(directory);
+    await NodeFSP.writeFile(NodePath.join(directory, previous.sha256 + ".zip"), old);
+    await NodeFSP.writeFile(NodePath.join(directory, web.sha256 + ".zip"), next);
+    const index = NodePath.join(directory, "installed.json");
+    await NodeFSP.writeFile(index, JSON.stringify({ ...previous, checkedAt: Date.now() }));
+    let sourceVersion = previous.version;
+    const start = () =>
+      createLauncherPackages(cache.path, origin, [{ id, web }], Date.now, {
+        inspectStatus: () => ({ sourceVersion }),
+      });
+    const first = start();
+    try {
+      expect((await first.ensure(id, "open")).version).toBe(previous.version);
+      sourceVersion = web.version;
+      expect((await first.ensure(id, "open")).version).toBe(previous.version);
+    } finally {
+      first.close();
+    }
+    const reopened = start();
+    try {
+      const { url, version } = await reopened.ensure(id, "open");
+      expect(version).toBe(web.version);
+      expect(await (await reopened.serve(new Request(url))).text()).toContain("new package");
+      expect(JSON.parse(await NodeFSP.readFile(index, "utf8"))).toMatchObject({
+        version: web.version,
+        previous: { version: previous.version, sha256: previous.sha256 },
+      });
+    } finally {
+      reopened.close();
+    }
+  },
+);
+
 it("verifies and reopens a publisher tar.gz under the same origin as the previous ZIP", async () => {
   await using cache = await tempCache();
   const old = zip({ "index.html": "previous" });
