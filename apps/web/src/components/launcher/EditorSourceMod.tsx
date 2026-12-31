@@ -1,7 +1,7 @@
 import { connectForCustomization } from "./installSession";
 import { ModArtwork } from "./ModArtwork";
 import { BackgroundChat } from "./BackgroundChat";
-import { openWaitingInstall, runBackgroundAction } from "./backgroundAction";
+import { openWaitingInstall, runBackgroundAction, useBackgroundAction } from "./backgroundAction";
 import { applyEditorUpdate } from "./installedAction";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { LendAdvancedActions } from "./customModAdvanced";
@@ -19,7 +19,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { recordPositiveMoment } from "../GitHubStarPrompt";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ReviewedProgress, useWaitingOnYou } from "./ReviewedProgress";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamSourceLine } from "./TeamMods";
@@ -29,7 +29,8 @@ import {
   unsupportedSourceChange,
 } from "./launcherError";
 import { editors, noteModChanges, setEditor, showCustomMods } from "./library";
-import { formatElapsed } from "./getProgress";
+import { Elapsed } from "./getProgress";
+import { openModChat } from "./modAppChat";
 import { source, type SourceStatus } from "./sourceClient";
 import { useModRequest } from "./useModRequest";
 import { useSourceChat } from "./useSourceChat";
@@ -174,9 +175,13 @@ function SourceSession({
   );
   // A reviewed mod can replace the saved build without changing the release version.
   // Hide cached Update controls until the active build has been checked.
+  const updateAction = useBackgroundAction({
+    appId,
+    action: "update",
+    modId: "source-edition",
+  });
   const [checkedForUpdate, setCheckedForUpdate] = useState(false);
   if (checkedForUpdate && (!visible || needsReopen)) setCheckedForUpdate(false);
-  const [now, setNow] = useState(() => Date.now());
   const target = useSyncExternalStore(subscribeEmpty, () =>
     visible && drawer
       ? document.querySelector(`[data-style-controls="${CSS.escape(appId)}"]`)
@@ -232,13 +237,6 @@ function SourceSession({
 
   const isRunningBuild = Boolean(state.busy || state.status?.building);
   const startedAt = state.busyStartedAt ?? state.status?.buildStartedAt ?? null;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Tick elapsed duration while an active build is visible in the drawer.
-  useEffect(() => {
-    if (!visible || !isRunningBuild || startedAt === null) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [visible, isRunningBuild, startedAt]);
 
   const { status, reviewPatch, importReview, teamSource, busy, busyKind, error, note } = state;
   const coldBuild = status?.coldBuild !== false;
@@ -580,6 +578,12 @@ function SourceSession({
 
   const updateTarget = target?.closest("aside")?.querySelector("[data-editor-update]");
   const updating = busyKind === "upgrade" || (status?.building && status.buildAction === "upgrade");
+  const activeThread = updating
+    ? updateAction?.activeThread
+    : busyKind === "build"
+      ? recovery.activeThread
+      : undefined;
+  const waiting = useWaitingOnYou(activeThread);
   const canUpdate =
     checkedForUpdate &&
     status?.updatePending &&
@@ -587,7 +591,6 @@ function SourceSession({
     !status.preview &&
     !reviewPatch &&
     !needsReopen;
-  const elapsed = startedAt !== null ? formatElapsed(startedAt, now) : "";
 
   const lend = (
     <LendAdvancedActions
@@ -621,11 +624,21 @@ function SourceSession({
                 <div className="min-w-0 flex-1 text-sm">
                   <span className="font-medium">{name}</span>
                   <p role="status" className="text-xs text-muted-foreground">
-                    {updating ? gt`Updating…` : gt`Update available`}
+                    {updating ? (waiting ? waiting.label : gt`Updating…`) : gt`Update available`}
                   </p>
                 </div>
                 {updating ? (
-                  <ReviewedProgress label={gt`Updating…`} name={name} />
+                  waiting && activeThread ? (
+                    <Button
+                      size="sm-pill"
+                      variant="secondary"
+                      onClick={() => void openModChat(router, activeThread)}
+                    >
+                      {waiting.action}
+                    </Button>
+                  ) : (
+                    <ReviewedProgress label={gt`Updating…`} name={name} />
+                  )
                 ) : (
                   <Button
                     size="sm-pill"
@@ -665,18 +678,29 @@ function SourceSession({
           {isRunningBuild && (busyKind !== "prepare" || state.busyStartedAt !== null) ? (
             <div role="status" className="space-y-1.5 rounded-lg bg-muted p-3 text-xs">
               <p className="flex items-center gap-2 font-medium">
-                <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
+                {waiting ? null : <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />}
                 <span className="min-w-0 flex-1">
-                  {busy ||
-                    (status?.buildAction === "upgrade"
-                      ? gt`Updating ${{ name }}…`
-                      : gt`Building ${{ name }} preview…`)}
+                  {waiting
+                    ? waiting.label
+                    : busy ||
+                      (status?.buildAction === "upgrade"
+                        ? gt`Updating ${{ name }}…`
+                        : gt`Building ${{ name }} preview…`)}
                 </span>
-                {elapsed ? (
-                  <span className="tabular-nums text-muted-foreground">{elapsed}</span>
+                {startedAt !== null ? (
+                  <Elapsed key={startedAt} paused={!!waiting} minSeconds={0} />
+                ) : null}
+                {waiting && activeThread ? (
+                  <Button
+                    size="compact"
+                    variant="outline"
+                    onClick={() => void openModChat(router, activeThread)}
+                  >
+                    {waiting.action}
+                  </Button>
                 ) : null}
               </p>
-              {busyKind === "build" || busyKind === "upgrade" || status?.building ? (
+              {!waiting && (busyKind === "build" || busyKind === "upgrade" || status?.building) ? (
                 <p className="leading-relaxed text-muted-foreground">
                   {coldBuild
                     ? gt`The first build compiles the app from source. You can keep working and return here anytime.`
@@ -708,14 +732,16 @@ function SourceSession({
             </div>
           ) : null}
 
-          <BackgroundChat appId={appId} modId="source-edition" action="update" />
+          {waiting && updating ? null : (
+            <BackgroundChat appId={appId} modId="source-edition" action="update" />
+          )}
           {error ? (
             <p role="alert" className="wrap-anywhere text-xs text-destructive">
               {error}
             </p>
           ) : null}
 
-          {recovery.open ? (
+          {recovery.open && !(waiting && busyKind === "build") ? (
             <Button size="compact" variant="outline" onClick={recovery.open}>
               {gt`Open repair chat`}
             </Button>

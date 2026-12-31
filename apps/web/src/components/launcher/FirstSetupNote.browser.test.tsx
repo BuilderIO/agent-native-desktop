@@ -81,7 +81,7 @@ it("shows the host's stage, a compact ring with elapsed time, and keeps Cancel",
   await using screen = await render(card({ phase: "preparing", setupGB: 6, operation: "install" }));
   await expect.element(screen.getByText(note)).toBeVisible();
   // A long Rust-style compile: the host moved on to building, so the note must follow it.
-  act(() => setGetStage("excalidraw", "building", 1_000_000));
+  await act(() => setGetStage("excalidraw", "building", 1_000_000));
   await act(() => {
     vi.advanceTimersByTime(125_000);
   });
@@ -90,5 +90,5 @@ it("shows the host's stage, a compact ring with elapsed time, and keeps Cancel",
   await expect.element(screen.getByText("2m 05s")).toBeInTheDocument();
   await expect.element(screen.getByRole("progressbar")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Cancel Code window" })).toBeVisible();
-  act(() => setGetStage("excalidraw", null));
+  await act(() => setGetStage("excalidraw", null));
 });

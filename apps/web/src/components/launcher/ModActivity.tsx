@@ -185,13 +185,13 @@ function RepairProgress({
   applying: boolean;
   stopping: boolean;
 }) {
-  const label = useRepairPhase(job.thread as ScopedThreadRef, applying, stopping);
+  const phase = useRepairPhase(job.thread as ScopedThreadRef, applying, stopping);
   return (
     <div
       role="status"
       className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm"
     >
-      {label} <Elapsed startedAt={job.createdAt} />
+      {phase?.label} <Elapsed key={job.id} paused={phase?.paused} />
     </div>
   );
 }
