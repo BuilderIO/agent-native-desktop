@@ -3097,6 +3097,7 @@ it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editab
   expect(spec.wasmBindgen).toBe("0.2.129");
   expect(spec.minRustMinor).toBe(95);
   expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.i18nRevision).toBe("866aff71dd63d8369eb100b9c432b5af1400c22a");
   expect(spec.canvasId).toBe("pdfcraft");
 
   const allowedPatch = [

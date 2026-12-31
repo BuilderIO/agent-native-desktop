@@ -1,3 +1,4 @@
+import editorBuilds from "../upstream/mods/editor-builds.json" with { type: "json" };
 import { packageForPatch, sourcePackages } from "./sourcePackages.ts";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
@@ -151,7 +152,8 @@ export interface RustTrunkEditorSourceSpec extends EditorCapabilities {
   /** Its build scripts link Apple's own libraries, which the bundled linker does not have. */
   readonly needsAppleTools?: true;
   readonly fontsSource: string;
-  readonly fontsRevision: string;
+  readonly fontsRevision?: string;
+  readonly i18nRevision?: string;
   readonly canvasId: string;
   readonly editableRoots: readonly string[];
 }
@@ -619,9 +621,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "figcraft",
     name: "FigCraft",
-    source: "https://github.com/storytold/figcraft",
-    version: "0.20.0",
-    revision: "7caa0f2a188a0ce83e7d50562dfff50d81705d20",
+    ...editorBuilds.figcraft,
     reviewedPatchSha256: sourcePackages["figcraft-classic"].patchId,
     previousReviewedPatchSha256: sourcePackages["figcraft-classic"].previousPatchIds,
     additionalReviewedPatches: [
@@ -682,7 +682,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "24784f1552471dad877558495d2f3acfc50430c5",
     canvasId: "figcraft_canvas",
     baseOnlyPaths: ["crates/ui-egui/locales/en.toml"],
     editableRoots: ["apps/figcraft-web/", "crates/"],
@@ -691,9 +690,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "photocraft",
     name: "PhotoCraft",
-    source: "https://github.com/storytold/photocraft",
-    version: "0.24.6",
-    revision: "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
+    ...editorBuilds.photocraft,
     reviewedPatchSha256: sourcePackages["photocraft-history"].patchId,
     webDir: "apps/photocraft-web",
     cargoBin: "photocraft-web",
@@ -702,7 +699,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.130",
     minRustMinor: 100,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "cc9269cd8d8258785dac603fba3122e5d2556795",
     additionalReviewedPatches: [
       {
         name: "Darkroom Layout",
@@ -760,9 +756,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "pdfcraft",
     name: "PdfCraft",
-    source: "https://github.com/storytold/pdfcraft",
-    version: "0.23.2",
-    revision: "1955e5635f37405e001a086eb00f06762d3296a7",
+    ...editorBuilds.pdfcraft,
     reviewedPatchSha256: sourcePackages["pdfcraft-ocr"].patchId,
     previousReviewedPatchSha256: sourcePackages["pdfcraft-ocr"].previousPatchIds,
     additionalReviewedPatches: [
@@ -800,7 +794,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 95,
     needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "pdfcraft",
     editableRoots: ["apps/pdfcraft-web/", "crates/"],
   },
@@ -808,9 +801,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "deckcraft",
     name: "DeckCraft",
-    source: "https://github.com/storytold/deckcraft",
-    version: "0.20.0",
-    revision: "99f845c691382f9d6e38d224cd19b617ac49096d",
+    ...editorBuilds.deckcraft,
     reviewedPatchSha256: sourcePackages["deckcraft-estimate-pacing"].patchId,
     additionalReviewedPatches: [
       {
@@ -826,7 +817,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
     canvasId: "deckcraft_canvas",
     baseOnlyPaths: ["Cargo.lock", "apps/deckcraft-web/Cargo.toml", "crates/pdf/Cargo.toml"],
     editableRoots: ["apps/deckcraft-web/", "crates/"],
@@ -835,9 +825,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "wordcraft",
     name: "WordCraft",
-    source: "https://github.com/storytold/wordcraft",
-    version: "0.21.0",
-    revision: "261c6192c03d90fe6de6ca2ccd4beae37f865159",
+    ...editorBuilds.wordcraft,
     reviewedPatchSha256: sourcePackages["wordcraft-find-repeats"].patchId,
     additionalReviewedPatches: [
       {
@@ -853,7 +841,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "wordcraft_canvas",
     editableRoots: ["apps/wordcraft-web/", "crates/"],
   },
@@ -861,9 +848,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "designcraft",
     name: "DesignCraft",
-    source: "https://github.com/storytold/designcraft",
-    version: "0.22.0",
-    revision: "d1cedf0989c950dabd1204e6e343b40510f42feb",
+    ...editorBuilds.designcraft,
     reviewedPatchSha256: sourcePackages["designcraft-size-cover"].patchId,
     additionalReviewedPatches: [
       {
@@ -878,7 +863,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "designcraft_canvas",
     editableRoots: ["apps/designcraft-web/", "crates/"],
   },
@@ -886,9 +870,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "cadcraft",
     name: "CADCraft",
-    source: "https://github.com/storytold/cadcraft",
-    version: "0.21.0",
-    revision: "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6",
+    ...editorBuilds.cadcraft,
     reviewedPatchSha256: sourcePackages["cadcraft-total-paths"].patchId,
     additionalReviewedPatches: [
       {
@@ -903,7 +885,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "cadcraft_canvas",
     editableRoots: ["apps/cadcraft-web/", "crates/"],
   },
@@ -911,9 +892,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "filmcraft",
     name: "FilmCraft",
-    source: "https://github.com/storytold/filmcraft",
-    version: "0.21.1",
-    revision: "b2853f13f27f3bafdaf96666f9c5f121bf98f7df",
+    ...editorBuilds.filmcraft,
     reviewedPatchSha256: sourcePackages["filmcraft-copy-chapters"].patchId,
     additionalReviewedPatches: [
       {
@@ -928,7 +907,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "filmcraft_canvas",
     baseOnlyPaths: [
       "Cargo.toml",
@@ -997,9 +975,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "effectcraft",
     name: "EffectCraft",
-    source: "https://github.com/storytold/effectcraft",
-    version: "0.26.0",
-    revision: "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
+    ...editorBuilds.effectcraft,
     reviewedPatchSha256: sourcePackages["effectcraft-find-gaps"].patchId,
     additionalReviewedPatches: [
       {
@@ -1015,7 +991,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 95,
     needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
     baseOnlyPaths: [
       "Cargo.lock",
@@ -1029,9 +1004,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "gridcraft",
     name: "GridCraft",
-    source: "https://github.com/storytold/gridcraft",
-    version: "0.20.0",
-    revision: "fc9fd456b70041e7beced6d295085b83349c3ea3",
+    ...editorBuilds.gridcraft,
     reviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].patchId,
     previousReviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].previousPatchIds,
     additionalReviewedPatches: [
@@ -1048,7 +1021,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 95,
     needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
     baseOnlyPaths: [
       "crates/ui-egui/tests/doc_windows.rs",
@@ -1064,9 +1036,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "notecraft",
     name: "NoteCraft",
-    source: "https://github.com/AlienTechSoftware/notecraft",
-    version: "0.0.42",
-    revision: "54e9c1ff76c9c4844569d90e18003cf6104edfe5",
+    ...editorBuilds.notecraft,
     reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
     additionalReviewedPatches: [
       {
@@ -1082,7 +1052,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "notecraft_canvas",
     editableRoots: ["apps/notecraft-web/", "crates/"],
     baseOnlyPaths: [
@@ -1102,9 +1071,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "mailcraft",
     name: "MailCraft",
-    source: "https://github.com/UCSLabs/mailcraft",
-    version: "0.19.0",
-    revision: "04be4d35179ec6f015729dfd952b5d5ad43f08c3",
+    ...editorBuilds.mailcraft,
     reviewedPatchSha256: sourcePackages["mailcraft-split-inbox"].patchId,
     additionalReviewedPatches: [
       {
@@ -1121,7 +1088,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "mailcraft_canvas",
     editableRoots: ["apps/mailcraft-web/", "crates/"],
     macApp: {
@@ -1192,9 +1158,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "lightcraft",
     name: "LightCraft",
-    source: "https://github.com/storytold/lightcraft",
-    version: "0.23.0",
-    revision: "4ddea79fae78d10b3d2b86ac108a26fa9ed01581",
+    ...editorBuilds.lightcraft,
     reviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].patchId,
     previousReviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].previousPatchIds,
     additionalReviewedPatches: [
@@ -1218,7 +1182,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "lightcraft_canvas",
     baseOnlyPaths: [
       "apps/lightcraft/src/session.rs",
@@ -1274,9 +1237,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     kind: "rust-trunk",
     id: "texturecraft",
     name: "TextureCraft",
-    source: "https://github.com/storytold/texturecraft",
-    version: "0.7.3",
-    revision: "ba453860ff28cca2a571b95cebbe19753a8713e5",
+    ...editorBuilds.texturecraft,
     reviewedPatchSha256: sourcePackages["texturecraft-check-seams"].patchId,
     additionalReviewedPatches: [
       {
@@ -1292,7 +1253,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     minRustMinor: 95,
     needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
-    fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
     canvasId: "texturecraft_canvas",
     baseOnlyPaths: [
       "crates/render/Cargo.toml",

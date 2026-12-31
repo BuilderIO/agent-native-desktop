@@ -43,7 +43,7 @@ jobs:
         id: dist
         with:
           path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
-          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/upstream/mods/build.sh', 'agent-native/upstream/mods/shared/*.patch', format('agent-native/upstream/mods/{0}/*.patch', matrix.app)) }}
+          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/upstream/mods/build.sh', 'agent-native/upstream/mods/editor-builds.json', 'agent-native/upstream/mods/editorAssets.ts', 'agent-native/upstream/mods/shared/*.patch', format('agent-native/upstream/mods/{0}/*.patch', matrix.app)) }}
       - if: steps.dist.outputs.cache-hit != 'true'
         run: |
           toolchain=1.100.0

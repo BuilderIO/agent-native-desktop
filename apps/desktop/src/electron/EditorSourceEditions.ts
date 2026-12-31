@@ -5,6 +5,8 @@ import {
   type AdaptedDraft,
   type CommunityModOrigin,
 } from "./CommunitySafety.ts";
+import { finishEditorAssets } from "../../../../agent-native/upstream/mods/editorAssets.ts";
+import editorBuilds from "../../../../agent-native/upstream/mods/editor-builds.json" with { type: "json" };
 import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
@@ -753,6 +755,7 @@ export function createEditorSourceEditions(
   const temp = NodePath.join(root, "tmp");
   const cargoHome = NodePath.join(root, "cargo-home");
   const fontsBase = NodePath.join(root, "fonts");
+  const translationsBase = NodePath.join(root, "craft-i18n");
   const previewing = new Set<string>();
   // Serves the unmodified build in place of the kept edition. Never written to disk:
   // comparing never moves, deletes or rebuilds an edition, and a restart shows the kept one.
@@ -826,7 +829,9 @@ export function createEditorSourceEditions(
     if (
       !spec ||
       !commit.test(spec.revision) ||
-      (spec.kind === "rust-trunk" && !commit.test(spec.fontsRevision))
+      (spec.kind === "rust-trunk" &&
+        ((spec.id !== "notecraft" && !commit.test(spec.fontsRevision ?? "")) ||
+          (spec.i18nRevision !== undefined && !commit.test(spec.i18nRevision))))
     ) {
       throw new Error(`Source editing is not configured for ${id}.`);
     }
@@ -1385,20 +1390,21 @@ export function createEditorSourceEditions(
       ]);
     }
 
-    async function ensureFonts(): Promise<string> {
-      if (spec.kind !== "rust-trunk") return "";
-      const fontsDir = NodePath.join(fontsBase, spec.fontsRevision);
-      if ((await exists(NodePath.join(fontsDir, ".git")))?.isDirectory()) return fontsDir;
-      const stage = await NodeFSP.mkdtemp(NodePath.join(fontsBase, "fetch-"));
+    async function ensureAssetRepo(base: string, source: string, revision: string) {
+      const dir = NodePath.join(base, revision);
+      await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      await checkDirectory(base);
+      if ((await exists(NodePath.join(dir, ".git")))?.isDirectory()) return dir;
+      const stage = await NodeFSP.mkdtemp(NodePath.join(base, "fetch-"));
       try {
-        await fetchRepo(stage, spec.fontsSource, spec.fontsRevision);
-        // Other apps can finish the same font revision while this fetch is in flight.
+        await fetchRepo(stage, source, revision);
+        // Two editors can finish the same shared checkout concurrently.
         try {
-          await NodeFSP.rename(stage, fontsDir);
+          await NodeFSP.rename(stage, dir);
         } catch (error) {
-          if (!(await exists(NodePath.join(fontsDir, ".git")))?.isDirectory()) throw error;
+          if (!(await exists(NodePath.join(dir, ".git")))?.isDirectory()) throw error;
         }
-        return fontsDir;
+        return dir;
       } finally {
         await disk.rm(stage, { recursive: true, force: true });
       }
@@ -2151,7 +2157,18 @@ export function createEditorSourceEditions(
           throw new Error("Skyline needs a runtime Telegram API identity.");
         const base = await baseTree();
         const text = await patch(base, before);
-        const fontsDir = await ensureFonts();
+        const fontsDir =
+          spec.kind === "rust-trunk" && spec.fontsRevision
+            ? await ensureAssetRepo(fontsBase, spec.fontsSource, spec.fontsRevision)
+            : "";
+        const translations =
+          spec.kind === "rust-trunk" && spec.i18nRevision && !options.buildCommand
+            ? await ensureAssetRepo(
+                translationsBase,
+                "https://github.com/storytold/craft-i18n",
+                spec.i18nRevision,
+              )
+            : "";
         const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
         const candidate: Edition = {
           id: NodePath.basename(stage),
@@ -2201,7 +2218,11 @@ export function createEditorSourceEditions(
                     : spec.kind !== "rust-trunk"
                       ? {}
                       : {
-                          CRAFT_FONTS_DIR: fontsDir,
+                          ...(fontsDir && { CRAFT_FONTS_DIR: fontsDir, CRAFT_FONTS_REQUIRED: "1" }),
+                          ...(translations && {
+                            CRAFT_I18N_DIR: translations,
+                            CRAFT_I18N_REQUIRED: "1",
+                          }),
                           CARGO_TARGET_DIR: paths.targetDir,
                           // Cargo hashes the workspace wrapper into local crate filenames. A
                           // pass-through keeps stock and edited crates apart but shares dependencies.
@@ -2624,6 +2645,28 @@ export function createEditorSourceEditions(
                 ...(latest && { source: { workspace, delta: latest } }),
               },
             );
+          }
+          // Finish the staged edition before hashing or publishing. Retained editions can
+          // still use their original archive for assets that older local builds omitted.
+          if (
+            spec.kind === "rust-trunk" &&
+            Object.hasOwn(editorBuilds, spec.id) &&
+            !options.buildCommand
+          ) {
+            if (spec.id === "pdfcraft") {
+              // Upstream verifies each downloaded OCR model against its own pinned digest.
+              await run(
+                spec,
+                workspace,
+                "cargo",
+                ["xtask", "models", NodePath.join(outDir, "models")],
+                {
+                  env: buildEnv,
+                  timeout: 600_000,
+                },
+              );
+            }
+            await finishEditorAssets(spec.id, workspace, outDir, fontsDir, translations);
           }
           if (native) {
             if (!(await exists(NodePath.join(outDir, nativeExecutable(native))))?.isFile())
