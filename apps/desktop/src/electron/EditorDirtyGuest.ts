@@ -287,10 +287,17 @@ function installDirty(origin: string, id: string, original: boolean) {
       );
     },
   };
+  window.addEventListener("agentNative.discarded", () => {
+    window.parent.postMessage({ channel, discarded: true }, origin);
+  });
   window.addEventListener("message", (event) => {
-    const data = event.data as { channel?: unknown; syncId?: unknown } | null;
+    const data = event.data as { channel?: unknown; syncId?: unknown; discard?: unknown } | null;
     if (event.source !== window.parent || event.origin !== origin) return;
-    if (data?.channel !== channel || typeof data.syncId !== "number") return;
+    if (data?.channel !== channel) return;
+    // Editors that keep copies of unsaved work listen for this and answer once they are gone.
+    if (typeof data.discard === "boolean")
+      window.dispatchEvent(new CustomEvent("agentNative.discard", { detail: data.discard }));
+    if (typeof data.syncId !== "number") return;
     const api = globals[id];
     const read = pages[id] ?? (api && readers[id]?.bind(null, api));
     if (!read) return;

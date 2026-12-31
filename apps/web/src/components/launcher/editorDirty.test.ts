@@ -31,7 +31,7 @@ function setup() {
       }),
     );
   const askedIds = () => postMessage.mock.calls.map(([message]) => message.syncId as number);
-  return { frame, flush, reply, postMessage, askedIds, disconnect };
+  return { host, frame, flush, reply, postMessage, askedIds, disconnect };
 }
 
 it("asks PhotoCraft, its copies and the editors that can answer on their own channels", () => {
@@ -160,4 +160,34 @@ it("detaches cleanly", async () => {
   await pending;
   disconnect();
   expect(frame.dataset.unsavedChanges).toBeUndefined();
+});
+
+it("tells an editor with unsaved work to drop its copies, and waits for it", async () => {
+  const { host, frame, flush, reply, postMessage, askedIds } = setup();
+  frame.dataset.editorId = "deckcraft";
+  const discard = (value = true) => {
+    const pending: Promise<void>[] = [];
+    host.dispatchEvent(
+      new CustomEvent("agent-native:discard-editors", { detail: { discard: value, pending } }),
+    );
+    return pending;
+  };
+  // Nothing is dropped that the person wasn't asked about.
+  expect(discard()).toEqual([]);
+  const asked = flush();
+  reply(askedIds()[0], true);
+  await asked;
+  const [gone] = discard();
+  expect(postMessage).toHaveBeenLastCalledWith({ channel: "photocraft:dirty", discard: true }, origin);
+  let settled = false;
+  void gone!.then(() => (settled = true));
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  reply(undefined, undefined, { data: { channel: "photocraft:dirty", discarded: true } });
+  await gone;
+  await Promise.all(discard(false));
+  expect(postMessage).toHaveBeenLastCalledWith({ channel: "photocraft:dirty", discard: false }, origin);
+  // Editors that keep no copies aren't waited for.
+  frame.dataset.editorId = "wordcraft";
+  expect(discard()).toEqual([]);
 });

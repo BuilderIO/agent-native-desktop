@@ -1,7 +1,9 @@
 import {
+  DISCARD_EDITORS_EVENT,
   FLUSH_EDITORS_EVENT,
   injectedDirtyEditors,
   reloadEditorFrame,
+  type DiscardEditors,
   type FlushEditors,
 } from "@agent-native/shell/unsavedEditors";
 
@@ -12,6 +14,10 @@ let syncCount = 0;
 // These bring their work back after a restart and report only a cancelled save. Their "false" is too
 // little to reload them without asking, because the last seconds may not be stored yet.
 const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
+
+// These keep copies of unsaved work to bring back after a crash, and drop them when told.
+const KEEPING = new Set(["deckcraft", "gridcraft"]);
+const DISCARD_TIMEOUT_MS = 500;
 
 /**
  * The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the
@@ -99,10 +105,18 @@ export function connectEditorDirty(
     const { pending, frame: only } = (event as CustomEvent<FlushEditors>).detail;
     if (!only || only === frame) pending.push(probe.sync());
   };
+  // A frame that never confirmed unsaved work may hold more than the person was told about.
+  const onDiscard = (event: Event) => {
+    const { discard, pending, frame: only } = (event as CustomEvent<DiscardEditors>).detail;
+    if ((only && only !== frame) || frame.dataset.unsavedChanges !== "true") return;
+    if (KEEPING.has(frame.dataset.editorId ?? "")) pending.push(probe.discard(discard));
+  };
   host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
+  host.addEventListener(DISCARD_EDITORS_EVENT, onDiscard);
   return () => {
     probe.disconnect();
     host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
+    host.removeEventListener(DISCARD_EDITORS_EVENT, onDiscard);
     // The same FigCraft page may only be changing its kind of tabs.
     if (frame.dataset.editorId === "figcraft") report(frame, undefined);
     else frame.removeAttribute("data-unsaved-changes");
@@ -161,12 +175,22 @@ export async function refreshPhotoCraft(current: () => boolean) {
 
 function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, channel: string) {
   const waiting = new Map<number, (dirty: boolean | undefined) => void>();
+  let discarded: (() => void) | undefined;
   const onMessage = (event: MessageEvent) => {
-    const data = event.data as { channel?: unknown; syncId?: unknown; dirty?: unknown } | null;
+    const data = event.data as {
+      channel?: unknown;
+      syncId?: unknown;
+      dirty?: unknown;
+      discarded?: unknown;
+    } | null;
     if (
       event.source !== frame.contentWindow ||
       event.origin !== origin ||
-      data?.channel !== channel ||
+      data?.channel !== channel
+    )
+      return;
+    if (data.discarded === true) discarded?.();
+    if (
       typeof data.syncId !== "number" ||
       typeof data.dirty !== "boolean"
     )
@@ -196,9 +220,22 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
         settle(undefined);
       }
     });
+  // Settles when the frame says its copies are gone, or soon after if it doesn't.
+  const discard = (value: boolean) =>
+    new Promise<void>((resolve) => {
+      const settle = () => {
+        clearTimeout(timer);
+        discarded = undefined;
+        resolve();
+      };
+      const timer = setTimeout(settle, value ? DISCARD_TIMEOUT_MS : 0);
+      if (value) discarded = settle;
+      frame.contentWindow?.postMessage({ channel, discard: value }, origin);
+    });
   host.addEventListener("message", onMessage as EventListener);
   return {
     sync,
+    discard,
     disconnect: () => {
       host.removeEventListener("message", onMessage as EventListener);
       for (const settle of waiting.values()) settle(undefined);

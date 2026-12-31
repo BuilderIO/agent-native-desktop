@@ -63,7 +63,7 @@ function host(...replies: Reply[]) {
     isDestroyed: (): boolean => false,
     webContents: {
       executeJavaScript: vi.fn((script: string) => {
-        if (script.includes("agent-native:quitting")) return Promise.resolve();
+        if (/agent-native:(quitting|discard-editors)/.test(script)) return Promise.resolve();
         const reply = replies[Math.min(calls++, replies.length - 1)]!;
         if (reply === "reject") return Promise.reject(new Error("busy"));
         if (reply === "hang") return new Promise<never>(() => {});
@@ -203,6 +203,22 @@ describe("quit during an install", () => {
     expect(told(window)).toEqual(["true"]);
     withdrawQuit();
     expect(told(window)).toEqual(["true", "false"]);
+  });
+
+  it("tells editors to drop their copies only once the person chose to discard", async () => {
+    const window = host([craft("deckcraft", "true")]);
+    const discards = () =>
+      window.webContents.executeJavaScript.mock.calls.flatMap(
+        ([script]) => /"agent-native:discard-editors".*discard: (true|false)/.exec(script)?.[1] ?? [],
+      );
+    choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(discards()).toEqual([]);
+    choose(1);
+    expect(await confirmQuit()).toBe(true);
+    expect(discards()).toEqual(["true"]);
+    withdrawQuit();
+    expect(discards()).toEqual(["true", "false"]);
   });
 
   it("does not call a close, a reload or an update check a quit", async () => {

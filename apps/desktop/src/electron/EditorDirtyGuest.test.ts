@@ -1,7 +1,7 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 
 const origin = "t3code://desktop.invalid";
@@ -141,6 +141,7 @@ function mount(
     location: { search: "" },
     requestAnimationFrame: (run: () => void) => run(),
     Event,
+    CustomEvent,
     performance: { now: () => clock.now },
     FileSystemFileHandle: files.FileHandle,
     navigator: {
@@ -638,4 +639,25 @@ it.each([
 
 it("leaves a stopped FigCraft unknown", async () => {
   expect(await mount("figcraft", figcraft([tab(1, false)]), true).ask(5)).toEqual([]);
+});
+
+it("passes a discard on to the editor and says when its copies are gone", () => {
+  const { win, parent } = mount("deckcraft", deckcraft(true));
+  const sent = vi.spyOn(parent, "postMessage");
+  const heard: unknown[] = [];
+  win.addEventListener("agentNative.discard", (event) => {
+    const { detail } = event as CustomEvent<boolean>;
+    heard.push(detail);
+    if (detail) win.dispatchEvent(new Event("agentNative.discarded"));
+  });
+  const tell = (discard: unknown, from: object = { source: parent, origin }) =>
+    win.dispatchEvent(Object.assign(new Event("message"), from, { data: { channel, discard } }));
+  tell(true, { source: parent, origin: "https://elsewhere.invalid" });
+  tell("true");
+  expect(heard).toEqual([]);
+  tell(true);
+  expect(sent.mock.calls).toEqual([[{ channel, discarded: true }, origin]]);
+  tell(false);
+  expect(heard).toEqual([true, false]);
+  expect(sent).toHaveBeenCalledOnce();
 });
