@@ -1,8 +1,7 @@
 name: Editor stock
 
-# Builds the release stock that Get downloads for source-only apps, outside the DMG. This
-# only builds and proves each archive: publishing it and pinning its url, size and sha256
-# in agent-native/shell/editorSources.ts is a separate release step.
+# Exercise the same source setup as Get. Only the separately signed native app
+# requires an artifact. Source editors leave no package to publish or maintain.
 on:
   pull_request:
     branches: [main]
@@ -43,15 +42,8 @@ jobs:
         with:
           install-args: --filter=@t3tools/desktop...
 
-      - name: Build and prove ${{ matrix.app }}
-        run: node apps/desktop/scripts/build-editor-stock.ts "${{ matrix.app }}" "$RUNNER_TEMP/stock"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: editor-stock-${{ matrix.app }}
-          path: ${{ runner.temp }}/stock
-          if-no-files-found: error
-          retention-days: 14
+      - name: Verify local build of ${{ matrix.app }}
+        run: node apps/desktop/scripts/build-editor-stock.ts "${{ matrix.app }}"
 
   anarlog:
     # Public sources only. No publishing, signing identities, caches, or release credentials.

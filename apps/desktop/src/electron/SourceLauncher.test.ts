@@ -2121,6 +2121,37 @@ it("reports the host's active fallback runtime version on open and updates", asy
   });
 });
 
+it("probes Get without downloading Super Productivity and keeps plugins local after mods", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "local-"));
+  const id = "super-productivity";
+  const downloads = EditorStock.createStockDownloads(root.path);
+  using _factory = vi.spyOn(EditorStock, "createStockDownloads").mockReturnValue(downloads);
+  const ensure = vi.spyOn(downloads, "ensure").mockResolvedValue(undefined);
+  const plugins = { dir: root.path, verifyAsset: () => true };
+  let installed = false;
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    originalPlugins: async () => plugins,
+    activeDist: async () =>
+      installed
+        ? { dir: root.path, id: "edited", preview: false, version: editorSourceById(id)!.version }
+        : undefined,
+  });
+  const app = createSourceLauncher(root.path);
+  try {
+    const probe = await app.handle({ action: "editorStock", id });
+    expect(probe).not.toHaveProperty("editionUrl");
+    installed = true;
+    const edition = await app.editorEdition(id);
+    if (!edition || !("bundledPlugins" in edition) || !edition.bundledPlugins)
+      throw new Error("Missing plugins");
+    await expect(edition.bundledPlugins()).resolves.toBe(plugins);
+    expect(ensure).not.toHaveBeenCalled();
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("retries a failed Super Productivity plugin download in the same open edition", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "retry-"));
   const id = "super-productivity";

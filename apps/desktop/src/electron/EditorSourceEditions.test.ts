@@ -6048,6 +6048,9 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   await NodeFSP.writeFile(NodePath.join(npmBinDir, "npm-cli.js"), "// fake npm\n");
 
   const rev = await makeFixtureRepo(upstreamDir, {
+    "src/app/plugins/bundled-plugins.const.ts": "['assets/bundled-plugins/demo']",
+    "src/app/plugins/plugin.service.ts": "export {};",
+    "src/assets/bundled-plugins/demo/manifest.json": "{}",
     "packages/build-packages.js": "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
     "package.json": `{"name":"super-productivity"}\n`,
     "src/index.html": `<!doctype html><body><base href="./" /><app-root></app-root></body>\n`,
@@ -6109,13 +6112,18 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
     editableRoots: ["src/"],
   };
 
+  const plugin = "assets/bundled-plugins/demo";
+  let builds = 0;
   const makeManager = (catalogSpec = spec) =>
     createEditorSourceEditions(storeRoot, {
       resolveSpec: (id) => (id === "super-productivity" ? catalogSpec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: binDir },
       buildCommand: async ({ workspace, distDir }) => {
-        await NodeFSP.mkdir(distDir, { recursive: true });
+        builds++;
+        await NodeFSP.mkdir(NodePath.join(distDir, plugin), { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(distDir, plugin, "manifest.json"), "{}");
+        await NodeFSP.writeFile(NodePath.join(distDir, plugin, "plugin.js"), "plugin " + builds);
         const today = await NodeFSP.readFile(NodePath.join(workspace, "src/app/today.ts"), "utf8");
         const index = await NodeFSP.readFile(NodePath.join(workspace, "src/index.html"), "utf8");
         await NodeFSP.writeFile(
@@ -6128,6 +6136,8 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   const mgr = makeManager();
   await mgr.ensureTools("super-productivity", async () => true);
   const workspace = await mgr.prepare("super-productivity");
+  await mgr.installBase("super-productivity");
+  expect(builds).toBe(1);
   const leftover = NodePath.join(workspace, "packages", `.build-${NodeCrypto.randomUUID()}.cjs`);
   await NodeFSP.writeFile(leftover, "execAsync(plugin.buildCommand, { cwd: pluginPath })");
 
@@ -6154,6 +6164,10 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   expect(moddedDist?.id).not.toBe(stockDist!.id);
   const moddedHtml = await NodeFSP.readFile(NodePath.join(moddedDist!.dir, "index.html"), "utf8");
   expect(moddedHtml).toContain("FOCUS = true");
+  const plugins = await restarted.originalPlugins(spec.id);
+  expect(plugins?.dir).toBe(stockDist?.dir);
+  expect(plugins?.verifyAsset(plugin + "/plugin.js", Buffer.from("plugin 1"))).toBe(true);
+  expect(plugins?.verifyAsset(plugin + "/plugin.js", Buffer.from("plugin 2"))).toBe(false);
 
   // Remove Mod 1 cleanly -> activeDist seamlessly falls back to verified local stock edition.
   await restarted.applyReviewed("super-productivity", {
