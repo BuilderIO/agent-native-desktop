@@ -42,6 +42,8 @@ export GIT_CONFIG_VALUE_0=https://codeberg.org/tazz4843/whisper-rs
   cargo test --locked --release --lib --no-run
   cargo test --locked --release --lib -- \
     onboarding_is_durable_and_reuses_the_welcome_session \
+    notification_buttons_route_like_shipping \
+    event_reminders_fire_once_inside_five_minutes_and_rearm_for_a_moved_start \
     open_meeting_on_a_reminder_only_opens_its_link_even_while_recording \
     late_active_event_after_failed_start_does_not_resurrect_listening_or_block_new_capture \
     account_change_before_root_start_cleans_up_prepared_records_and_allows_retry \
