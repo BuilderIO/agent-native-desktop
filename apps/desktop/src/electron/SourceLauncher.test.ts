@@ -2817,15 +2817,16 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
     expect(spec.version).toBe("0.0.42");
     const digest = spec.additionalReviewedPatches![0]!.sha256;
     const id = appId + ":" + digest;
+    const backlinks = appId + ":" + spec.reviewedPatchSha256;
     let installed = true;
     editorHooks.wrap = (editions) => ({
       ...editions,
       reviewedIds: async () => [appId],
       batchPatch: async (app, sha) =>
-        app === appId && sha === digest
+        app === appId && (sha === digest || sha === spec.reviewedPatchSha256)
           ? {
-              text: "Find broken links",
-              installed,
+              text: sha === digest ? "Find broken links" : "Show backlinks",
+              installed: sha === digest && installed,
               prepared: true,
               drift: false,
               blocked: undefined,
@@ -2858,12 +2859,20 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
     expect(await vi.waitFor(settled)).toMatchObject({ installed: false, phase: "idle" });
     expect(ensurePackage).toHaveBeenCalledOnce();
 
-    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
-    expect(await vi.waitFor(settled)).toMatchObject({
-      installed: false,
-      phase: "failed",
-      error: "Update this editor before installing mods.",
-    });
+    await app.handle({ action: "reviewedInstall", ids: [id, backlinks], authorized: true }, owner);
+    await vi.waitFor(settled);
+    const result = await app.handle({ action: "reviewedList" }, owner);
+    if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+    for (const key of [id, backlinks]) {
+      const row = result.reviewedStatus.items.find((item) => item.id === key);
+      expect(row).toMatchObject({
+        installed: false,
+        phase: "failed",
+        failure: { kind: "app-update-required" },
+        canAdapt: false,
+      });
+      expect(row).not.toHaveProperty("needsSetup");
+    }
     expect(ensurePackage).toHaveBeenCalledTimes(2);
   },
 );

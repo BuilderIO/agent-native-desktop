@@ -17,6 +17,7 @@ export const ReviewedFailure = Schema.Struct({
   kind: Schema.Literals([
     "blocked-preview",
     "mailcraft-running",
+    "app-update-required",
     "operation-unavailable",
     "stale-revision",
     "deletion-prevented",

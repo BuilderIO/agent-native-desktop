@@ -2003,7 +2003,10 @@ export function createSourceLauncher(
       if (isNative(appId) || spec.kind !== "rust-trunk" || !packages) return;
       const installed = await packages.ensure(appId, "manual", { signal });
       if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
-        throw new Error("Update this editor before installing mods.");
+        throw new ReviewedError(
+          "app-update-required",
+          "Update this editor before installing mods.",
+        );
     };
     const results = await Promise.allSettled([
       packageCheck(),
