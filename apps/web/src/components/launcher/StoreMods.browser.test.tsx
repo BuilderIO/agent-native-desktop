@@ -57,7 +57,7 @@ const removeFromMenu = () =>
 
 it("fills Discover from eligible revisions and retains only the current visit’s live controls", () => {
   const ranked = Array.from({ length: 9 }, (_, index) => ({
-    kind: "simple-sidebar" as const,
+    kind: index === 5 ? ("j3-code" as const) : ("simple-sidebar" as const),
     rank: 0,
     mod: {
       version: 1 as const,

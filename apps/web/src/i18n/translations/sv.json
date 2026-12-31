@@ -1,4 +1,12 @@
 {
+  "a00154fc653933c9": "Bläddra i en kompakt chattlista, se användningen i sidopanelen och byt bild efter namn. Färdigheter visas först i menyn /.",
+  "078be6a8c99d138b": "Öppna trådens detaljer för att se gren, skript och kontextanvändning tillsammans. Visa mer om leverantörens gränser eller datorns belastning genom att fälla ut avsnittet.",
+  "454c7bb67e53c696": "Öppna en bildgrupp och välj ett filnamn under förhandsvisningen för att gå direkt till bilden. Piltangenterna fungerar fortfarande.",
+  "f9a2dd54600713cc": "Ordna chattar i grupper med kaptener i pixelgrafik. Fäst en kapten i sidofältet och fäll ut en grupp för att se dess trådar.",
+  "fa8c9653435433f5": "Se fler chattar bredvid information om arbetsytan.",
+  "1d3197c01b1b78eb": "Se gren och användning i samma sidopanel.",
+  "2fbc711955d97919": "Byt bild via filnamnet.",
+  "9e5ac9a562248e16": "Gruppera chattar med kaptener i pixelgrafik.",
   "4210f5679d7f91d8": "Högerklicka på en tråd och välj ”Compaction”. Med ”Loop” börjar varje körning med en ny session och en kort anteckning som du kan redigera.",
   "8fc2ebc4b9848dac": "Välj hur mycket historik varje tråd ska behålla.",
   "0b6ed43f326125f2": "Bildkällor",
