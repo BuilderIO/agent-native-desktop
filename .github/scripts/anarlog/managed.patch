@@ -1508,3 +1508,52 @@ index 7595229..d9d53c3 100644
                          ),
                  )
              })
+diff --git a/apps/desktop/src/product/onboarding/view.rs b/apps/desktop/src/product/onboarding/view.rs
+index 2a2d09c..b4ddbfe 100644
+--- a/apps/desktop/src/product/onboarding/view.rs
++++ b/apps/desktop/src/product/onboarding/view.rs
+@@ -546,7 +546,16 @@ impl OnboardingView {
+                             return;
+                         }
+                     }
+-                    this.fail(error, cx);
++                    // macOS can still report "not requested" after the audio prompt.
++                    // Show the settings guidance inline instead of that stale error.
++                    let stale_audio = cfg!(target_os = "macos")
++                        && action == Action::RequestPermission
++                        && permission == Permission::SystemAudio
++                        && matches!(&error, ServiceError::Failed(reason)
++                            if &**reason == crate::platform::permissions::NOT_REQUESTED);
++                    if !stale_audio {
++                        this.fail(error, cx);
++                    }
+                 }
+                 this.state.pending = None;
+                 this.refresh_permissions(cx);
+diff --git a/apps/desktop/src/product/onboarding/view/sections.rs b/apps/desktop/src/product/onboarding/view/sections.rs
+index 9538a08..6b2f2be 100644
+--- a/apps/desktop/src/product/onboarding/view/sections.rs
++++ b/apps/desktop/src/product/onboarding/view/sections.rs
+@@ -457,6 +457,22 @@ impl OnboardingView {
+                 "product/VolumeHighIcon.svg",
+                 cx,
+             ))
++            .when(
++                cfg!(target_os = "macos")
++                    && self.requested.contains(&Permission::SystemAudio)
++                    && self.state.system_audio == Access::Denied
++                    && self.state.pending != Some(Permission::SystemAudio),
++                |column| {
++                    column.child(
++                        text(14., 20.)
++                            .text_color(colors.muted_foreground)
++                            .child(i18n::t(
++                                "Check System Audio Recording Only in System Settings. If Anarlog is already on, quit and reopen it.",
++                                cx,
++                            )),
++                    )
++                },
++            )
+             .child(block(
+                 Permission::Accessibility,
+                 &ACCESSIBILITY_PANE,
