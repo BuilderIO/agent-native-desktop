@@ -57,6 +57,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { makeStreamingTextLinker } from "./streamingText.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 type PlannedCommandEvent = OrchestrationV2DomainEvent & {
@@ -473,6 +474,7 @@ const layerBase: Layer.Layer<
             { discard: true },
           )
         : Effect.void;
+    const linkStreamingText = makeStreamingTextLinker();
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
       events: ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -489,6 +491,13 @@ const layerBase: Layer.Layer<
                 : Effect.void,
             { discard: true },
           ),
+        ),
+        Effect.andThen(
+          Effect.sync(() => {
+            // Links hold on to text, so a thread nobody is subscribed to gets none.
+            for (const { event } of events)
+              if (threadChannelCounts.has(event.threadId)) linkStreamingText(event);
+          }),
         ),
         Effect.andThen(eventStore.publishCommitted(events)),
         Effect.andThen(publishLiveEvents(events)),
