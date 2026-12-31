@@ -1,0 +1,32 @@
+name: Editor credit line
+on:
+  push:
+    branches: [steve8708/tmp-credit-line]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [filmcraft, effectcraft, designcraft, pdfcraft, figcraft, cadcraft, wordcraft]
+        part: [web, test]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
+      - if: matrix.part == 'web'
+        run: RUSTUP_TOOLCHAIN=1.100.0 bash mods/build.sh ${{ matrix.app }}
+      - if: matrix.part == 'web'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: editor-${{ matrix.app }}
+          path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
+      - if: matrix.part == 'test'
+        run: |
+          app=${{ matrix.app }}
+          sed '/^cd "\$work\/\$app"$/,$d' mods/build.sh > prep.sh
+          sed -i "s/^trap .*//; s/^work=.*/work=$PWD\/w; mkdir -p \$work/" prep.sh
+          printf '%s\n' 'cd "$work/$app"' 'if compgen -G "$mods/$app/*-file-window.patch" >/dev/null; then git apply "$mods/shared/001-file-window.patch"; fi' 'git apply "$mods/$app/"*.patch' 'cargo test --locked -p "$app-ui-egui" --lib -- i18n about credit dialogs header home start_screen import_mode' >> prep.sh
+          mv prep.sh mods/prep.sh; RUSTUP_TOOLCHAIN=1.100.0 bash mods/prep.sh $app
