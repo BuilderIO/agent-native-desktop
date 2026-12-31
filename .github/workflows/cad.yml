@@ -12,5 +12,5 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: |
           mkdir src
-          while read a r; do ( git init -q src/$a; cd src/$a; git sparse-checkout set --no-cone '*.rs'; git fetch -q --depth=1 --filter=blob:none https://github.com/storytold/$a.git $r; git config remote.origin.url https://github.com/storytold/$a.git; git config remote.origin.promisor true; git checkout -q FETCH_HEAD ) || echo "missing $a"; done < revs.txt
+          while read a r; do case $a in mailcraft) o=UCSLabs;; notecraft) o=AlienTechSoftware;; *) o=storytold;; esac; ( git init -q src/$a; cd src/$a; git sparse-checkout set --no-cone '*.rs'; git fetch -q --depth=1 --filter=blob:none https://github.com/$o/$a.git $r; git config remote.origin.url https://github.com/$o/$a.git; git config remote.origin.promisor true; git checkout -q FETCH_HEAD ) || echo "missing $a"; done < revs.txt
           python3 find.py
