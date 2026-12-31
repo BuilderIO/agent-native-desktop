@@ -15,6 +15,7 @@ import {
 } from "./library";
 import { hasSource } from "./sourceClient";
 import { publisherLink } from "./StoreArt";
+import { BloodBrowserWarning } from "./BloodBrowserWarning";
 
 type Listing = ArtcraftApp | ShellAppEntry;
 
@@ -96,6 +97,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
   const resolve = useMessages();
   const kind = importing ? "github" : scope(app);
   const id = "id" in app ? app.id : undefined;
+  if (id === "blood-browser") return <BloodBrowserWarning />;
   function explanation() {
     switch (kind) {
       case "github":

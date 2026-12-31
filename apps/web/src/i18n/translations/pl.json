@@ -17359,5 +17359,19 @@
   "e74365d6a749236e": "nudny panel boczny foldery wiersze wielolinijkowe gałąź pull request szczegóły",
   "8a659046b81efb3c": "szybki worktree checkout klon apfs copy-on-write pamięć podręczna macos szybkość",
   "55be8820dd368b5b": "Ukryj ponownie",
-  "2db8b2975c00e338": "foldery drzewo projektu klasyczny panel boczny"
+  "2db8b2975c00e338": "foldery drzewo projektu klasyczny panel boczny",
+  "1915536183fc86e6": "Tylko do testów offline",
+  "e1a1c0f19c629a77": "Silnik Blood jest eksperymentalny. Używaj tylko zaufanych danych przykładowych. Nigdy nie wpisuj haseł ani nie importuj osobistych plików lub prywatnej historii przeglądania.",
+  "7bd93f45163b8db3": "Przeczytaj wskazówki dotyczące bezpieczeństwa silnika",
+  "0906ed93a93d604a": "Tylko do testów. Wyświetlaj przykładowe strony offline w silniku Blood.",
+  "a8bda178f5062987": "Karty w stylu Chrome",
+  "e8b4afd0caf1571a": "Tylko do testów. Zmieniaj kolejność kart i importuj przykładowe zakładki Chrome offline.",
+  "c74d6d0150bf512a": "Pasek boczny w stylu Arc",
+  "d8b052889d6926a2": "Tylko do testów. Grupuj karty w przestrzeniach i porównuj strony offline.",
+  "4fe879c87e2159de": "Blood Browser Local to niezależne okno do testowania silnika Blood Browser offline. Otwórz przykładowy przewodnik lub przekształć krótki artykuł w tekst Markdown i obraz PNG.",
+  "b6d62eed33bba30e": "Otwieraj linki i rozwijaj notatki w przykładowym przewodniku",
+  "159265a27aeeb15b": "Wyświetlaj zaufany zwykły tekst w ustalonym układzie artykułu",
+  "03fed54e26dcc8f1": "Skopiuj Markdown lub zapisz wyświetlaną stronę jako PNG",
+  "b8d20bfcd6b96af1": "Przełączaj się między paskiem kart a paskiem bocznym z przestrzeniami",
+  "b240de48310654b9": "Wymaga Maca z układem Apple i systemem macOS 15 lub nowszym."
 }

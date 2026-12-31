@@ -16767,5 +16767,19 @@
   "e74365d6a749236e": "schlichte seitenleiste ordner zeilen mehrzeilig branch pull request details",
   "8a659046b81efb3c": "schneller worktree checkout klonen apfs copy-on-write cache macos geschwindigkeit",
   "55be8820dd368b5b": "Wieder ausblenden",
-  "2db8b2975c00e338": "ordner projektbaum klassische seitenleiste"
+  "2db8b2975c00e338": "ordner projektbaum klassische seitenleiste",
+  "1915536183fc86e6": "Nur für Offline-Tests",
+  "e1a1c0f19c629a77": "Die Blood-Engine ist experimentell. Verwende nur vertrauenswürdige Beispieldaten. Gib niemals Passwörter ein und importiere keine persönlichen Dateien oder privaten Browserverläufe.",
+  "7bd93f45163b8db3": "Sicherheitshinweise zur Engine lesen",
+  "0906ed93a93d604a": "Nur zum Testen. Beispielseiten mit Blood offline anzeigen.",
+  "a8bda178f5062987": "Tabs im Chrome-Stil",
+  "e8b4afd0caf1571a": "Nur zum Testen. Tabs neu anordnen und Chrome-Beispiellesezeichen offline importieren.",
+  "c74d6d0150bf512a": "Seitenleiste im Arc-Stil",
+  "d8b052889d6926a2": "Nur zum Testen. Tabs in Bereiche gruppieren und Seiten offline vergleichen.",
+  "4fe879c87e2159de": "Blood Browser Local ist ein unabhängiges Fenster für Offline-Tests der Blood Browser-Engine. Öffne den Beispielführer oder wandle einen kurzen Artikel in Markdown und ein PNG-Bild um.",
+  "b6d62eed33bba30e": "Links folgen und Notizen im Beispielführer aufklappen",
+  "159265a27aeeb15b": "Vertrauenswürdigen Klartext in einem festen Artikellayout anzeigen",
+  "03fed54e26dcc8f1": "Markdown kopieren oder die angezeigte Seite als PNG speichern",
+  "b8d20bfcd6b96af1": "Zwischen Tableiste und Seitenleiste mit Bereichen wechseln",
+  "b240de48310654b9": "Erfordert einen Mac mit Apple-Chip und macOS 15 oder neuer."
 }
