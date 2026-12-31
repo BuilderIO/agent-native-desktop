@@ -29,6 +29,18 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
   "browser-element-picker": msg`Open the browser beside a ${{ appName: T3_APP_NAME }} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.`,
+  "j3-code": msg(
+    "Scan compact chats, check usage in the side panel and switch between images by name. Open the slash menu to see skills first.",
+  ),
+  "workspace-panel": msg(
+    "Open thread details to see your branch, scripts and context use together. Expand provider limits or machine load for more detail.",
+  ),
+  "image-switcher": msg(
+    "Open a group of images and choose a filename below the preview to jump straight to that image. The arrow keys still work.",
+  ),
+  captains: msg(
+    "Organize chats into crews with pixel art captains. Pin a captain to the sidebar and expand a crew to see its threads.",
+  ),
   "thread-compaction": msg(
     "Right-click a thread and choose Compaction. Loop starts each run with a fresh session and a short note you can edit.",
   ),
@@ -1853,6 +1865,10 @@ const notes: Readonly<Record<string, string>> = {
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
 const summaries: Readonly<Record<string, string>> = {
+  "j3-code": msg("See more chats and keep workspace details beside them."),
+  "workspace-panel": msg("Check your branch and usage in one side panel."),
+  "image-switcher": msg("Jump between images by filename."),
+  captains: msg("Group chats into crews with pixel art captains."),
   "thread-compaction": msg("Choose how much history each thread keeps."),
   "simple-sidebar": msg("Keep pinned chats in place and spot replies at a glance."),
   "browser-element-picker": msg("Point to a page element to show your agent what to change."),

@@ -1,3 +1,4 @@
+import storeModOrder from "../../../../../agent-native/upstream/packages/mods/desktop/store/store-mod-order.json";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
@@ -30,6 +31,10 @@ export type Artwork =
   | "corners"
   | "scrollbar"
   | "last-project"
+  | "j3-code"
+  | "workspace-panel"
+  | "image-switcher"
+  | "captains"
   | "thread-compaction"
   | "thread-notifications"
   | "custom";
@@ -65,13 +70,7 @@ export function modArtwork(mod: SourceMod) {
   return artworkForDigest(modDigest(mod));
 }
 
-const priority: readonly Artwork[] = [
-  "simple-sidebar",
-  "browser-element-picker",
-  "agent-inbox",
-  "inbox",
-  "sidebar",
-];
+const priority = storeModOrder.byApp.t3;
 
 export function artworkRank(kind: Artwork) {
   const index = priority.indexOf(kind);

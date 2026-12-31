@@ -1,4 +1,12 @@
 {
+  "a00154fc653933c9": "Parcourez les discussions compactes, consultez la consommation dans le volet latéral et changez d’image par nom. Les compétences figurent en tête du menu /.",
+  "078be6a8c99d138b": "Ouvrez les détails du fil pour voir la branche, les scripts et le contexte utilisé. Dépliez les limites du fournisseur ou la charge de la machine pour en savoir plus.",
+  "454c7bb67e53c696": "Ouvrez un groupe d’images et choisissez un nom de fichier sous l’aperçu pour afficher l’image correspondante. Les flèches du clavier fonctionnent toujours.",
+  "f9a2dd54600713cc": "Organisez les discussions en équipes avec des capitaines en pixel art. Épinglez un capitaine dans la barre latérale et dépliez une équipe pour voir ses fils.",
+  "fa8c9653435433f5": "Voyez plus de discussions à côté des détails de votre espace.",
+  "1d3197c01b1b78eb": "Consultez la branche et la consommation dans un même volet.",
+  "2fbc711955d97919": "Passez d’une image à l’autre par nom de fichier.",
+  "9e5ac9a562248e16": "Regroupez les discussions sous des capitaines en pixel art.",
   "4210f5679d7f91d8": "Faites un clic droit sur un fil et choisissez « Compaction ». Avec « Loop », chaque exécution démarre avec une nouvelle session et une courte note modifiable.",
   "8fc2ebc4b9848dac": "Choisissez la part d’historique à garder par fil.",
   "0b6ed43f326125f2": "Crédits des images",

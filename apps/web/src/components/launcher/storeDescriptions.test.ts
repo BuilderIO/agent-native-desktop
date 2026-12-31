@@ -6,6 +6,10 @@ import { bulletsFor, descriptionFor, noteFor, summaryFor } from "./storeDescript
 import { categorizedAppIds } from "./storeCollections";
 
 const t3Kinds = [
+  "j3-code",
+  "workspace-panel",
+  "image-switcher",
+  "captains",
   "simple-sidebar",
   "thread-compaction",
   "browser-element-picker",

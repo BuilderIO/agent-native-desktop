@@ -17,6 +17,16 @@ import { isPromoTile, ModCard, ModGrid } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
+it("shows the lead T3 video and packages each new mod with its own media", () => {
+  expect(storeModOrder.byApp.t3[0]).toBe("j3-code");
+  const ids = ["j3-code", "workspace-panel", "image-switcher", "captains"];
+  for (const id of ids) {
+    expect(isPromoTile({ appId: "t3", promoId: id })).toBe(true);
+    expect(modVideo(id)?.src).toBeTruthy();
+  }
+  expect(new Set(ids.map(modIcon)).size).toBe(ids.length);
+});
+
 it.each([
   ["pireel", "pireel-import-captions", "pireel-correct-all", 3, 2],
   ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2, 1],

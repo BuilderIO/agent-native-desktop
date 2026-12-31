@@ -191,7 +191,7 @@ export function StoreListings({
       reviewed.items,
       startedHere,
     ),
-  );
+  ).toSorted((a, b) => Number(b.rank === 0) - Number(a.rank === 0));
   const loading =
     hasT3 &&
     ((!catalog && !failed) || (!!catalog?.base && !!catalog.mods?.length && !!reviewed.loading));

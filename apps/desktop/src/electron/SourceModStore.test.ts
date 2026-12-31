@@ -26,6 +26,10 @@ it("round-trips all starter diffs via chosen files without publishing or replaci
   const starters = createSourceModStore().list();
   expect(starters.map((item) => item.name)).toEqual([
     "New Chat in Last Project",
+    "J3 Code",
+    "Workspace Panel",
+    "Image Switcher",
+    "Captains",
     "Thread Compaction Mode",
     "Thread Notifications",
   ]);
