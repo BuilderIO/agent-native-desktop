@@ -30,6 +30,7 @@ function fixture() {
     origin,
     url: origin + "/#project/project",
     version: "test",
+    storage: "fixture/studio-web",
     stop: vi.fn(async () => exit.resolve()),
     exited: exit.promise,
   };

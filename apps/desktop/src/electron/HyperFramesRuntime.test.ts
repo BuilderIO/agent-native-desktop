@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise the actual Studio upgrade in a disposable runtime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
-import * as NodeVM from "node:vm";
-import { prepareCompositions } from "./HyperFramesCompositions.ts";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeVM from "node:vm";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as buildTools from "./T3BuildTools.ts";
+import { prepareCompositions } from "./HyperFramesCompositions.ts";
 import { exportEnvironment, installExportTools } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { expect, it, vi } from "vite-plus/test";
@@ -153,8 +153,7 @@ it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
       exec /bin/sleep 30
       `,
     );
-    const listener = NodeHttp.createServer((_, response) => response.end("frame"));
-    await using local = listener;
+    await using local = NodeHttp.createServer((_, response) => response.end("frame"));
     using projects = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
       await new Promise<void>((resolve, reject) => {
         local.once("error", reject);

@@ -35,7 +35,7 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
       const server = await startStudio(root, signal);
       try {
         const edition = await options?.activeFrontendDist?.();
-        const stock = { ...server, guest: studioGuest(NodePath.join(root, "studio-web")) };
+        const stock = { ...server, guest: studioGuest(server.storage) };
         if (!edition) return stock;
         signal.throwIfAborted();
         // Draft code runs in a disposable session, away from the saved app.
