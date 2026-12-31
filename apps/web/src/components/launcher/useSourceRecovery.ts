@@ -18,6 +18,7 @@ export function useSourceRecovery(appId: string, modId: "local-edit" | "build") 
   }
   return {
     open: available ? open : undefined,
+    activeThread: available?.activeThread,
     recover: (title: string, execute: Execute) =>
       runBackgroundAction({
         ...target,

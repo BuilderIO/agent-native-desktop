@@ -11,7 +11,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createMemoryStorage } from "~/lib/storage";
-import { act, render, stubGlobal } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { modJobGateway } from "./modJobGateway";
 
 const { navigate, createThread, sendTurn, toast, closeToast } = vi.hoisted(() => ({
@@ -498,6 +498,7 @@ const failedItem = (name: string) => ({
 
 it("keeps a failed repair in its running thread without starting a scratch conversation", async () => {
   vi.clearAllMocks();
+  using _clock = fakeTimers();
   const { ModNotifications, ModChatStatus } = await import("./ModActivity");
   const { modJobStore } = await import("./modJobs");
   const thread = { environmentId: "local", threadId: "code-repair" };
@@ -528,14 +529,21 @@ it("keeps a failed repair in its running thread without starting a scratch conve
   await expect
     .element(screen.getByRole("status"))
     .toHaveTextContent("Resolving conflict with agent");
+  await act(() => vi.advanceTimersByTime(12_000));
+  expect(screen.getByRole("status").element().textContent).toContain("12s");
   repairShell.hasPendingApprovals = true;
   await screen.rerender(view());
   await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for approval");
+  await act(() => vi.advanceTimersByTime(60_000));
+  expect(screen.getByRole("status").element().textContent).not.toMatch(/\ds/);
   repairShell.hasPendingApprovals = false;
   repairShell.hasPendingUserInput = true;
   await screen.rerender(view());
   await expect.element(screen.getByRole("status")).toHaveTextContent("Waiting for your answer");
   repairShell.hasPendingUserInput = false;
+  await screen.rerender(view());
+  await act(() => vi.advanceTimersByTime(1_000));
+  expect(screen.getByRole("status").element().textContent).toContain("13s");
   modJobStore.observe({
     busy: false,
     items: [{ ...item, phase: "failed", failure: { kind: "conflict" } }],

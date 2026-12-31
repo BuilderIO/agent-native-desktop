@@ -12,8 +12,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export function useWaitingOnYou(chat: ScopedThreadRef | undefined) {
   const gt = useGT();
   const shell = useQuietThreadShell(chat ?? null);
-  if (shell?.hasPendingApprovals) return gt`Waiting for approval`;
-  if (shell?.hasPendingUserInput) return gt`Waiting for your answer`;
+  if (shell?.hasPendingApprovals) return { label: gt`Waiting for approval`, action: gt`Review` };
+  if (shell?.hasPendingUserInput) return { label: gt`Waiting for your answer`, action: gt`Answer` };
 }
 
 /** The Store and the conversation follow the same agent, including requests for input. */
@@ -24,10 +24,13 @@ export function useRepairPhase(
 ) {
   const gt = useGT();
   const waiting = useWaitingOnYou(stopping ? undefined : chat);
-  if (stopping) return gt`Stopping…`;
+  if (stopping) return { label: gt`Stopping…`, paused: false };
   if (!chat) return;
-  if (waiting) return waiting;
-  return applying ? gt`Applying the fix` : gt`Resolving conflict with agent`;
+  if (waiting) return { label: waiting.label, paused: true };
+  return {
+    label: applying ? gt`Applying the fix` : gt`Resolving conflict with agent`,
+    paused: false,
+  };
 }
 
 export function ReviewedProgress({

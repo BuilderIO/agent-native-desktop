@@ -81,11 +81,10 @@ export function useBackgroundAction(target: Target) {
   if (!prior) return null;
   // A saved chat can outlive both the request and the launcher process.
   const environmentId = readPrimaryEnvironmentId();
-  const running =
-    prior.status === "started" &&
-    !!environmentId &&
-    active.has(scopedThreadKey({ environmentId, threadId: prior.threadId }));
-  return { ...prior, running };
+  const ref = environmentId ? ({ environmentId, threadId: prior.threadId } as const) : undefined;
+  const activeThread = ref && active.has(scopedThreadKey(ref)) ? ref : undefined;
+  const running = prior.status === "started" && !!activeThread;
+  return { ...prior, running, activeThread };
 }
 export function hasBackgroundAction(target: Target) {
   return !!saved(target);

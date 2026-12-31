@@ -69,28 +69,34 @@ export function useGetStages() {
   return useSyncExternalStore(subscribe, () => stages);
 }
 
-export function formatElapsed(startedAt: number, now: number) {
-  const totalSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
+function formatElapsedSeconds(totalSeconds: number) {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(clamped / 60);
+  const seconds = clamped % 60;
   return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, "0")}s` : `${seconds}s`;
 }
 
-const SHOW_ELAPSED_AFTER_MS = 10_000;
+const SHOW_ELAPSED_AFTER_SECONDS = 10;
 
-export function Elapsed({ startedAt }: { startedAt: number | undefined }) {
-  const [mountedAt] = useState(Date.now);
-  const [now, setNow] = useState(Date.now);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The clock is the external source this label displays.
+export function Elapsed({
+  paused = false,
+  minSeconds = SHOW_ELAPSED_AFTER_SECONDS,
+}: {
+  paused?: boolean | undefined;
+  minSeconds?: number | undefined;
+}) {
+  // Count delivered active 1s ticks so sleep and user waits never inflate elapsed time.
+  const [seconds, setSeconds] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The active 1s interval is the external source this label displays.
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    if (paused) return;
+    const timer = window.setInterval(() => setSeconds((count) => count + 1), 1000);
     return () => window.clearInterval(timer);
-  }, []);
-  const start = startedAt ?? mountedAt;
-  if (now - start < SHOW_ELAPSED_AFTER_MS) return null;
+  }, [paused]);
+  if (paused || seconds < minSeconds) return null;
   return (
     <span aria-hidden className="tabular-nums text-muted-foreground">
-      {formatElapsed(start, now)}
+      {formatElapsedSeconds(seconds)}
     </span>
   );
 }
@@ -129,7 +135,12 @@ export function GetProgressText({
   return (
     <>
       {label}
-      {timer && entry?.stage !== "approval" && <Elapsed startedAt={entry?.startedAt} />}
+      {timer && (
+        <Elapsed
+          key={entry?.startedAt ?? app}
+          paused={entry?.stage === "approval" || entry?.stage === "waiting"}
+        />
+      )}
     </>
   );
 }
