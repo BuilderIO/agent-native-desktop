@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        app: [cadcraft, designcraft]
+        app: [designcraft]
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get install -y -q bsdiff >/dev/null
           mkdir before; curl -sSfL -o g.zip https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2685/$APP.zip; unzip -qo g.zip -d before
-          gh run download 52916033046 -R $GITHUB_REPOSITORY -n $APP -D fixed
+          gh run download 52929339884 -R $GITHUB_REPOSITORY -n $APP -D fixed
           sha256sum before/*.wasm fixed/*.wasm
           mkdir out; bsdiff before/*.wasm fixed/*.wasm out/wasm.bsdiff
           for f in fixed/*; do case $f in *.wasm) ;; *) cp -r $f out/;; esac; done
