@@ -2237,14 +2237,15 @@ it.each([
   },
 );
 
-it("keeps mixxx gated off the Store until app-sandbox nesting is resolved", async () => {
+it.each(["mixxx", "blood-browser"])("keeps %s manageable but unavailable for Get", async (id) => {
   setup();
   vi.stubGlobal("launcherPackages", { source: vi.fn(), t3Supported: true });
   const library = await import("./library");
-  const mixxx = library.editors.find((item) => item.id === "mixxx")!;
-  expect(mixxx).toBeDefined();
-  expect(library.canGet(mixxx)).toBe(false);
-  expect(await library.acquireById("mixxx", "get")).toEqual({ status: "unavailable" });
+  const app = library.editors.find((item) => item.id === id)!;
+  expect(app).toBeDefined();
+  expect(library.isUnlistedApp(id)).toBe(true);
+  expect(library.canGet(app)).toBe(false);
+  expect(await library.acquireById(id, "get")).toEqual({ status: "unavailable" });
 });
 
 it("counts a reloaded change as loaded only after its frame paints, never in a closed tab", async () => {
