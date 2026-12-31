@@ -442,7 +442,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs text-destructive"
         >
-          {gt`Could not load mods.`}
+          {reviewed.busy ? gt`Reconnecting…` : gt`Could not load mods.`}
           <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
             {gt`Refresh`}
           </Button>

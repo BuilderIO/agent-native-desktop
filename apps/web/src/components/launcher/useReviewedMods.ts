@@ -247,6 +247,25 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
   }
 }
 
+// A missing catalog reply would otherwise consume the only poll and strand
+// every Get behind the active writer. Only retry reads, never the mutation.
+async function readCatalog() {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      source({ action: "reviewedList", ids: [] }),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(
+          () => reject(new Error("The install status could not be verified.")),
+          15_000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 async function request(
   action: ReviewedCommand,
   ids: readonly string[] = [],
@@ -348,12 +367,15 @@ async function request(
       action === "reviewedCancel" && ids.length === 1
         ? previousItems.find((item) => item.id === ids[0])?.attempt
         : undefined;
-    const reply = await source({
-      action: restart ? "reviewedInstall" : action,
-      ...(queuedJob?.agent && { authorized: true }),
-      ids,
-      ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
-    });
+    const reply =
+      action === "reviewedList"
+        ? await readCatalog()
+        : await source({
+            action: restart ? "reviewedInstall" : action,
+            ...(queuedJob?.agent && { authorized: true }),
+            ids,
+            ...(cancelling?.phase === "pending" && { attemptId: cancelling.id }),
+          });
     let { reviewedStatus } = reply;
     if (reviewedStatus) onAccepted?.(reviewedStatus);
     if (action === "reviewedCancel" && reviewedStatus && ids[0])

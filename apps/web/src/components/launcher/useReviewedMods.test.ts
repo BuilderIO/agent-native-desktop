@@ -1984,3 +1984,50 @@ it("reports a rejected single-mod request as unknown once the host gave no reaso
     vi.unstubAllGlobals();
   }
 });
+
+it("resumes a five-mod batch after a status read hangs without replaying the first Get", async () => {
+  const mods = Array.from({ length: 5 }, (_, i) => row("pdfcraft", "scan-" + i));
+  const ids = mods.map((mod) => mod.id);
+  const submitted: string[] = [];
+  const stalled = Promise.withResolvers<unknown>();
+  let reads = 0;
+  source.mockReset().mockImplementation(async ({ action, ids }) => {
+    if (action === "reviewedInstall") submitted.push(ids[0]);
+    if (action === "reviewedList" && submitted.length && ++reads === 1) return stalled.promise;
+    const busy = submitted.length === 1 && !reads;
+    return {
+      reviewedStatus: {
+        items: mods.map((mod) =>
+          submitted.includes(mod.id)
+            ? { ...mod, installed: !busy, phase: busy ? "building" : "installed" }
+            : mod,
+        ),
+        busy,
+        canRetry: false,
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  vi.useFakeTimers();
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const work = snapshot().install(ids);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(submitted).toEqual(ids.slice(0, 1));
+    expect(reads).toBe(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(snapshot().error).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(submitted).toEqual(ids);
+    await work;
+    stalled.resolve({ reviewedStatus: { items: mods, busy: true, canRetry: false } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().error).toBeUndefined();
+    expect(snapshot().busy).toBe(false);
+    expect(snapshot().items.every((item) => item.installed)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
