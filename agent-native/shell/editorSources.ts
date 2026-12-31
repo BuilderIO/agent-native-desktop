@@ -710,6 +710,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["photocraft-separate-texture"].patchId,
       },
       {
+        name: sourcePackages["photocraft-turbo"].manifest.title,
+        description: sourcePackages["photocraft-turbo"].manifest.description,
+        sha256: sourcePackages["photocraft-turbo"].patchId,
+      },
+      {
         name: sourcePackages["photocraft-layer-names"].manifest.title,
         description: sourcePackages["photocraft-layer-names"].manifest.description,
         sha256: sourcePackages["photocraft-layer-names"].patchId,

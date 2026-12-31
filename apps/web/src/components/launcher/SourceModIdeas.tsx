@@ -184,6 +184,13 @@ const ideas = new Map(
         instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
       },
       {
+        name: sourcePackages["photocraft-turbo"].manifest.title,
+        patchSha256: sourcePackages["photocraft-turbo"].patchId,
+        patchSummary: sourcePackages["photocraft-turbo"].manifest.description,
+        icon: TimerIcon,
+        instructions: sourcePackages["photocraft-turbo"].manifest.metadata.intent,
+      },
+      {
         name: msg("Find and replace layer names"),
         patchSha256: sourcePackages["photocraft-layer-names"].patchId,
         patchSummary: msg(

@@ -207,6 +207,7 @@ it("round-trips public mod aliases and nested details", () => {
     "pireel-import-captions",
     "pireel-correct-all",
     "photocraft-darkroom",
+    "photocraft-turbo",
     "photocraft-layer-names",
     "figcraft-pdf-page-order",
     "figcraft-simulate-colorblindness",
