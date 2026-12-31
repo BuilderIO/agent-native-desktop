@@ -12,14 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [deckcraft]
-        only: ["mid-write","mid-write fast","too big"]
+        app: [deckcraft, gridcraft]
+        only: ["untouched|force-quit|save","discard|two windows|no room","mid-write","four quick kills|damaged copy","mid-write quick","crashing copy","password","too big"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52905732750 -R $GITHUB_REPOSITORY -n ${{ matrix.app }} -D web
+          gh run download 52910656886 -R $GITHUB_REPOSITORY -n ${{ matrix.app }} -D web
           pip install -q --break-system-packages msoffcrypto-tool openpyxl
           python3 -c "import openpyxl; from msoffcrypto.format.ooxml import OOXMLFile; w=openpyxl.Workbook(); w.active['A1']='first'; w.save('Open.xlsx'); f=OOXMLFile(open('Open.xlsx','rb')); f.encrypt('letmein',open('Locked.xlsx','wb'))"
           ls web; ONLY="${{ matrix.only }}" node check.mjs ${{ matrix.app }} web shots
