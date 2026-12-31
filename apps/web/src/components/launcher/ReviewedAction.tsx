@@ -145,7 +145,8 @@ export function useFirstSetupNote(item: ReviewedMod) {
   if (!note) return repairNote(item, gt) ?? newerVersionNote(item, gt);
   return (
     <>
-      <span>{note}</span> <Elapsed startedAt={progress?.startedAt} />
+      <span>{note}</span>{" "}
+      <Elapsed key={progress?.startedAt} paused={stage === "approval" || stage === "waiting"} />
     </>
   );
 }
@@ -440,7 +441,7 @@ function PendingAction({
       <ModGetProgress
         appId={item.appId}
         modId={item.id}
-        label={phase ?? action.label}
+        label={phase?.label ?? action.label}
         name={item.name}
         detail={installing && !phase ? stepLabel(gt, stage, action.label, item.phase) : undefined}
         onCancel={action.cancel}

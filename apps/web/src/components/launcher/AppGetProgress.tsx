@@ -38,7 +38,7 @@ export function AppGetProgress({
   const asked = useWaitingOnYou(
     useSyncExternalStore(subscribeInstalls, () => pendingInstallThread(appId)),
   );
-  const waiting = item?.state === "connecting" ? gt`Connect AI` : asked;
+  const waiting = item?.state === "connecting" ? gt`Connect AI` : asked?.label;
   const label = waiting ?? gt`View progress`;
   return (
     <span

@@ -7,6 +7,8 @@ import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
 const mocks = vi.hoisted(() => ({
+  action: vi.fn(),
+  shell: vi.fn(),
   connect: vi.fn(async () => true),
   recover: vi.fn<typeof import("./backgroundAction").runBackgroundAction>(),
   open: vi.fn(async () => true),
@@ -31,8 +33,16 @@ vi.mock("./backgroundAction", async (original) => ({
     request.action === "update"
       ? request.execute(new AbortController().signal)
       : mocks.recover(request),
-  useBackgroundAction: () => null,
+  useBackgroundAction: mocks.action,
   openBackgroundAction: mocks.open,
+}));
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  useQuietThreadShell: mocks.shell,
+}));
+vi.mock("./modAppChat", async (original) => ({
+  ...(await original<typeof import("./modAppChat")>()),
+  openModChat: mocks.open,
 }));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: false, source: mocks.source }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
@@ -677,4 +687,51 @@ it("retires only the withdrawn community build in Custom mods on focus", async (
   await expect
     .element(screen.getByText("This mod was blocked and can’t be installed."))
     .toBeVisible();
+});
+
+it("pauses an Excalidraw update for requests in its own chat and skips sleep on resume", async () => {
+  vi.clearAllMocks();
+  using _clock = fakeTimers();
+  const thread = { environmentId: "local", threadId: "update-excalidraw" };
+  const shell = { hasPendingApprovals: false, hasPendingUserInput: false };
+  mocks.action.mockImplementation(({ modId }) =>
+    modId === "source-edition" ? { activeThread: thread, running: true } : null,
+  );
+  mocks.shell.mockImplementation((ref) => (ref?.threadId === thread.threadId ? shell : null));
+  const build = Promise.withResolvers<Record<string, unknown>>();
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorUpgrade") return build.promise;
+    if (action === "editorCheckpoints") return { dirty: false };
+    return { prepared: true, saved: true, updatePending: true, coldBuild: false };
+  });
+  const view = () => (
+    <Surface appId="excalidraw" name="Excalidraw" visible onEditionChange={vi.fn()} />
+  );
+  await using screen = await render(view());
+  await button("Update and replay").click();
+  await act(() => vi.advanceTimersByTime(12_000));
+  const status = screen.getByRole("status");
+  expect(status.element().textContent).toContain("12s");
+  shell.hasPendingApprovals = true;
+  await screen.rerender(view());
+  vi.setSystemTime(Date.now() + 58_990_000);
+  await act(() => vi.advanceTimersByTime(1000));
+  expect(status.element().textContent).toContain("Waiting for approval");
+  expect(status.element().textContent).not.toMatch(/Rebuilding|Updating|\ds/);
+  await button("Review").click();
+  expect(mocks.open).toHaveBeenCalledWith(expect.anything(), thread);
+  shell.hasPendingApprovals = false;
+  shell.hasPendingUserInput = true;
+  await screen.rerender(view());
+  expect(status.element().textContent).toContain("Waiting for your answer");
+  await act(() => vi.advanceTimersByTime(30_000));
+  shell.hasPendingUserInput = false;
+  await screen.rerender(view());
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await act(() => vi.advanceTimersByTime(2_000));
+  expect(status.element().textContent).toContain("14s");
+  expect(status.element().textContent).toContain("Rebuilding from your local cache");
+  await act(async () => build.resolve({ setupIssue: "cancelled" }));
+  mocks.action.mockReset();
+  mocks.shell.mockReset();
 });
