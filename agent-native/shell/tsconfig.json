@@ -9,6 +9,7 @@
   },
   "include": [
     "../upstream/mods/*/*/mod.json",
+    "../upstream/mods/editor-builds.json",
     "../upstream/packages/mods/desktop/sourcePackages.ts",
     "../upstream/packages/mods/desktop/store/runtimeMods.ts",
     "../upstream/packages/mods/src/native-apps.ts",
