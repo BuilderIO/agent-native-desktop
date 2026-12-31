@@ -176,16 +176,13 @@ it("does not turn a submitted folder into a reviewed mod or bypass allowed file 
   const dir = NodePath.join(tmp.path, "t3/simple-sidebar");
   NodeFS.cpSync(NodePath.join(root, "t3/simple-sidebar"), dir, { recursive: true });
   const store = createSourceModStore({ open: async () => NodePath.join(dir, "mod.json") });
+  const before = store.list();
   NodeFS.writeFileSync(
     NodePath.join(dir, "changes.patch"),
     "diff --git a/index.ts b/index.ts\n--- a/index.ts\n+++ b/index.ts\n@@ -1 +1 @@\n-before\n+after\n",
   );
   await expect(store.importFile()).rejects.toThrow();
-  expect(store.list().map((row) => row.name)).toEqual([
-    "New Chat in Last Project",
-    "Thread Compaction Mode",
-    "Thread Notifications",
-  ]);
+  expect(store.list()).toEqual(before);
 });
 
 it("allows hash-named earlier patches without changing the package digest and rejects other files", () => {
