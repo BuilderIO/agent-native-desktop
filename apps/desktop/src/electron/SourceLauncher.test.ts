@@ -6566,7 +6566,6 @@ it("says a Get waits for an answer while it asks to build MailCraft for Mac", as
       app.handle({ action: "editorInstall", id: "mailcraft" }, owner),
     ).resolves.toMatchObject({ setupIssue: "cancelled" });
     expect(desktop.showMessageBox).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
       expect.objectContaining({ message: "Build MailCraft for Mac?" }),
     );
     expect(atPrompt).toEqual([
