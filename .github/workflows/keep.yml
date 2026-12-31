@@ -18,7 +18,7 @@ jobs:
           U=agent-native/upstream; git init -q $U; git -C $U config remote.origin.url https://github.com/BuilderIO/agent-native.git
           git -C $U config remote.origin.promisor true; git -C $U config remote.origin.partialclonefilter blob:none
           git -C $U sparse-checkout set --no-cone /mods/
-          git -C $U fetch -q --depth=1 --filter=blob:none origin 87248e351af8e80e1d072953c8fd8a01fffe8bd7; git -C $U checkout -q --detach FETCH_HEAD
+          git -C $U fetch -q --depth=1 --filter=blob:none origin a01baff9d6cff59f41817574b8166d8a5c33bc63; git -C $U checkout -q --detach FETCH_HEAD
           rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
           RUSTUP_TOOLCHAIN=1.100.0 bash $U/mods/build.sh ${{ matrix.app }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -38,7 +38,7 @@ jobs:
       - run: |
           set -euo pipefail
           git init -q an; git -C an sparse-checkout set --no-cone /mods/
-          git -C an fetch -q --depth=1 --filter=blob:none https://github.com/BuilderIO/agent-native.git 87248e351af8e80e1d072953c8fd8a01fffe8bd7; git -C an config remote.origin.url https://github.com/BuilderIO/agent-native.git; git -C an config remote.origin.promisor true; git -C an checkout -q --detach FETCH_HEAD
+          git -C an fetch -q --depth=1 --filter=blob:none https://github.com/BuilderIO/agent-native.git a01baff9d6cff59f41817574b8166d8a5c33bc63; git -C an config remote.origin.url https://github.com/BuilderIO/agent-native.git; git -C an config remote.origin.promisor true; git -C an checkout -q --detach FETCH_HEAD
           app=${{ matrix.app }}
           rev=$(awk "/^  $app\\)/{f=1} f&&/rev=/{sub(/.*rev=/,\"\"); print; exit}" an/mods/build.sh)
           git init -q src; git -C src fetch -q --depth=1 https://github.com/storytold/$app.git $rev
