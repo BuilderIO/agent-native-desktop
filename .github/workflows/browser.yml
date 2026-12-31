@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [before, univer]
-        busy: [600]
-        only: ["point,digits,minus,equals","letters,accent,japanese,japanese then digits","backspace,backspace first,enter,tab"]
+        app: [fixed, univer]
+        busy: [200, 600, 1500]
+        only: ["point,digits,minus","equals,letters,accent","japanese,japanese then digits,backspace","backspace first,enter,tab"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - env:
@@ -23,11 +23,11 @@ jobs:
           mkdir -p web shots
           case ${{ matrix.app }} in
             before) gh run download 52895558831 -R $GITHUB_REPOSITORY -n gridcraft -D web;;
-            fixed) gh run download 0 -R $GITHUB_REPOSITORY -n gridcraft -D web;;
+            fixed) gh run download 52914977044 -R $GITHUB_REPOSITORY -n gridcraft -D web;;
             univer) cp univer.html web/index.html;;
           esac
           sudo apt-get install -y -q fonts-noto-cjk >/dev/null
-          node keys.mjs ${{ matrix.app }} web 3 ${{ matrix.busy }} "${{ matrix.only }}"
+          node keys.mjs ${{ matrix.app }} web 50 ${{ matrix.busy }} "${{ matrix.only }}"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
