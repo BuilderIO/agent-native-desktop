@@ -6,6 +6,7 @@ import { useLauncherThreads } from "~/launcherThreadTabs";
 import { readThreadShell } from "~/state/entities";
 import { buildSourceEdits } from "../launcher/applySourceDraft";
 import {
+  framePainted,
   liveTab,
   tabGeneration,
   visibleChatEditor,
@@ -106,7 +107,15 @@ export async function applyVisibleSource(
     tab.loadingMods?.size
   )
     return saved;
-  const sameDocument = () => current() && target() === painted && liveTab(appId) === tab;
+  // A silent packaged frame can clear its loading indicator without ever showing content.
+  // Native views and local servers use their own activation checks.
+  const packagedFrame =
+    painted.kind === "editor-frame" && URL.parse(tab.url)?.hostname === `${appId}.artcraft.invalid`;
+  const sameDocument = () =>
+    current() &&
+    target() === painted &&
+    liveTab(appId) === tab &&
+    (!packagedFrame || framePainted(appId, tab.url));
   if (!sameDocument()) return saved;
   const screenshot = await captureVisibleApp(sameDocument).catch(() => ({}));
   return sameDocument() ? { applied: true, loaded: true, screenshot } : saved;
