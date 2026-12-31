@@ -1,9 +1,13 @@
+import storeModOrder from "../../../../../agent-native/upstream/packages/mods/desktop/store/store-mod-order.json";
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { modScreenshots } from "./ModScreenshot";
 import { modImages, modVideo } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
 
-export const guestCrops = new Set(["simple-sidebar", "browser-element-picker", "agent-inbox"]);
+export const guestCrops = new Set([
+  ...storeModOrder.byApp.t3.filter((id) => storeModOrder.featured.includes(id)),
+  "agent-inbox",
+]);
 
 export function StoreModArt({
   modId,
