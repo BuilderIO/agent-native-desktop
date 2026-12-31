@@ -113,6 +113,11 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
     detail === "Compositor needs 40 MB of free disk space. Free up space and try again."
   )
     return "compositorSpace" as const;
+  if (
+    id === "yogurt" &&
+    detail === "Yogurt needs 18 GB free before setup. Free up space and try again."
+  )
+    return "yogurtSpace" as const;
   if (id === "handy") return handyRefusal(id, detail);
   if (id === "immich" && detail === "Immich needs a computer with at least 6 GB of memory.")
     return "immichMemory" as const;
@@ -151,6 +156,8 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
 export function nativeInstallRefusalMessage(
   reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
+  if (reason === "yogurtSpace")
+    return m(msg("Yogurt needs 18 GB free before setup. Free up space and try again."));
   if (reason === "compositorSpace")
     return m(msg("Compositor needs 40 MB of free disk space. Free up space and try again."));
   if (reason === "compositorChanged")

@@ -28,6 +28,15 @@ it("keeps Compositor changes and disk space refusals specific to Get", async () 
   expect(nativeInstallRefusal("handy", changed)).toBeUndefined();
 });
 
+it("shows the required space only for the exact Yogurt setup refusal", async () => {
+  const { nativeInstallRefusal, nativeInstallRefusalMessage } = await import("./launcherError");
+  const detail = "Yogurt needs 18 GB free before setup. Free up space and try again.";
+  expect(nativeInstallRefusal("yogurt", detail)).toBe("yogurtSpace");
+  expect(nativeInstallRefusalMessage("yogurtSpace")).toBe(detail);
+  expect(nativeInstallRefusal("yogurt", detail + " private path")).toBeUndefined();
+  expect(nativeInstallRefusal("handy", detail)).toBeUndefined();
+});
+
 it("lists the Compositor version installed by the pinned manifest", async () => {
   const { nativeExternalListing } = await import("./nativeExternalClient");
   expect(nativeExternalListing("compositor")?.version).toBe(COMPOSITOR_NATIVE_MANIFEST.version);

@@ -178,6 +178,7 @@ export function getCatalogApp(
       outcome === "openWhisprLookup" ||
       outcome === "openWhisprSeparate" ||
       outcome === "openWhisprNewer" ||
+      outcome === "yogurtSpace" ||
       outcome === "immichMemory" ||
       outcome === "immichDownload"
         ? outcome
