@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         app: [gridcraft, deckcraft]
-        only: ["untouched|force-quit","save|discard","two windows|no room"]
+        only: ["four quick kills|mid-write quick","crashing copy|damaged copy","password|too big"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - env:
