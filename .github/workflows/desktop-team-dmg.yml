@@ -1074,12 +1074,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git hash-object .github/scripts/anarlog/managed.patch)" = c3b340fefbe4925c3852d696a9d3c32975439dbd
+          test "$(git hash-object .github/scripts/anarlog/managed.patch)" = b926fa2fd07b43961bb639aebd3a5c9df76e91e6
           cd "$RUNNER_TEMP"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18146854873/zip" > artifact.zip
-          echo "ab1fcb13c15303ae6475730c9794c0c7afe2022fdd4d7f4f2629107323be4d41  artifact.zip" | shasum -a 256 -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18288446145/zip" > artifact.zip
+          echo "08f680a67ca75e93eba1a49f3dcfe65c6cfd5edc6a4fc9647dec8f9ccd84e46c  artifact.zip" | shasum -a 256 -c -
           unzip -p artifact.zip Anarlog.zip > Anarlog.zip
-          echo "197a4f470fb1e1ea8d01bb5b931d17b710c2795f90a6c3f1d6ea84e47a9db60a  Anarlog.zip" | shasum -a 256 -c -
+          echo "c33b5de692064bf5a2612500b371648b81ec66dc63268d487a913a8d53557f01  Anarlog.zip" | shasum -a 256 -c -
           ditto -x -k Anarlog.zip guest
           codesign --verify --strict --deep -R='identifier "com.builder.agentnative.anarlog"' guest/Anarlog.app
       - *resolve-apple-signing
