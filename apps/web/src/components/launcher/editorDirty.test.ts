@@ -163,7 +163,7 @@ it("detaches cleanly", async () => {
 });
 
 const keepsCopies = ["cadcraft", "deckcraft", "designcraft", "gridcraft"];
-it.each(keepsCopies)("tells %s to drop its copies of unsaved work, and waits for it", async (id) => {
+it.each(keepsCopies)("tells %s to drop its copies, and waits for it", async (id) => {
   const { host, frame, flush, reply, postMessage, askedIds } = setup();
   frame.dataset.editorId = id;
   const discard = (value = true) => {
