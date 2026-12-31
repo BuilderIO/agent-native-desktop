@@ -10,6 +10,7 @@ import { createAppTab } from "./AppTab.ts";
 import { createLocalTab, createWorldMonitorTab } from "./LocalTab.ts";
 
 vi.mock("electron", () => ({
+  app: { getPath: () => "/session" },
   BrowserWindow: {
     fromWebContents: () => ({
       getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
@@ -64,6 +65,12 @@ it("keeps one process across tab changes, rejects another owner and drains a cra
   await Promise.all([studio.open(owner), studio.open(owner)]);
   expect(startStudio).toHaveBeenCalledOnce();
   expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(server.url);
+  const guest = vi.mocked(createLocalTab).mock.calls.at(-1)?.[2];
+  expect(guest?.storage).toBe(NodePath.join("/session", "HyperFrames"));
+  expect(guest?.allowBlobExport?.("index-0-000s.png", "image/png")).toBe(true);
+  expect(guest?.allowBlobExport?.("index-0-000s.png", "text/html")).toBe(false);
+  expect(guest?.allowBlobExport?.("../index-0-000s.png", "image/png")).toBe(false);
+  expect(guest?.allowBlobExport?.("index.html", "image/png")).toBe(false);
   const other = { isDestroyed: () => false } as Electron.WebContents;
   await expect(studio.open(other)).rejects.toThrow("another window");
   const rect = { x: 10, y: 20, width: 800, height: 500 };

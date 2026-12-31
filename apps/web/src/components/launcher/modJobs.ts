@@ -138,6 +138,7 @@ const KEEP = 20;
 const STORAGE_KEY = "agent-native.modJobs.v1";
 
 export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
+  "app-update-required": msg("Update the app before installing mods."),
   "mailcraft-running": msg("Quit MailCraft first so it can save your work."),
   "blocked-preview": msg("Save or discard your unsaved edits in Custom mods first."),
   "operation-unavailable": msg("This change can no longer be undone."),

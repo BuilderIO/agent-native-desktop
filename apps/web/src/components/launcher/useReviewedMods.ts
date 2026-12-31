@@ -729,8 +729,9 @@ async function applyUpdate(
           "The selected mod update was verified.",
     };
   }
-  if (row?.failure?.kind === "mailcraft-running")
-    return { status: "failed", message: message(MOD_JOB_FAILURE_TEXT["mailcraft-running"]) };
+  const blocker = row?.failure?.kind;
+  if (blocker === "mailcraft-running" || blocker === "app-update-required")
+    return { status: "failed", message: message(MOD_JOB_FAILURE_TEXT[blocker]) };
   if (!durable && row && failedUpdate(row)) await refresh();
   return notVerified;
 }

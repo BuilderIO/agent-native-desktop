@@ -1,4 +1,5 @@
 import "~/index.css";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -80,6 +81,45 @@ it("shows unified batch progress during work and mixed outcomes with an expandab
   await expect.element(screen.getByText("Needs attention")).toBeVisible();
 });
 
+const batch = (items: ReviewedMod[], retry = vi.fn(), install = vi.fn()) => (
+  <GTProvider translations={{ en: {} }} locale="en">
+    <ModReopenNotice
+      appId="excalidraw"
+      controller={{
+        items,
+        busy: false,
+        canRetry: true,
+        retry,
+        install,
+        update: vi.fn(),
+        remove: vi.fn(),
+        undo: vi.fn(),
+        refresh: vi.fn(),
+        cancel: vi.fn(),
+      }}
+    />
+  </GTProvider>
+);
+
+it("keeps an unrelated pending change out of an all-failed batch", async () => {
+  const adaptationChat = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("install"),
+  };
+  const failed = ["links", "backlinks"].map((id) => ({
+    adaptationChat,
+    ...mod(id, "failed"),
+    failure: { kind: "app-update-required" as const },
+    installChat: true,
+  }));
+  await using screen = await render(batch(failed));
+  await expect.element(screen.getByText("2 need attention")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reopen" }).query()).toBeNull();
+  await screen.getByRole("button", { name: "Show mods" }).click();
+  expect(screen.getByText("Update the app before installing mods.").elements()).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Continue in chat" }).elements()).toHaveLength(2);
+});
+
 it("keeps a failed install recoverable in the expanded batch after rows change order", async () => {
   const retry = vi.fn();
   const install = vi.fn();
@@ -90,29 +130,10 @@ it("keeps a failed install recoverable in the expanded batch after rows change o
     failure: { kind: "conflict" },
   };
   const other = { ...mod("dark", "installed"), reopenRequired: true };
-  const batch = (items: ReviewedMod[]) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <ModReopenNotice
-        appId="excalidraw"
-        controller={{
-          items,
-          busy: false,
-          canRetry: true,
-          retry,
-          install,
-          update: vi.fn(),
-          remove: vi.fn(),
-          undo: vi.fn(),
-          refresh: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />
-    </GTProvider>
-  );
-  await using screen = await render(batch([other, failed]));
+  await using screen = await render(batch([other, failed], retry, install));
   await screen.getByRole("button", { name: "Show mods" }).click();
   await expect.element(screen.getByText(/This mod overlaps another one/)).toBeVisible();
-  await screen.rerender(batch([failed, other]));
+  await screen.rerender(batch([failed, other], retry, install));
   expect(retry).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Retry Grid Snap" }).click();
   expect(retry).toHaveBeenCalledExactlyOnceWith("grid");

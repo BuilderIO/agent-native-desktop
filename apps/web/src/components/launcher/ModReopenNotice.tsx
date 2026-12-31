@@ -340,7 +340,9 @@ export function useModReopenNotice({
   const canReopen = !!stale && !(refreshing && stale.pendingMods === refreshing);
   if (batchEntries) {
     if (!items) return <AppTabBatch appId={appId} />;
-    const reopenAction = !canReopen ? undefined : isT3 ? (
+    // A pending app update can make the tab stale even when no mod in this batch was saved.
+    const reopenBatch = canReopen && batchEntries.some((entry) => entry.state === "installed");
+    const reopenAction = !reopenBatch ? undefined : isT3 ? (
       <ReopenT3Button onReopened={() => clearModBatch?.(appId)} />
     ) : stale.photo ? undefined : (
       <Button
@@ -355,7 +357,7 @@ export function useModReopenNotice({
       </Button>
     );
     const note =
-      canReopen && stale.photo
+      reopenBatch && stale.photo
         ? gt`Save your work, then close and reopen ${{ app: "PhotoCraft" }} to apply mod changes.`
         : undefined;
     return (

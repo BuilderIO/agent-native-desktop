@@ -1063,11 +1063,14 @@ export function enqueueGet(input: GetInput) {
     })
     .catch(async (error: unknown) => {
       if (!session || signal.aborted || entries.get(id) !== entry) throw error;
-      if (entry.hostFailure?.kind === "mailcraft-running") {
+      const blocker = entry.hostFailure?.kind;
+      if (blocker === "mailcraft-running" || blocker === "app-update-required") {
         const reply = await session.claimed;
         reply?.(
           "failed",
-          "Ask the user to quit MailCraft so it can save their work, then retry. Do not repair or close the app.",
+          blocker === "app-update-required"
+            ? "The installed app version does not support this mod. Ask the user to update the app, then retry. Do not repair or close the app."
+            : "Ask the user to quit MailCraft so it can save their work, then retry. Do not repair or close the app.",
         );
         throw error;
       }
