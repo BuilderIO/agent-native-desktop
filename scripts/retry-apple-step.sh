@@ -23,11 +23,17 @@ _apple_should_retry() {
   [ "$2" -lt "$3" ] || return 1
   if [ "${4:-false}" = true ]; then
     # Only the final codesign failure can justify rebuilding. Earlier output includes
-    # unrelated identifiers like UNAUTHORIZED_RETRY_CAP and invalidate_cache.
-    awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" '
+    # unrelated identifiers like UNAUTHORIZED_RETRY_CAP and invalidate_cache. The build
+    # also notarizes inside electron-builder; a temporary notary upload failure after
+    # that marker retries the same way (2026-12-31: abortedUpload connectTimeout to
+    # notary-submissions-prod failed the x64 build unretried).
+    awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" -v transient="$_apple_transient_re" '
       /Command failed:/ { signing = /Command failed: codesign /; retry = 0 }
       signing && $0 ~ timestamp { retry = 1 }
       signing && tolower($0) ~ tolower(permanent) { exit 1 }
+      /Failed to notarize via notarytool|abortedUpload/ { notary = 1 }
+      notary && tolower($0) ~ tolower(permanent) { exit 1 }
+      notary && $0 ~ transient { retry = 1 }
       END { if (!retry) exit 1 }
     ' "$1"
     return $?
