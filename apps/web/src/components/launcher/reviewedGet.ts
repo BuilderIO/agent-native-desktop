@@ -183,10 +183,12 @@ async function completed(
     }
   };
   owner?.signal.addEventListener("abort", stop, { once: true });
+  // An acknowledged edit owns the copy until the server settles its run.
+  // A Retry only checks whether an earlier edit is ready to apply.
   const terminal = await waitForAtomValue({
     registry: appAtomRegistry,
     atom,
-    timeoutMs: resume ? 10_000 : 30 * 60_000,
+    ...(resume && { timeoutMs: 10_000 }),
     predicate: (thread) => {
       const projection = thread?.projection;
       if (!projection) return false;
