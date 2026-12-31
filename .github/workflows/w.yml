@@ -22,7 +22,7 @@ jobs:
           get tc storytold/texturecraft ba453860ff28cca2a571b95cebbe19753a8713e5
           get fonts storytold/craft-fonts aced4137c022f1f587624d48e81ec77e1914a9cc
           get i18n storytold/craft-i18n 3cb11a36a58c5eabfd3a768448b55fdf086885bf
-          git -C tc apply ../001-gpu-bake.patch
+          git -C tc apply ../mods/texturecraft/001-graphics-card-baking.patch ../mods/texturecraft/002-credit-line.patch
           echo "CRAFT_FONTS_DIR=$PWD/fonts" >> $GITHUB_ENV; echo "CRAFT_FONTS_REQUIRED=1" >> $GITHUB_ENV
           echo "CRAFT_I18N_DIR=$PWD/i18n" >> $GITHUB_ENV; echo "CRAFT_I18N_REQUIRED=1" >> $GITHUB_ENV
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -48,7 +48,7 @@ jobs:
         run: cargo test --locked -p texturecraft-engine bake
       - if: matrix.part == 'ui'
         working-directory: tc
-        run: cargo test --locked -p texturecraft-ui-egui settings_window
+        run: cargo test --locked -p texturecraft-ui-egui -- settings_window i18n help_menu translat
       - if: matrix.part == 'web'
         run: |
           unset CRAFT_FONTS_DIR CRAFT_FONTS_REQUIRED CRAFT_I18N_DIR CRAFT_I18N_REQUIRED
