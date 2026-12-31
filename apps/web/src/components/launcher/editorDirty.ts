@@ -190,11 +190,7 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
     )
       return;
     if (data.discarded === true) discarded?.();
-    if (
-      typeof data.syncId !== "number" ||
-      typeof data.dirty !== "boolean"
-    )
-      return;
+    if (typeof data.syncId !== "number" || typeof data.dirty !== "boolean") return;
     waiting.get(data.syncId)?.(data.dirty);
   };
   const sync = () =>
