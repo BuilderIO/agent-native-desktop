@@ -6,7 +6,7 @@ export async function waitForAtomValue<A>(input: {
   readonly atom: Atom.Atom<A>;
   readonly predicate: (value: A) => boolean;
   readonly signal?: AbortSignal;
-  readonly timeoutMs: number;
+  readonly timeoutMs?: number;
 }): Promise<boolean> {
   if (input.signal?.aborted) return false;
   const read = () => input.registry.get(input.atom);
@@ -59,8 +59,10 @@ export async function waitForAtomValue<A>(input: {
       return;
     }
 
-    timeoutId = globalThis.setTimeout(() => {
-      finish(false);
-    }, input.timeoutMs);
+    if (input.timeoutMs !== undefined) {
+      timeoutId = globalThis.setTimeout(() => {
+        finish(false);
+      }, input.timeoutMs);
+    }
   });
 }

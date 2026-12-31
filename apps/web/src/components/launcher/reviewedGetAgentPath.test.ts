@@ -2,23 +2,26 @@
 // Only the edges are controlled (provider turns, host source actions, thread
 // atoms); the queue, turn loop, job store and chat-sidebar store are real.
 import type { AnyRouter } from "@tanstack/react-router";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";
 
 type Ref = { environmentId: string; threadId: string };
-type Turn = { messageId: string; text: string; name: string };
+type Turn = { messageId: string; text: string; name: string; status: "running" | "completed" };
+type Run = Pick<Turn, "status"> & { id: string; userMessageId: string };
 
-// A provider that records, per thread, every turn it was asked to run and
-// decides how each one ends. Nothing here is a timer: a held gate is a promise
-// the test settles.
+// A provider that records each requested turn and publishes its status.
+const registry = AtomRegistry.make();
+const detail = Atom.family((_threadId: string) =>
+  Atom.make({ projection: { runs: [] as Run[] } }).pipe(Atom.keepAlive),
+);
+const shell = Atom.make({});
 const sim = vi.hoisted(() => {
   const state = {
     n: 0,
     threads: new Map<string, { turns: Turn[]; workspace: string; starts: number }>(),
-    gates: new Map<string, PromiseWithResolvers<void>>(),
-    status: new Map<string, string>(),
-    held: new Set<string>(),
     choice: true,
     activeEditor: null as string | null,
     connectRequests: [] as { onConnected: (...args: unknown[]) => void }[],
@@ -29,7 +32,20 @@ const sim = vi.hoisted(() => {
     byName: new Map<string, Ref>(),
     waiters: [] as { match: string; resolve: (ref: Ref) => void }[],
     release(threadId: string) {
-      state.gates.get(threadId)?.resolve();
+      for (const turn of state.threads.get(threadId)?.turns ?? []) turn.status = "completed";
+      state.publish(threadId);
+    },
+    publish(threadId: string) {
+      const turns = state.threads.get(threadId)?.turns ?? [];
+      registry.set(detail(threadId), {
+        projection: {
+          runs: turns.map(({ messageId, status }) => ({
+            id: `run-${messageId}`,
+            userMessageId: messageId,
+            status,
+          })),
+        },
+      });
     },
     started(match: string) {
       const found = [...state.byName].find(([name]) => name.includes(match));
@@ -42,16 +58,18 @@ const sim = vi.hoisted(() => {
       state.waiters.length = 0;
       state.n = 0;
       state.threads.clear();
-      state.gates.clear();
-      state.status.clear();
-      state.held.clear();
+      registry.reset();
       state.choice = true;
       state.activeEditor = null;
       state.connectRequests.length = 0;
       state.log.length = 0;
     },
     record(threadId: string, messageId: string, text: string, name: string) {
-      state.threads.get(threadId)?.turns.push({ messageId, text, name });
+      const status = state.gateNames.some((gated) => name.includes(gated))
+        ? "running"
+        : "completed";
+      state.threads.get(threadId)?.turns.push({ messageId, text, name, status });
+      state.publish(threadId);
       state.log.push(`turn ${threadId} ${name}`);
     },
   };
@@ -59,34 +77,8 @@ const sim = vi.hoisted(() => {
 });
 
 vi.mock("~/state/threads", () => ({
-  environmentThreadDetails: { quietThreadAtom: (ref: Ref) => `details:${ref.threadId}` },
-  environmentThreadShells: { threadShellAtom: (ref: Ref) => `shell:${ref.threadId}` },
-}));
-vi.mock("~/state/waitForAtomValue", () => ({
-  waitForAtomValue: async (input: {
-    atom: string;
-    predicate: (value: unknown) => boolean;
-    signal?: AbortSignal;
-  }) => {
-    if (input.signal?.aborted) return false;
-    const [kind, threadId = ""] = input.atom.split(":");
-    if (kind === "shell") return input.predicate({});
-    const gate = sim.gates.get(threadId);
-    if (gate) {
-      const stopped = new Promise<false>((resolve) =>
-        input.signal?.addEventListener("abort", () => resolve(false), { once: true }),
-      );
-      if (!(await Promise.race([gate.promise.then(() => true as const), stopped]))) return false;
-    }
-    const runs = (sim.threads.get(threadId)?.turns ?? []).map((turn) => ({
-      id: `run-${turn.messageId}`,
-      userMessageId: turn.messageId,
-      status: sim.status.get(turn.messageId) ?? "completed",
-      queueHeld: sim.held.has(turn.messageId),
-      rootNodeId: "root",
-    }));
-    return input.predicate({ projection: { runs, runtimeRequests: [], turnItems: [] } });
-  },
+  environmentThreadDetails: { quietThreadAtom: (ref: Ref) => detail(ref.threadId) },
+  environmentThreadShells: { threadShellAtom: () => shell },
 }));
 vi.mock("~/state/entities", () => ({
   readProject: () => ({ workspaceRoot: "/private/tmp/get-copy" }),
@@ -100,7 +92,11 @@ vi.mock("~/state/entities", () => ({
       : undefined,
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
-vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: {} }));
+vi.mock("~/rpc/atomRegistry", () => ({
+  get appAtomRegistry() {
+    return registry;
+  },
+}));
 vi.mock("~/composerDraftStore", () => ({
   resolveComposerDraftKey: () => undefined,
   useComposerDraftStore: {
@@ -130,7 +126,7 @@ vi.mock("./library", () => ({
   acquireForMod: async () => true,
   activeEditor: () => sim.activeEditor,
   consumePrerequisiteError: () => undefined,
-  editors: ["excalidraw", "figcraft", "pdfcraft", "t3"].map((id) => ({ id })),
+  editors: ["excalidraw", "figcraft", "pdfcraft", "t3", "opencode"].map((id) => ({ id })),
   noteModChanges: () => {},
   pendingAppSetup: () => undefined,
   syncInstalledSourceApp: async () => {},
@@ -158,8 +154,6 @@ vi.mock("./sourceAgent", () => ({
     sim.threads.set(ref.threadId, { turns: [], workspace, starts: 1 });
     sim.log.push(`start ${ref.threadId} ${name}`);
     sim.record(ref.threadId, prepared.messageId, text, name);
-    if (sim.gateNames.some((gated) => name.includes(gated)))
-      sim.gates.set(ref.threadId, Promise.withResolvers<void>());
     sim.byName.set(name, ref);
     started(ref, "auto");
     for (const waiter of sim.waiters.splice(0))
@@ -209,6 +203,7 @@ class Host {
   workspaces = new Map<string, string[]>();
   attempts = 0;
   nativeFails = true;
+  applyGate?: Promise<void>;
   publish: () => void = () => {};
   // A second renderer over the same backing host.
   share() {
@@ -277,6 +272,7 @@ class Host {
           return { patch: `patch:${request.workspace}`, repair: undefined };
         }
         if (request.action === "reviewedApply") {
+          if (this.applyGate) await this.applyGate;
           for (const id of this.workspaces.get(request.workspace ?? "") ?? []) {
             const row = this.rows.get(id);
             if (!row) continue;
@@ -341,11 +337,44 @@ function memoryStorage(): Storage {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 const jobFor = (w: Awaited<ReturnType<typeof world>>, id: string) =>
   w.jobs.modJobStore.list().find((job) => job.items.some((item) => item.id === id));
+
+it("keeps OpenCode's mod pending past 40 minutes and verifies it when the agent finishes", async () => {
+  const w = await world();
+  vi.useFakeTimers();
+  const id = "opencode:tools";
+  w.h.rows.set(id, { ...mod(id), selection: [id] });
+  sim.gateNames.push(id);
+  const build = Promise.withResolvers<void>();
+  w.h.applyGate = build.promise;
+  const run = w.get(id);
+  const chat = await Promise.race([sim.started(id), run.then(() => null)]);
+  if (!chat) throw new Error("The OpenCode mod did not start an agent turn.");
+  const row = () => w.q.getRow(w.h.rows.get(id)!, w.q.getQueueSnapshot());
+  try {
+    await vi.advanceTimersByTimeAsync(42 * 60_000);
+    expect
+      .soft(row())
+      .toMatchObject({ phase: "preparing", adaptationChat: chat, installed: false });
+    expect.soft(row().error).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    sim.release(chat.threadId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect.soft(row()).toMatchObject({ phase: "building", applying: true, installed: false });
+  } finally {
+    build.resolve();
+    await run;
+  }
+  expect(row()).toMatchObject({ phase: "installed", installed: true });
+  expect(jobFor(w, id)).toMatchObject({ status: "succeeded", thread: chat });
+  expect(sim.threads.get(chat.threadId)?.turns).toHaveLength(1);
+});
 
 it("runs one simultaneous 20-Get burst across four apps through real agent escalation", async () => {
   const w = await world();
