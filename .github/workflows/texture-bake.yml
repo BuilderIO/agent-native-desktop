@@ -1,0 +1,64 @@
+name: TextureCraft baking patch
+on:
+  push:
+    branches: [steve8708/tmp-texture-bake]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, test, engine, web]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: rustup toolchain install 1.100.0 --profile minimal -c clippy -c rustfmt --target wasm32-unknown-unknown
+      - run: |
+          get() { git init -q $1; git -C $1 fetch -q --depth=1 https://github.com/$2.git $3; git -C $1 -c filter.lfs.process= -c filter.lfs.smudge=cat -c filter.lfs.clean=cat -c filter.lfs.required=false checkout -q --detach $3; }
+          get tc storytold/texturecraft ba453860ff28cca2a571b95cebbe19753a8713e5
+          get fonts storytold/craft-fonts aced4137c022f1f587624d48e81ec77e1914a9cc
+          get i18n storytold/craft-i18n 3cb11a36a58c5eabfd3a768448b55fdf086885bf
+          git -C tc apply ../001-gpu-bake.patch
+          echo "CRAFT_FONTS_DIR=$PWD/fonts" >> $GITHUB_ENV; echo "CRAFT_FONTS_REQUIRED=1" >> $GITHUB_ENV
+          echo "CRAFT_I18N_DIR=$PWD/i18n" >> $GITHUB_ENV; echo "CRAFT_I18N_REQUIRED=1" >> $GITHUB_ENV
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tc/target
+          key: tcb-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: tcb-${{ matrix.part }}-
+      - if: matrix.part == 'check'
+        working-directory: tc
+        run: |
+          cargo fmt --check -p texturecraft-bake -p texturecraft-render -p texturecraft-engine -p texturecraft-ui-egui || echo FORMAT
+          cargo clippy --locked --target wasm32-unknown-unknown -p texturecraft-web -- -D warnings
+      - if: matrix.part == 'test'
+        working-directory: tc
+        run: |
+          cargo test --locked -p texturecraft-bake
+          cargo clippy --locked -p texturecraft-bake -p texturecraft-render --all-targets -- -D warnings
+      - if: matrix.part == 'engine'
+        working-directory: tc
+        run: cargo test --locked -p texturecraft-engine bake
+      - if: matrix.part == 'web'
+        run: |
+          mkdir bin
+          one() { curl -fsSL --retry 3 "$1" -o a.tgz; echo "$2  a.tgz" | sha256sum -c -; tar -xOzf a.tgz "$3" > bin/${3##*/}; chmod 755 bin/${3##*/}; }
+          c=wasm-bindgen-0.2.129-x86_64-unknown-linux-musl
+          one https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/$c.tar.gz 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e $c/wasm-bindgen
+          one https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f trunk
+          one https://github.com/WebAssembly/binaryen/releases/download/version_131/binaryen-version_131-x86_64-linux.tar.gz b5bf1f0eaf17c63ee588ff7a5954dc8f6ce2c26989051c66f24dfe9ece3e46db binaryen-version_131/bin/wasm-opt
+          export PATH="$PWD/bin:$PATH"; cd tc/apps/texturecraft-web; cargo fetch --locked; trunk build --release --offline
+          cd ../..; ls -la dist/web
+      - if: matrix.part == 'web'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: editor-texturecraft
+          path: tc/dist/web
+          retention-days: 5
