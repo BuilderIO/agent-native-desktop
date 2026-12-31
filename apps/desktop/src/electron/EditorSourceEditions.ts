@@ -52,6 +52,7 @@ import {
   isPnpmEditorSource,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
+import { resolveReplay } from "./EditorReplay.ts";
 import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
@@ -269,6 +270,11 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly confirmReplay?: (
+    spec: EditorSourceSpec,
+    files: string[],
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   readonly beforeMailRepair?: () => Promise<void>;
   readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly browserMail?: boolean;
@@ -964,9 +970,15 @@ export function createEditorSourceEditions(
         signal?.removeEventListener("abort", stop);
         const stdout = Buffer.concat(output.stdout).toString("utf8");
         const stderr = Buffer.concat(output.stderr).toString("utf8");
+        // merge-tree reports unmerged stages on stdout with exit status 1.
+        const conflicts =
+          program === "git" &&
+          args[2] === "merge-tree" &&
+          code === 1 &&
+          /^[a-f0-9]{40}\0[^\0]/.test(stdout);
         const error =
           failure ??
-          (code === 0
+          (code === 0 || conflicts
             ? undefined
             : new Error(`Command failed: ${command.program} exited with ${code ?? killedBy}`));
         if (signal?.aborted) {
@@ -1900,6 +1912,7 @@ export function createEditorSourceEditions(
         saved: Edition,
         expected: string,
         retiring?: string,
+        confirm?: ((files: string[]) => Promise<boolean>) | undefined,
         prepare?: (trees: { priorBase: string; edited: string }) => Promise<string>,
       ) {
         await git([
@@ -1963,19 +1976,29 @@ export function createEditorSourceEditions(
         const baseCommit = await side(priorBase, base.revision);
         const upstream = await side(newBase, baseCommit);
         const local = await side(retained, baseCommit);
-        const merged = await git(["merge-tree", "--write-tree", upstream, local]).catch((cause) => {
-          if (cause instanceof Error && /CONFLICT \(/.test(cause.message))
-            throw new ReviewedConflict({
-              message: `Could not merge saved ${spec.name} changes with the update. Check for conflicts. Your current edition is still active.`,
-              cause,
-            });
-          throw new Error(
-            `Could not merge saved ${spec.name} changes with the update. Check for conflicts. Your current edition is still active; update or roll back your edits in Mods, then try again.`,
-            { cause },
-          );
-        });
-        const result = merged.split(/\r?\n/, 1)[0]?.trim() ?? "";
-        if (!commit.test(result)) throw new Error(`Invalid ${spec.name} merge result.`);
+        const output = await git([
+          "merge-tree",
+          "--write-tree",
+          "-z",
+          "--no-messages",
+          upstream,
+          local,
+        ]);
+        const [merged, ...stages] = output.split("\0");
+        if (!merged || !commit.test(merged) || stages.pop() !== "")
+          throw new Error(`Invalid ${spec.name} merge result.`);
+        const result = stages.length
+          ? await resolveReplay(
+              { indexed, tree },
+              workspace,
+              spec.name,
+              newBase,
+              merged,
+              stages,
+              (file) => sourcePathAllowed(spec, file),
+              confirm,
+            )
+          : merged;
         await replace(newBase, result);
         return result;
       }
@@ -4678,12 +4701,18 @@ export function createEditorSourceEditions(
                 return currentTree;
               }
             : undefined;
+        const ask = options.confirmReplay;
+        const confirm =
+          !automatic && !install && ask
+            ? (files: string[]) => ask(spec, files, upgradeSignal)
+            : undefined;
         const swapStoreMods = async (from: Edition) => {
           const tree = await candidate.replay(
             state.active,
             from,
             expected,
             undefined,
+            confirm,
             stripStoreMods,
           );
           if (!swapped.length) {
@@ -4736,7 +4765,13 @@ export function createEditorSourceEditions(
           }
         }
         if (state.saved && !merged)
-          merged = await candidate.replay(state.active, state.saved, expected, retiring?.patch);
+          merged = await candidate.replay(
+            state.active,
+            state.saved,
+            expected,
+            retiring?.patch,
+            confirm,
+          );
         const remaining = install?.patches.filter(
           (item) => !swapped.some((entry) => entry.currentPatch === wanted(item)),
         );
