@@ -25,14 +25,6 @@ jobs:
           git -C tc apply ../mods/texturecraft/001-graphics-card-baking.patch ../mods/texturecraft/002-credit-line.patch
           echo "CRAFT_FONTS_DIR=$PWD/fonts" >> $GITHUB_ENV; echo "CRAFT_FONTS_REQUIRED=1" >> $GITHUB_ENV
           echo "CRAFT_I18N_DIR=$PWD/i18n" >> $GITHUB_ENV; echo "CRAFT_I18N_REQUIRED=1" >> $GITHUB_ENV
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            tc/target
-          key: tcb-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: tcb-${{ matrix.part }}-
       - if: matrix.part == 'check'
         working-directory: tc
         run: |
