@@ -1,3 +1,38 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Check the generated files in Desktop's original Angular build.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import type { BundledStock } from "./EditorStock.ts";
+
+// Compare the original build with the app's own list and every generated
+// asset, including UI, configuration, chunks and translations. A digest alone
+// cannot detect files missing before the first build was saved.
+export function checkBundledPlugins(workspace: string, installed: BundledStock) {
+  // The service also discovers plugins that aren't in BUNDLED_PLUGIN_PATHS.
+  const catalog = ["bundled-plugins.const.ts", "plugin.service.ts"]
+    .map((name) => NodeFS.readFileSync(NodePath.join(workspace, "src/app/plugins", name), "utf8"))
+    .join("\n");
+  const paths = Array.from(
+    catalog.matchAll(/['"](assets\/bundled-plugins\/[\w-]+)['"]/g),
+    (m) => m[1]!,
+  );
+  if (!paths.length) throw new Error("No bundled plugins found in the app catalog.");
+  for (const path of paths) {
+    const folder = NodePath.join(workspace, "src", path);
+    const files = NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true });
+    const required = new Set(["manifest.json", "plugin.js"]);
+    for (const file of files) {
+      if (file.isFile())
+        required.add(NodePath.relative(folder, NodePath.join(file.parentPath, file.name)));
+    }
+    for (const file of required) {
+      const name = path + "/" + file;
+      const bytes = NodeFS.readFileSync(NodePath.join(installed.dir, name));
+      if (!installed.verifyAsset(name, bytes)) throw new Error(`Missing plugin file: ${name}`);
+    }
+  }
+  return paths;
+}
+
 // Fixed endpoints of the bundled plugins. Self-hosted providers require a
 // user-selected origin, so they cannot be enabled by this static policy.
 export const productivityConnections = [
@@ -22,7 +57,7 @@ ${source}
 }
 
 // Match the pinned Angular output, including minified argument names. The
-// archive build checks this still matches when the upstream compiler changes.
+// source build checks this still matches when the upstream compiler changes.
 const runner =
   /_executePlugin\(([\w$]+),[\w$]+,([\w$]+)\)\{([^]{0,600}?)new Function\(`plugin`,`PluginAPI`,`setTimeout`,`setInterval`,`clearTimeout`,`clearInterval`,`[^`]*`\)/;
 export function rewritePluginRunner(script: string) {

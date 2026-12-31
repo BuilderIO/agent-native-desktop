@@ -55,6 +55,7 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
 }
 
 export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
+export const isRuntimePolicyResolveError = Schema.is(RuntimePolicyResolveError);
 
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,

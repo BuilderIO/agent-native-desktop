@@ -283,19 +283,12 @@ export interface NpmViteEditorSourceSpec extends EditorCapabilities {
   readonly baseOnlyPaths: readonly string[];
 }
 
-// Apps whose production build release CI publishes as stock. Get checks for it before
-// anything else, including when optional extensions make Get open the app first.
-export const releaseStockApps: ReadonlySet<string> = new Set([
+// Source apps that also check for an installed edition when first opened with optional mods.
+export const sourceFirstApps: ReadonlySet<string> = new Set([
   "squoosh",
   "super-productivity",
   "posthog",
 ]);
-
-export interface EditorStockPin {
-  readonly url: string;
-  readonly size: number;
-  readonly sha256: string;
-}
 
 interface StandaloneNextSourceSpec {
   readonly kind: "npm-next-standalone";
@@ -362,9 +355,6 @@ export type EditorSourceSpec = (
   | NpmElectronEditorSourceSpec
 ) &
   EditorCapabilities & {
-    // A production build of the pinned source, published by release CI and fetched on Get.
-    // Set only once the archive is published at url; until then Get builds from source.
-    readonly stock?: EditorStockPin;
     readonly reviewedPatchSha256?: string;
     // Digests of earlier releases of the primary reviewed patch. An install of one is offered an Update.
     readonly previousReviewedPatchSha256?: readonly string[];
@@ -1392,11 +1382,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/super-productivity/super-productivity",
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
-    stock: {
-      url: "https://github.com/BuilderIO/agent-native-desktop/releases/download/stock-super-productivity-20.3.2-7719d27b2cad/super-productivity-20.3.2.zip",
-      size: 9151996,
-      sha256: "7719d27b2cad345fff4bd6e6b87dbc8c922a9ea2a30df7436ae85c89f47b5546",
-    },
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [

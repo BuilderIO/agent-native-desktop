@@ -7,6 +7,7 @@ import {
 } from "./CommunitySafety.ts";
 import { finishEditorAssets } from "../../../../agent-native/upstream/mods/editorAssets.ts";
 import editorBuilds from "../../../../agent-native/upstream/mods/editor-builds.json" with { type: "json" };
+import { checkBundledPlugins } from "./SuperProductivityAssets.ts";
 import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
@@ -185,6 +186,8 @@ interface Edition {
   id: string;
   digest: string;
   sourceDigest: string;
+  /** Only set for plugins generated before a fresh checkout is handed to the editor. */
+  pluginRevision?: string;
 }
 
 interface Checkout {
@@ -2911,7 +2914,7 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function prepare(signal?: AbortSignal) {
+    async function prepare(signal?: AbortSignal, beforePublish?: () => void) {
       signal?.throwIfAborted();
       await initialize(paths.appDir);
       signal?.throwIfAborted();
@@ -2978,6 +2981,14 @@ export function createEditorSourceEditions(
                 ? await repo.build(patchedBase, undefined, [])
                 : undefined;
             try {
+              if (stock) {
+                const { verifyAsset } = await forServing(stock);
+                if (!verifyAsset) throw new Error("Missing plugin integrity checks.");
+                checkBundledPlugins(repo.workspace, { dir: paths.dist(stock), verifyAsset });
+                stock.pluginRevision = ref.revision;
+                signal?.throwIfAborted();
+                beforePublish?.();
+              }
               await publish(state, { active: ref, ...(stock ? { stock } : {}) });
             } catch (error) {
               if (stock) await disk.rm(paths.dir(stock), { recursive: true, force: true });
@@ -4232,11 +4243,13 @@ export function createEditorSourceEditions(
           return status();
         }
       }
-      await prepare(signal);
+      await prepare(signal, beforePublish);
       signal?.throwIfAborted();
       const state = await read();
       if (!state) throw new Error(`Prepare ${spec.name} source before installing it.`);
-      if (state.saved) return status();
+      // Angular preparation already built and verified the original. Don't compile it twice.
+      if (state.saved || (spec.kind === "node-angular" && state.stock?.pluginRevision))
+        return status();
       const active = checkout(state.active);
       const before = await active.snapshot();
       if (before !== (await active.baseTree())) {
@@ -5389,7 +5402,9 @@ export function createEditorSourceEditions(
       // Asset verification also accepts local edits. Only the original studio can use devices.
       const source =
         id === "opendaw" ? { unmodified: edition.sourceDigest === unmodifiedSource } : {};
-      const cached = verifiedAssets.get(id);
+      // Serving a mod and its original plugins alternates between two editions.
+      const slot = edition.pluginRevision ? id + ":plugins" : id;
+      const cached = verifiedAssets.get(slot);
       if (cached?.key === key) return { ...source, verifyAsset: await cached.ready };
       {
         const files = new Map<string, string>();
@@ -5397,13 +5412,13 @@ export function createEditorSourceEditions(
           return (name, data) => {
             const expected = files.get(NodePath.join("dist", name));
             if (expected && NodeCrypto.hash("sha256", data) === expected) return true;
-            if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
+            if (verifiedAssets.get(slot)?.ready === ready) verifiedAssets.delete(slot);
             return false;
           };
         });
-        verifiedAssets.set(id, { key, ready });
+        verifiedAssets.set(slot, { key, ready });
         void ready.catch(() => {
-          if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
+          if (verifiedAssets.get(slot)?.ready === ready) verifiedAssets.delete(slot);
         });
         return { ...source, verifyAsset: await ready };
       }
@@ -5807,6 +5822,21 @@ export function createEditorSourceEditions(
       status,
       viewOriginal,
       ensureOriginal,
+      async originalPlugins() {
+        const state = await read();
+        const stock = state?.stock;
+        if (
+          !state ||
+          !stock ||
+          stock.pluginRevision !== spec.revision ||
+          state.active.revision !== spec.revision ||
+          stock.sourceDigest !== unmodifiedSource
+        )
+          return;
+        const { verifyAsset } = await forServing(stock);
+        if (!verifyAsset) throw new Error("Missing plugin integrity checks.");
+        return { dir: paths.dist(stock), verifyAsset };
+      },
       activeDist: (passive = false) =>
         native && !passive ? serial(id, () => activeDist()) : activeDist(passive),
       async modVersion(previous = false, storedOnly = false) {
@@ -5913,6 +5943,7 @@ export function createEditorSourceEditions(
         previewing.delete(id);
         showingOriginal.delete(id);
         verifiedAssets.delete(id);
+        verifiedAssets.delete(id + ":plugins");
       }),
     supported: (id: string) => !!resolveSpec(id),
     building: (id: string) => activeJobs.has(id),
@@ -6090,6 +6121,7 @@ export function createEditorSourceEditions(
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchNative: (id: string) => appManager(id).canLaunchNative(),
     previewActive: (id: string) => previewing.has(id),
+    originalPlugins: (id: string) => appManager(id).originalPlugins(),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),
     runtimeContext: (id: string) => appManager(id).runtimeContext(),
   };
