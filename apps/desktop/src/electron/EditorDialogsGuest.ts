@@ -1,4 +1,4 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogEditor, catalogEntry } from "./EditorThemeGuest.ts";
 
 // Serialized into the offline guest. EffectCraft's web edition asks for a project's name with
 // window.prompt, which Electron never shows and answers with null, so Save looked cancelled.
@@ -27,18 +27,18 @@ function removeOpenPicker() {
   if (window.parent !== window) Reflect.deleteProperty(window, "showOpenFilePicker");
 }
 
-const scripts: Record<string, () => void> = {
-  effectcraft: installSaveName,
-  filmcraft: removeOpenPicker,
-  solidcraft: removeOpenPicker,
-};
-
 // Replaces the browser dialogs an editor relies on where the desktop app can't show them.
 export function editorDialogsScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const script = scripts[catalogEditor(url, app, origin)?.id ?? ""];
-  return script ? `<script>(${script.toString()})();</script>` : "";
+  // Desktop can reopen a cached build after an update. The cross-origin picker restriction
+  // applies to every build, even when the frame has no agent or theme controls.
+  const id = catalogEntry(url, origin)?.id;
+  if (id === "filmcraft" || id === "solidcraft")
+    return `<script>(${removeOpenPicker.toString()})();</script>`;
+  return catalogEditor(url, app, origin)?.id === "effectcraft"
+    ? `<script>(${installSaveName.toString()})();</script>`
+    : "";
 }
