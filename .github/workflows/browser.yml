@@ -1,7 +1,7 @@
 name: Typing check
 on:
   push:
-    branches: [steve8708/tmp-keep-browser]
+    branches: [steve8708/tmp-rel-typing]
 permissions:
   contents: read
   actions: read
@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [fixed, univer]
+        app: [fixed]
         busy: [200, 600, 1500]
-        only: ["point,digits,minus","equals,letters,accent","japanese,japanese then digits,backspace","backspace first,enter,tab"]
+        only: ["point","digits","minus","equals","letters","accent","japanese","japanese then digits","backspace","backspace first","enter","tab"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - env:
@@ -23,7 +23,7 @@ jobs:
           mkdir -p web shots
           case ${{ matrix.app }} in
             before) gh run download 52895558831 -R $GITHUB_REPOSITORY -n gridcraft -D web;;
-            fixed) gh run download 52914977044 -R $GITHUB_REPOSITORY -n gridcraft -D web;;
+            fixed) gh run download 52930424262 -R $GITHUB_REPOSITORY -n editor-gridcraft -D zip; unzip -qo zip/gridcraft.zip -d web; sha256sum zip/*.zip;;
             univer) cp univer.html web/index.html;;
           esac
           sudo apt-get install -y -q fonts-noto-cjk >/dev/null
