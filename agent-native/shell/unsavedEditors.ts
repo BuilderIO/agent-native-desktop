@@ -11,6 +11,19 @@ export type FlushEditors = {
   readonly frame?: HTMLIFrameElement;
 };
 
+/**
+ * The person chose to lose unsaved work (`discard`), or the page stays after all. Editors that keep
+ * copies of it drop them, so it doesn't come back at the next start. Listeners push a promise that
+ * settles once their frame has. With `detail.frame`, only that frame is told.
+ */
+export const DISCARD_EDITORS_EVENT = "agent-native:discard-editors";
+
+export type DiscardEditors = {
+  readonly discard: boolean;
+  readonly pending: Promise<void>[];
+  readonly frame?: HTMLIFrameElement;
+};
+
 // The host checks the whole window after editor flushes. A cancelled event means chat images are still local to this renderer.
 export const CHECK_CHAT_IMAGES_EVENT = "agent-native:check-chat-images";
 

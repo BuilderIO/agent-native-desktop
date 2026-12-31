@@ -36,7 +36,12 @@ import {
 } from "react";
 
 import { AppMark } from "./AppIcon";
-import { FLUSH_EDITORS_EVENT, protectedEditors, reloadEditorFrame } from "./unsavedEditors";
+import {
+  DISCARD_EDITORS_EVENT,
+  FLUSH_EDITORS_EVENT,
+  protectedEditors,
+  reloadEditorFrame,
+} from "./unsavedEditors";
 import { appUserStyleAppliesTo, useAppUserStyle } from "./appUserStyles";
 import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import {
@@ -1088,10 +1093,11 @@ function reloadLauncherFrame(): boolean {
   }
   requestGuestFrameFocus(frame, { waitForLoad: true });
   reloadingFrame = frame;
-  void flushLauncherEditor(frame).then((synced) => {
+  void flushLauncherEditor(frame).then(async (synced) => {
     reloadingFrame = null;
     // Another frame, or another edition of this one, is open now: reload nothing rather than the wrong page.
-    if (openLauncherFrame() !== frame || frame.src !== src) {
+    const replaced = () => openLauncherFrame() !== frame || frame.src !== src;
+    if (replaced()) {
       cancelGuestFrameFocus(frame);
       return;
     }
@@ -1117,6 +1123,16 @@ function reloadLauncherFrame(): boolean {
       }
       // The native confirm prompt blurs the window; keep the wish only if it was still live before asking.
       if (wantsFocus) requestGuestFrameFocus(frame, { waitForLoad: true });
+      if (known) {
+        const pending: Promise<void>[] = [];
+        const detail = { discard: true, pending, frame };
+        window.dispatchEvent(new CustomEvent(DISCARD_EDITORS_EVENT, { detail }));
+        await Promise.all(pending);
+        if (replaced()) {
+          cancelGuestFrameFocus(frame);
+          return;
+        }
+      }
     }
     reloadEditorFrame(frame);
   });

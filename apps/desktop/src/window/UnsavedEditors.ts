@@ -2,6 +2,7 @@
 import {
   CHECK_CHAT_IMAGES_EVENT,
   CHECK_INSTALLS_EVENT,
+  DISCARD_EDITORS_EVENT,
   FLUSH_EDITORS_EVENT,
   QUITTING_EVENT,
   protectedEditors,
@@ -794,11 +795,15 @@ export function confirmDiscardUnsavedEditors(
       const saves = [...pendingSaves].filter(([, save]) => live.includes(save.window));
       const discard = () => {
         for (const [token, save] of saves) if (pendingSaves.has(token)) save.onDiscard?.();
+        return tellDiscard(live, true);
       };
-      if (deferDiscard) deferDiscard(discard);
-      else discard();
+      // Together, so a page that never answers holds up the quit only once.
+      const told: Promise<void>[] = [];
+      if (deferDiscard) deferDiscard(() => void discard());
+      else told.push(discard());
+      if (action === "quit" || action === "restart") told.push(tellQuitting(true));
+      await Promise.all(told);
     }
-    if (accepted && (action === "quit" || action === "restart")) await tellQuitting(true);
     return accepted;
   });
 }
@@ -848,9 +853,24 @@ async function tellQuitting(quitting: boolean) {
   );
 }
 
+/** Editors with unsaved work drop the copies they keep of it, or keep it again after all. */
+async function tellDiscard(windows: readonly BrowserWindow[], discard: boolean) {
+  const script = `(async () => {
+    const pending = [];
+    window.dispatchEvent(new CustomEvent(${JSON.stringify(DISCARD_EDITORS_EVENT)}, { detail: { discard: ${discard}, pending } }));
+    await Promise.all(pending);
+  })()`;
+  await Promise.all(
+    windows
+      .filter((window) => !window.isDestroyed?.())
+      .map((window) => ask(window.webContents, script)),
+  );
+}
+
 /** An accepted quit did not go through, so the windows stay. */
 export function withdrawQuit() {
   void tellQuitting(false);
+  void tellDiscard([...watched], false);
 }
 
 /**
