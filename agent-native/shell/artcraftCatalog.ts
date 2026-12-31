@@ -37,7 +37,8 @@ export const editorDownloads: Partial<
     | "lightcraft"
     | "designcraft"
     | "cadcraft"
-    | "pdfcraft",
+    | "pdfcraft"
+    | "texturecraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -261,6 +262,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.7.3",
       url: "https://github.com/storytold/texturecraft/releases/download/v0.7.3/texturecraft-web-0.7.3.zip",
       sha256: "ea71c7c287b6677c04d00c2b74957206679dc54454273330f79855cc144280d0",
+      ...editorDownloads.texturecraft,
     },
   },
   {
