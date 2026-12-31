@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
     confirm: vi.fn(async (_message: string) => true),
     toastAdd: vi.fn(),
     mountCount: {} as Record<string, number>,
+    batchApp: "",
   };
 });
 
@@ -77,6 +78,23 @@ vi.mock("@t3tools/shared/framePaint", async (original) => ({
     return () => clearTimeout(timer);
   },
 }));
+vi.mock("./ModReopenNotice", async (original) => {
+  const actual = await original<typeof import("./ModReopenNotice")>();
+  return {
+    ...actual,
+    ModReopenNotice: (props: React.ComponentProps<typeof actual.ModReopenNotice>) =>
+      props.appId === mocks.batchApp ? (
+        <actual.ModBatchNotice
+          entries={[
+            { id: "first", name: "First mod", state: "installed", link: "First mod" },
+            { id: "second", name: "Second mod", state: "installing", link: "Second mod" },
+          ]}
+        />
+      ) : (
+        <actual.ModReopenNotice {...props} />
+      ),
+  };
+});
 vi.mock("./FigcraftTabs", async (original) => {
   const actual = await original<typeof import("./FigcraftTabs")>();
   return {
@@ -374,6 +392,47 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
     closeEditor(app.id);
   }
 });
+
+it.each(["filmcraft", "photocraft"])(
+  "keeps the %s menu below the opaque install queue as it expands",
+  async (id) => {
+    const app = editors.find((entry) => entry.id === id)!;
+    mocks.source.mockResolvedValue({});
+    await acquire(app, "open");
+    setEditor(id, true);
+    mocks.batchApp = id;
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="h-screen">
+            <LauncherSurface>
+              <div>home</div>
+            </LauncherSurface>
+          </div>
+        </GTProvider>,
+      );
+      noteModChanges([{ appId: id, id: "first", update: true }]);
+      await expect.element(screen.getByText("Installing 2 of 2")).toBeVisible();
+      const frame = screen.getByTestId(`frame-${id}`).element();
+      const card = screen.container.querySelector("[data-mod-notice]")!;
+      const pixel = document.createElement("canvas").getContext("2d")!;
+      pixel.fillStyle = getComputedStyle(card).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+      expect(pixel.getImageData(0, 0, 1, 1).data[3]).toBe(255);
+      const clear = () =>
+        expect(frame.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          card.getBoundingClientRect().bottom,
+        );
+      clear();
+      await screen.getByRole("button", { name: "Show mods" }).click();
+      await expect.element(screen.getByText("Second mod")).toBeVisible();
+      clear();
+    } finally {
+      mocks.batchApp = "";
+      closeEditor(id);
+    }
+  },
+);
 
 it("reserves space above the native app view for Reopen until the tab refreshes", async () => {
   const app = editors.find((entry) => entry.id === "hyperframes")!;
