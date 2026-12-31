@@ -306,9 +306,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
       projects[0]?.id !== "project"
     )
       throw new Error("Unexpected Studio project.");
-    // Electron's network service needs the save session directory before session.fromPath.
-    const storage = await directory(NodePath.join(root, "studio-web"));
-    return { ...target, version, storage, exited, stop };
+    return { ...target, version, exited, stop };
   } catch (error) {
     await stop();
     await new Promise<void>((resolve) => {

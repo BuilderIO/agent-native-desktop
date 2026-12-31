@@ -10,6 +10,7 @@ import { createAppTab } from "./AppTab.ts";
 import { createLocalTab, createWorldMonitorTab } from "./LocalTab.ts";
 
 vi.mock("electron", () => ({
+  app: { getPath: () => "/session" },
   BrowserWindow: {
     fromWebContents: () => ({
       getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
@@ -30,7 +31,6 @@ function fixture() {
     origin,
     url: origin + "/#project/project",
     version: "test",
-    storage: "fixture/studio-web",
     stop: vi.fn(async () => exit.resolve()),
     exited: exit.promise,
   };
@@ -66,6 +66,7 @@ it("keeps one process across tab changes, rejects another owner and drains a cra
   expect(startStudio).toHaveBeenCalledOnce();
   expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(server.url);
   const guest = vi.mocked(createLocalTab).mock.calls.at(-1)?.[2];
+  expect(guest?.storage).toBe(NodePath.join("/session", "HyperFrames"));
   expect(guest?.allowBlobExport?.("index-0-000s.png", "image/png")).toBe(true);
   expect(guest?.allowBlobExport?.("index-0-000s.png", "text/html")).toBe(false);
   expect(guest?.allowBlobExport?.("../index-0-000s.png", "image/png")).toBe(false);

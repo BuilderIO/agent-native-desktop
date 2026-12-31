@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Only the managed runtime is removable. The project is user data.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as Electron from "electron";
 import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
 import { startHyperFramesGateway } from "./HyperFramesGateway.ts";
@@ -35,8 +36,12 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
       const server = await startStudio(root, signal);
       try {
         const edition = await options?.activeFrontendDist?.();
-        const stock = { ...server, guest: studioGuest(server.storage) };
-        if (!edition) return stock;
+        // Keep the stock session inside Chromium's writable profile and separate from editions.
+        const stock = () => ({
+          ...server,
+          guest: studioGuest(NodePath.join(Electron.app.getPath("sessionData"), "HyperFrames")),
+        });
+        if (!edition) return stock();
         signal.throwIfAborted();
         // Draft code runs in a disposable session, away from the saved app.
         const storage = NodePath.join(root, "web");
@@ -52,7 +57,7 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
           options?.onFallback?.();
           return undefined;
         });
-        if (!gateway) return stock;
+        if (!gateway) return stock();
         if (signal.aborted) {
           await gateway.close();
           signal.throwIfAborted();
