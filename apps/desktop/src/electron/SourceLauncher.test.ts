@@ -3053,7 +3053,11 @@ describe("progress of a reviewed Get", () => {
           });
         });
         expect(desktop.showMessageBox).toHaveBeenCalledOnce();
-        expect(stagesOf(owner)).toEqual([]);
+        // The card waits for the answer instead of claiming to download.
+        expect(stagesOf(owner)).toEqual([
+          ["pdfcraft", "approval"],
+          ["pdfcraft", null],
+        ]);
       } finally {
         appleTools.present = true;
       }
@@ -6538,6 +6542,38 @@ it("rolls back to a downloaded mod after its replacement fails to download, or a
   } finally {
     log.mockRestore();
     vi.unstubAllGlobals();
+    await app.dispose();
+  }
+});
+
+it("says a Get waits for an answer while it asks to build MailCraft for Mac", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-ask-"));
+  const app = createSourceLauncher(root.path);
+  const owner = windowOwner();
+  const stages = () =>
+    vi
+      .mocked(owner.send)
+      .mock.calls.filter(([name]) => name === "desktop:launcher-get-stage")
+      .map(([, update]) => update);
+  let atPrompt: unknown;
+  desktop.showMessageBox.mockClear().mockImplementationOnce(async () => {
+    atPrompt = stages();
+    return { response: 1 };
+  });
+  try {
+    await expect(
+      app.handle({ action: "editorInstall", id: "mailcraft" }, owner),
+    ).resolves.toMatchObject({ setupIssue: "cancelled" });
+    expect(desktop.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ message: "Build MailCraft for Mac?" }),
+    );
+    expect(atPrompt).toEqual([
+      { app: "mailcraft", stage: "approval", startedAt: expect.any(Number) },
+    ]);
+    expect(stages().at(-1)).toMatchObject({ app: "mailcraft", stage: null });
+  } finally {
     await app.dispose();
   }
 });

@@ -399,6 +399,7 @@ async function appleToolsReady(
   appId: string,
   owner: Electron.WebContents | undefined,
   signal: AbortSignal,
+  whileAsking: <T>(run: (asking: () => void) => Promise<T>) => Promise<T>,
 ) {
   const spec = editorSourceById(appId);
   if (
@@ -408,27 +409,32 @@ async function appleToolsReady(
   )
     return true;
   const { m } = await import("../i18n/messages.ts");
-  return installAppleTools(
-    async () =>
-      !!owner &&
-      showSetupDialog(
-        {
-          type: "question",
-          message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
-          detail: m(
-            msg(
-              "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+  // Apple's installer needs the person too, so this lasts until its tools are ready.
+  return whileAsking((asking) =>
+    installAppleTools(
+      async () => {
+        if (!owner) return false;
+        asking();
+        return showSetupDialog(
+          {
+            type: "question",
+            message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
+            detail: m(
+              msg(
+                "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+              ),
             ),
-          ),
-          buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
-          defaultId: 0,
-          cancelId: 1,
-        },
-        owner,
-        signal,
-      ),
-    process.env,
-    signal,
+            buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
+            defaultId: 0,
+            cancelId: 1,
+          },
+          owner,
+          signal,
+        );
+      },
+      process.env,
+      signal,
+    ),
   );
 }
 
@@ -1579,6 +1585,24 @@ export function createSourceLauncher(
       // The window can close between the check and the send. The Get itself carries on.
     }
   }
+  // Only the person can move these steps on, so the card says it is waiting and stops its clock.
+  async function whileAsking<T>(
+    app: string,
+    owner: Electron.WebContents | undefined,
+    run: (asking: () => void) => Promise<T>,
+  ) {
+    let startedAt: number | undefined;
+    try {
+      return await run(() => {
+        if (startedAt !== undefined) return;
+        // oxlint-disable-next-line effecttsgo/global-date -- Store stage events carry the wall time at the start of the prompt.
+        startedAt = Date.now();
+        reportGetStage(app, "approval", startedAt, owner);
+      });
+    } finally {
+      if (startedAt !== undefined) reportGetStage(app, null, startedAt, owner);
+    }
+  }
   let updating = false;
   let buildStartedAt: number | undefined;
   let updateError: string | undefined;
@@ -1895,9 +1919,10 @@ export function createSourceLauncher(
         msg("After an update or mod, macOS may ask again to use your saved mail passwords."),
       ),
     };
-    return (
-      !!owner &&
-      showSetupDialog(
+    if (!owner) return false;
+    return whileAsking(appId, owner, (asking) => {
+      asking();
+      return showSetupDialog(
         {
           type: "question",
           message: m(msg`Build ${{ app: native.name }} for Mac?`),
@@ -1915,8 +1940,8 @@ export function createSourceLauncher(
         },
         owner,
         signal,
-      )
-    );
+      );
+    });
   }
 
   async function prepareReviewed(
@@ -1941,7 +1966,7 @@ export function createSourceLauncher(
     const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
     if (!(await confirmFirstNativeBuild(appId, owner, signal)))
       throw new DOMException("Cancelled", "AbortError");
-    if (!(await appleToolsReady(appId, owner, signal)))
+    if (!(await appleToolsReady(appId, owner, signal, (run) => whileAsking(appId, owner, run))))
       throw new EditorPrerequisiteError(appleToolsNeeded);
     signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
@@ -4470,7 +4495,11 @@ export function createSourceLauncher(
             if (!quiet && !(await confirmFirstNativeBuild(id!, owner ?? shellWindow, signal)))
               return "cancelled";
           }
-          if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+          const asked = owner ?? shellWindow;
+          if (
+            !quiet &&
+            !(await appleToolsReady(id!, asked, signal, (run) => whileAsking(id!, asked, run)))
+          )
             return "cancelled";
           await editorEditions.ensureTools(
             id!,
@@ -4493,15 +4522,11 @@ export function createSourceLauncher(
                 !disposed &&
                 owner &&
                 (action === "editorInstall" || (action === "editorPrepare" && !requestId));
-              // oxlint-disable-next-line effecttsgo/global-date -- Store stage events carry the wall time at the start of the prompt.
-              const startedAt = Date.now();
-              if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
-              try {
+              await whileAsking(plan.appId, owner, async (asking) => {
+                if (showApproval) asking();
                 const approved = !disposed && (await confirmEditorSetup(plan, owner, signal));
                 cancelled = !approved || disposed;
-              } finally {
-                if (showApproval) reportGetStage(plan.appId, null, startedAt, owner);
-              }
+              });
               if (!cancelled) reportPreparing();
               return !cancelled;
             },
@@ -5216,7 +5241,12 @@ export function createSourceLauncher(
       try {
         await editions.ensureTools(async (plan) => {
           const approved =
-            !closeRequested && !disposed && (await confirmSetup(plan, owner, warnings.signal));
+            !closeRequested &&
+            !disposed &&
+            (await whileAsking("t3", owner, (asking) => {
+              asking();
+              return confirmSetup(plan, owner, warnings.signal);
+            }));
           cancelled = !approved || closeRequested || disposed;
           if (!cancelled) reportPreparing();
           return !cancelled;
