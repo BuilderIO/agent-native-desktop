@@ -1,0 +1,19 @@
+name: Slide list test
+on:
+  push:
+    branches: [steve8708/tmp-list-scroll]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - run: |
+          set -euo pipefail
+          get() { git init -q "$1"; git -C "$1" fetch -q --depth=1 "https://github.com/$2.git" "$3"; GIT_LFS_SKIP_SMUDGE=1 git -C "$1" checkout -q --detach "$3"; }
+          get src storytold/deckcraft 99f845c691382f9d6e38d224cd19b617ac49096d; get craft-fonts storytold/craft-fonts 37827adc41fd165f9a9234ac40f94dbad353aa69
+          git init -q an; git -C an config remote.origin.url https://github.com/BuilderIO/agent-native.git; git -C an config remote.origin.promisor true; git -C an config remote.origin.partialclonefilter blob:none
+          git -C an sparse-checkout set --no-cone /mods/deckcraft/; git -C an fetch -q --depth=1 --filter=blob:none origin eb79a7294b7e7cba6754b8b111f9701e7676e796; git -C an checkout -q --detach FETCH_HEAD
+          export CRAFT_FONTS_DIR="$PWD/craft-fonts"; for p in an/mods/deckcraft/[0-9]*.patch; do git -C src apply ../$p; done
+          rustup toolchain install 1.100.0 --profile minimal; cd src; cargo +1.100.0 test --locked -p deckcraft-ui-egui --lib thumbs
