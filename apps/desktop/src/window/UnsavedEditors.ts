@@ -797,10 +797,13 @@ export function confirmDiscardUnsavedEditors(
         for (const [token, save] of saves) if (pendingSaves.has(token)) save.onDiscard?.();
         return tellDiscard(live, true);
       };
+      // Together, so a page that never answers holds up the quit only once.
+      const told: Promise<void>[] = [];
       if (deferDiscard) deferDiscard(() => void discard());
-      else await discard();
+      else told.push(discard());
+      if (action === "quit" || action === "restart") told.push(tellQuitting(true));
+      await Promise.all(told);
     }
-    if (accepted && (action === "quit" || action === "restart")) await tellQuitting(true);
     return accepted;
   });
 }
