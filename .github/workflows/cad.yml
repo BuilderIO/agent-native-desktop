@@ -1,0 +1,29 @@
+name: Editor keep check
+on:
+  push:
+    branches: [steve8708/tmp-leave-check]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [cadcraft]
+    steps:
+      - run: |
+          set -euo pipefail
+          U=agent-native/upstream; git init -q $U; git -C $U config remote.origin.url https://github.com/BuilderIO/agent-native.git
+          git -C $U config remote.origin.promisor true; git -C $U config remote.origin.partialclonefilter blob:none
+          git -C $U sparse-checkout set --no-cone /mods/
+          git -C $U fetch -q --depth=1 --filter=blob:none origin f90d33b9a5dfcf411602ead1664de0bad90f2191; git -C $U checkout -q --detach FETCH_HEAD
+          rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
+          RUSTUP_TOOLCHAIN=1.100.0 bash $U/mods/build.sh ${{ matrix.app }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.app }}
+          path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
+          if-no-files-found: error
+          retention-days: 3
