@@ -1,0 +1,24 @@
+name: Editor builds twice
+on:
+  push:
+    branches: [steve8708/tmp-build-twice]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [figcraft, mailcraft, notecraft, gridcraft, wordcraft, photocraft, deckcraft, texturecraft, filmcraft, effectcraft, lightcraft, designcraft, cadcraft, pdfcraft]
+        copy: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - run: rustup toolchain install ${{ matrix.app == 'notecraft' && '1.100.1' || '1.100.0' }} --profile minimal --target wasm32-unknown-unknown
+      - run: RUSTUP_TOOLCHAIN=${{ matrix.app == 'notecraft' && '1.100.1' || '1.100.0' }} bash mods/build.sh ${{ matrix.app }}
+      - name: Checksums
+        run: |
+          cd apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
+          echo "FOLDER $(grep -raohE '/tmp/tmp\.[A-Za-z0-9-]{10}' --include='*.wasm' . | sort | uniq -c | tr '\n' ' ')"
+          find . -type f | LC_ALL=C sort | xargs -d '\n' sha256sum | sed 's/^/SUM /'
