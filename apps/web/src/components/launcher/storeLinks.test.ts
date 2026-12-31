@@ -259,6 +259,11 @@ it("round-trips public mod aliases and nested details", () => {
 });
 
 it("keeps private IDs, unlisted destinations and actions out of public links", () => {
+  expect(appLink("blood-browser")).toBeUndefined();
+  for (const layout of ["chrome", "arc-sidebar"]) {
+    expect(modLink("blood-browser:" + layout)).toBeUndefined();
+    expect(storeDestination({ tab: "mods", mod: "blood-browser-" + layout }).missing).toBe("mod");
+  }
   expect(appLink("local:private")).toBeUndefined();
   expect(modLink("photocraft-comments")).toBeUndefined();
   expect(modLink("t3:custom")).toBeUndefined();

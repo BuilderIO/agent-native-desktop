@@ -42,11 +42,13 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
     teamId: "W3PMF2T3MW",
     verifyGatekeeper: true,
   });
-  expect(nativeExternalListing("blood-browser")?.storeEnabled).toBe(true);
-  expect(nativeExternalDiscoveryMods("blood-browser").map((mod) => mod.id)).toEqual([
+  expect(nativeExternalListing("blood-browser")?.storeEnabled).toBe(false);
+  expect(nativeExternalDiscoveryMods("blood-browser")).toEqual([]);
+  expect(nativeExternalListing("blood-browser")?.mods.map((mod) => mod.id)).toEqual([
     "chrome",
     "arc-sidebar",
   ]);
+  expect(manifests["blood-browser"]?.mods.map((mod) => mod.id)).toEqual(["chrome", "arc-sidebar"]);
   expect(manifests.openwhispr).toMatchObject({
     version: "1.12.8",
     sourceUrl: "https://github.com/OpenWhispr/openwhispr",
