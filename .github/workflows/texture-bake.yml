@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [check, test, engine, web]
+        part: [check, test, engine, ui, web]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: rustup toolchain install 1.100.0 --profile minimal -c clippy -c rustfmt --target wasm32-unknown-unknown
@@ -46,19 +46,17 @@ jobs:
       - if: matrix.part == 'engine'
         working-directory: tc
         run: cargo test --locked -p texturecraft-engine bake
+      - if: matrix.part == 'ui'
+        working-directory: tc
+        run: cargo test --locked -p texturecraft-ui-egui settings_window
       - if: matrix.part == 'web'
         run: |
-          mkdir bin
-          one() { curl -fsSL --retry 3 "$1" -o a.tgz; echo "$2  a.tgz" | sha256sum -c -; tar -xOzf a.tgz "$3" > bin/${3##*/}; chmod 755 bin/${3##*/}; }
-          c=wasm-bindgen-0.2.129-x86_64-unknown-linux-musl
-          one https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/$c.tar.gz 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e $c/wasm-bindgen
-          one https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f trunk
-          one https://github.com/WebAssembly/binaryen/releases/download/version_131/binaryen-version_131-x86_64-linux.tar.gz b5bf1f0eaf17c63ee588ff7a5954dc8f6ce2c26989051c66f24dfe9ece3e46db binaryen-version_131/bin/wasm-opt
-          export PATH="$PWD/bin:$PATH"; cd tc/apps/texturecraft-web; cargo fetch --locked; trunk build --release --offline
-          cd ../..; ls -la dist/web
+          unset CRAFT_FONTS_DIR CRAFT_FONTS_REQUIRED CRAFT_I18N_DIR CRAFT_I18N_REQUIRED
+          RUSTUP_TOOLCHAIN=1.100.0 bash mods/build.sh texturecraft
+          ls -la apps/desktop/prod-resources/editor-defaults/texturecraft
       - if: matrix.part == 'web'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: editor-texturecraft
-          path: tc/dist/web
+          path: apps/desktop/prod-resources/editor-defaults/texturecraft
           retention-days: 5

@@ -1390,10 +1390,20 @@ index ab4d9f5..17ea933 100644
                      // The bake leaves the cores kept for the UI free
                      texturecraft_engine::formats::file_work::run_file_work(|| {
 diff --git a/crates/ui-egui/src/settings_window.rs b/crates/ui-egui/src/settings_window.rs
-index e69e599..ba6c8e7 100644
+index e69e599..6224644 100644
 --- a/crates/ui-egui/src/settings_window.rs
 +++ b/crates/ui-egui/src/settings_window.rs
-@@ -555,10 +555,7 @@ fn general(
+@@ -401,8 +401,7 @@ pub fn gpu_note_shown(adapter: Option<&str>) -> bool {
+ /// changed and whether it shows ticked. Without a GPU to trace on it is off and disabled; the
+ /// stored choice is kept for a machine that has one.
+ pub fn gpu_raytracing_check(adapter_supports_raytracing: bool, stored: bool) -> (bool, bool) {
+-    let supported = adapter_supports_raytracing && !cfg!(target_arch = "wasm32");
+-    (supported, supported && stored)
++    (adapter_supports_raytracing, adapter_supports_raytracing && stored)
+ }
+ 
+ /// The Max CPU threads slider's position for a stored `work_threads`: 0 (every thread) is the
+@@ -555,10 +554,7 @@ fn general(
      ui.small(tr("The preprocessed scene file preference is saved for future use."));
      text_check(ui, n_("Enable live preview baking process"), &mut prefs.live_preview_baking);
  
@@ -1456,3 +1466,19 @@ index 0000000..f79541f
 +        LAST.set(js_sys::Date::now());
 +    })
 +}
+diff --git a/crates/ui-egui/tests/it/settings_window.rs b/crates/ui-egui/tests/it/settings_window.rs
+index 2386da8..caa7baf 100644
+--- a/crates/ui-egui/tests/it/settings_window.rs
++++ b/crates/ui-egui/tests/it/settings_window.rs
+@@ -618,9 +618,8 @@ fn the_libraries_page_hides_the_add_row_with_a_project_open_and_explains_the_def
+ 
+ #[test]
+ fn gpu_raytracing_is_on_and_checkable_with_a_gpu_and_off_and_disabled_without() {
+-    let with_gpu = !cfg!(target_arch = "wasm32");
+-    assert_eq!(gpu_raytracing_check(true, true), (with_gpu, with_gpu), "supported hardware keeps it on and checkable");
+-    assert_eq!(gpu_raytracing_check(true, false), (with_gpu, false), "supported hardware shows the stored choice");
++    assert_eq!(gpu_raytracing_check(true, true), (true, true), "supported hardware keeps it on and checkable");
++    assert_eq!(gpu_raytracing_check(true, false), (true, false), "supported hardware shows the stored choice");
+     assert_eq!(gpu_raytracing_check(false, true), (false, false), "without support it is off and disabled");
+     assert!(texturecraft_ui_egui::settings_window::gpu_note_shown(None));
+ 
