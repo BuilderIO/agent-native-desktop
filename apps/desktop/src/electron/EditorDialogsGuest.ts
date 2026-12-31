@@ -27,6 +27,18 @@ function removeOpenPicker() {
   if (window.parent !== window) Reflect.deleteProperty(window, "showOpenFilePicker");
 }
 
+// The sandbox blocks new windows. Desktop intercepts cross-origin frame navigation
+// before it replaces the editor and opens the link in its browser instead.
+function installCommunityLink() {
+  if (window.parent === window) return;
+  const open = window.open.bind(window);
+  window.open = (...args) => {
+    if (args[0] === "https://discord.gg/artcraft" && args[1] === "_blank")
+      return open(args[0], "_self");
+    return open(...args);
+  };
+}
+
 // Replaces the browser dialogs an editor relies on where the desktop app can't show them.
 export function editorDialogsScript(
   url: URL,
@@ -36,9 +48,11 @@ export function editorDialogsScript(
   // Desktop can reopen a cached build after an update. The cross-origin picker restriction
   // applies to every build, even when the frame has no agent or theme controls.
   const id = catalogEntry(url, origin)?.id;
+  if (!id?.endsWith("craft")) return "";
+  let script = `(${installCommunityLink.toString()})();`;
   if (id === "filmcraft" || id === "solidcraft")
-    return `<script>(${removeOpenPicker.toString()})();</script>`;
-  return catalogEditor(url, app, origin)?.id === "effectcraft"
-    ? `<script>(${installSaveName.toString()})();</script>`
-    : "";
+    script += `(${removeOpenPicker.toString()})();`;
+  if (catalogEditor(url, app, origin)?.id === "effectcraft")
+    script += `(${installSaveName.toString()})();`;
+  return `<script>${script}</script>`;
 }
