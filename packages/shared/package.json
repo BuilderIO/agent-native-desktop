@@ -225,6 +225,7 @@
     "./personalApps": "./src/personalApps.ts",
     "./storeModListings": "./src/storeModListings.ts",
     "./storeSearch": "./src/storeSearch.ts",
+    "./bloodBrowserRelease": "./src/bloodBrowserRelease.ts",
     "./storeLink": "./src/storeLink.ts",
     "./framePaint": "./src/framePaint.ts",
     "./buildVersion": "./src/buildVersion.ts",

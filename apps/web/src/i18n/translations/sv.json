@@ -16253,5 +16253,19 @@
   "e74365d6a749236e": "enkelt sidofält mapprader flera rader gren pull request detaljer",
   "8a659046b81efb3c": "snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",
   "55be8820dd368b5b": "Dölj igen",
-  "2db8b2975c00e338": "mappar projektträd klassiskt sidofält"
+  "2db8b2975c00e338": "mappar projektträd klassiskt sidofält",
+  "1915536183fc86e6": "Endast för offlinetest",
+  "e1a1c0f19c629a77": "Blood-motorn är experimentell. Använd bara betrodda exempeldata. Ange aldrig lösenord och importera aldrig personliga filer eller privat webbhistorik.",
+  "7bd93f45163b8db3": "Läs motorns säkerhetsanvisningar",
+  "0906ed93a93d604a": "Endast för test. Visa exempelsidor offline med Blood.",
+  "a8bda178f5062987": "Flikar i Chrome-stil",
+  "e8b4afd0caf1571a": "Endast för test. Ordna om flikar och importera exempelbokmärken från Chrome offline.",
+  "c74d6d0150bf512a": "Sidofält i Arc-stil",
+  "d8b052889d6926a2": "Endast för test. Gruppera flikar i utrymmen och jämför sidor offline.",
+  "4fe879c87e2159de": "Blood Browser Local är ett fristående fönster för att testa motorn i Blood Browser offline. Öppna exempelguiden eller konvertera en kort artikel till Markdown och en PNG-bild.",
+  "b6d62eed33bba30e": "Följ länkar och fäll ut anteckningar i exempelguiden",
+  "159265a27aeeb15b": "Visa betrodd oformaterad text i en fast artikellayout",
+  "03fed54e26dcc8f1": "Kopiera Markdown eller spara sidan som en PNG-bild",
+  "b8d20bfcd6b96af1": "Växla mellan flikraden och ett sidofält med utrymmen",
+  "b240de48310654b9": "Kräver en Mac med Apple-chip och macOS 15 eller senare."
 }

@@ -15979,5 +15979,19 @@
   "e74365d6a749236e": "boring sidebar folder rows multiline branch pull request details",
   "8a659046b81efb3c": "fast worktree checkout clone apfs copy-on-write cache macos speed",
   "55be8820dd368b5b": "Hide again",
-  "2db8b2975c00e338": "folders project tree classic sidebar"
+  "2db8b2975c00e338": "folders project tree classic sidebar",
+  "1915536183fc86e6": "Offline testing only",
+  "e1a1c0f19c629a77": "The Blood engine is experimental. Use only trusted sample data. Never enter passwords or import personal files or private browsing history.",
+  "7bd93f45163b8db3": "Read the engine’s security guidance",
+  "0906ed93a93d604a": "Testing only. Render sample pages offline with Blood.",
+  "a8bda178f5062987": "Chrome-style tabs",
+  "e8b4afd0caf1571a": "Testing only. Reorder tabs and import sample Chrome bookmarks offline.",
+  "c74d6d0150bf512a": "Arc-style sidebar",
+  "d8b052889d6926a2": "Testing only. Group tabs into spaces and compare pages offline.",
+  "4fe879c87e2159de": "Blood Browser Local is an independent window for testing the Blood Browser engine offline. Open the sample guide or turn a short article into Markdown and a PNG.",
+  "b6d62eed33bba30e": "Follow links and expand notes in the sample guide",
+  "159265a27aeeb15b": "Render trusted plain text in a fixed article layout",
+  "03fed54e26dcc8f1": "Copy Markdown or save the rendered page as a PNG",
+  "b8d20bfcd6b96af1": "Switch between a tab strip and a sidebar with spaces",
+  "b240de48310654b9": "Requires an Apple silicon Mac with macOS 15 or later."
 }

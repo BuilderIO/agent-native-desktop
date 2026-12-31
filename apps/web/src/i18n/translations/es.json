@@ -16519,5 +16519,19 @@
   "e74365d6a749236e": "barra lateral simple boring sidebar filas de carpetas multilínea rama pull request detalles",
   "8a659046b81efb3c": "worktree rápido checkout clonar apfs copy-on-write caché macos velocidad",
   "55be8820dd368b5b": "Volver a ocultar",
-  "2db8b2975c00e338": "carpetas proyecto árbol barra lateral clásica"
+  "2db8b2975c00e338": "carpetas proyecto árbol barra lateral clásica",
+  "1915536183fc86e6": "Solo para pruebas sin conexión",
+  "e1a1c0f19c629a77": "El motor Blood es experimental. Usa solo datos de ejemplo de confianza. Nunca introduzcas contraseñas ni importes archivos personales o historiales de navegación privados.",
+  "7bd93f45163b8db3": "Lee las recomendaciones de seguridad del motor",
+  "0906ed93a93d604a": "Solo para pruebas. Muestra páginas de ejemplo sin conexión con Blood.",
+  "a8bda178f5062987": "Pestañas al estilo de Chrome",
+  "e8b4afd0caf1571a": "Solo para pruebas. Reordena pestañas e importa marcadores de ejemplo de Chrome sin conexión.",
+  "c74d6d0150bf512a": "Barra lateral al estilo de Arc",
+  "d8b052889d6926a2": "Solo para pruebas. Agrupa pestañas en espacios y compara páginas sin conexión.",
+  "4fe879c87e2159de": "Blood Browser Local es una ventana independiente para probar el motor de Blood Browser sin conexión. Abre la guía de ejemplo o convierte un artículo breve en Markdown y una imagen PNG.",
+  "b6d62eed33bba30e": "Abre enlaces y despliega notas en la guía de ejemplo",
+  "159265a27aeeb15b": "Muestra texto sin formato de confianza en una plantilla de artículo fija",
+  "03fed54e26dcc8f1": "Copia el Markdown o guarda la página como imagen PNG",
+  "b8d20bfcd6b96af1": "Alterna entre una barra de pestañas y una barra lateral con espacios",
+  "b240de48310654b9": "Requiere un Mac con chip de Apple y macOS 15 o posterior."
 }

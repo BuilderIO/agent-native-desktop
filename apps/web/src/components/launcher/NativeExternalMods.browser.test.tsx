@@ -4,6 +4,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, type Screen } from "../../../test/render";
+import { BloodBrowserWarning } from "./BloodBrowserWarning";
 import { HandyTranscriptTools } from "./HandyTranscriptTools";
 import { isAppInstalled, useLibrary } from "./library";
 import { modIcon } from "./ModArtwork";
@@ -374,6 +375,20 @@ it("shows a clear not-working state for existing Zen add-on mods and lets users 
     slug: "link-scrolling",
     enabled: false,
   });
+});
+
+it("warns about offline testing and links to the pinned Blood security guidance", async () => {
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <BloodBrowserWarning />
+    </GTProvider>,
+  );
+  const note = screen.getByRole("note").element();
+  expect(note.textContent).toContain("Offline testing only");
+  expect(note.textContent).toContain("Never enter passwords");
+  expect(note.querySelector("a")?.href).toBe(
+    "https://github.com/context-dot-dev/blood-browser/blob/v0.1.14/SECURITY.md",
+  );
 });
 
 it("resolves distinct native mod artwork for compact rows and catalog entries", () => {

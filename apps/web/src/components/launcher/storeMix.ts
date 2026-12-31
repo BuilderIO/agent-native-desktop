@@ -3,6 +3,7 @@ import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
 const ordinaryOnly = new Set([
+  "blood-browser",
   "musescore",
   "syncthing",
   "hex",
