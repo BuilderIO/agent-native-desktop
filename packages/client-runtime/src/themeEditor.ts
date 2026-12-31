@@ -308,7 +308,7 @@ function mobileTheme(theme: ThemeDefinition): ThemeDefinition {
   };
 }
 
-/** Reads a T3 Code or VS Code theme file. `replaces` is set when that theme is already installed. */
+/** Reads a native or VS Code theme file. `replaces` is set when that theme is already installed. */
 export function readMobileThemeImport(
   source: string,
   installed: ReadonlyArray<ThemeDefinition>,

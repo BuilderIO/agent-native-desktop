@@ -309,7 +309,7 @@ import {
 } from "./QueuedRunOrder.ts";
 import {
   isRuntimePolicyAboveCeilingError,
-  RuntimePolicyResolveError,
+  isRuntimePolicyResolveError,
   RuntimePolicyV2,
 } from "./RuntimePolicy.ts";
 import {
@@ -508,7 +508,6 @@ const isProjectionStoreReadError = Schema.is(ProjectionStoreReadError);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 const isProjectStoreError = Schema.is(ProjectStore.ProjectStoreV2Error);
 const isProviderAdapterLookupError = Schema.is(ProviderAdapterRegistryLookupError);
-const isRuntimePolicyResolveError = Schema.is(RuntimePolicyResolveError);
 const isOrchestratorProviderAdapterError = Schema.is(OrchestratorProviderAdapterError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 
