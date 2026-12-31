@@ -72,6 +72,7 @@ import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
 import zed from "./icons/hosted/zed.png";
 import firefox from "./icons/hosted/firefox.svg";
+import bloodBrowser from "./icons/hosted/blood-browser.svg";
 import chartdb from "./icons/hosted/chartdb.png";
 import mazanoke from "./icons/hosted/mazanoke.png";
 import jan from "./icons/hosted/jan.png";
@@ -168,6 +169,7 @@ const artwork = new Map([
   ["svgedit", svgedit],
   ["t3", t3],
   ["firefox", firefox],
+  ["blood-browser", bloodBrowser],
   ["chartdb", chartdb],
   ["mazanoke", mazanoke],
   ["jan", jan],

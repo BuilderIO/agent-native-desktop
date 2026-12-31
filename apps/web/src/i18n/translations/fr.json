@@ -16572,5 +16572,19 @@
   "e74365d6a749236e": "barre latérale classique lignes de dossier multiligne branche détails pull request",
   "8a659046b81efb3c": "rapide worktree extraction clone apfs copie sur écriture cache macos vitesse",
   "55be8820dd368b5b": "Masquer à nouveau",
-  "2db8b2975c00e338": "dossiers arborescence de projets barre latérale classique"
+  "2db8b2975c00e338": "dossiers arborescence de projets barre latérale classique",
+  "1915536183fc86e6": "Tests hors ligne uniquement",
+  "e1a1c0f19c629a77": "Le moteur Blood est expérimental. Utilisez uniquement des données d’exemple fiables. Ne saisissez jamais de mots de passe et n’importez ni fichiers personnels ni historiques de navigation privés.",
+  "7bd93f45163b8db3": "Lire les consignes de sécurité du moteur",
+  "0906ed93a93d604a": "Tests uniquement. Affichez des pages d’exemple hors ligne avec Blood.",
+  "a8bda178f5062987": "Onglets façon Chrome",
+  "e8b4afd0caf1571a": "Tests uniquement. Réorganisez les onglets et importez des favoris Chrome fictifs hors ligne.",
+  "c74d6d0150bf512a": "Barre latérale façon Arc",
+  "d8b052889d6926a2": "Tests uniquement. Regroupez les onglets en espaces et comparez des pages hors ligne.",
+  "4fe879c87e2159de": "Blood Browser Local est une fenêtre indépendante pour tester le moteur de Blood Browser hors ligne. Ouvrez le guide d’exemple ou convertissez un court article en Markdown et en image PNG.",
+  "b6d62eed33bba30e": "Suivez les liens et développez les notes du guide d’exemple",
+  "159265a27aeeb15b": "Affichez du texte brut fiable dans une mise en page d’article prédéfinie",
+  "03fed54e26dcc8f1": "Copiez le Markdown ou enregistrez la page affichée au format PNG",
+  "b8d20bfcd6b96af1": "Passez de la barre d’onglets à la barre latérale avec espaces",
+  "b240de48310654b9": "Nécessite un Mac avec puce Apple et macOS 15 ou version ultérieure."
 }

@@ -1,4 +1,5 @@
 import compositor from "../../../../../agent-native/upstream/mods/compositor/source.json";
+import { bloodBrowser } from "@t3tools/shared/bloodBrowserRelease";
 import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
@@ -6,6 +7,7 @@ import { m } from "~/i18n/messages";
 import { source } from "./sourceClient";
 
 export type NativeExternalAppId =
+  | typeof bloodBrowser.id
   | "zed"
   | "ghostty"
   | "zen"
@@ -102,6 +104,17 @@ const largerControls = {
 };
 
 const nativeExternalListings: readonly NativeExternalListing[] = [
+  {
+    id: bloodBrowser.id,
+    name: bloodBrowser.name,
+    version: bloodBrowser.version,
+    source: bloodBrowser.source,
+    website: bloodBrowser.securityUrl,
+    summary: msg("Testing only. Render sample pages offline with Blood."),
+    category: msg("Browser"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === bloodBrowser.id),
+  },
   {
     id: "musescore",
     name: "MuseScore Studio",

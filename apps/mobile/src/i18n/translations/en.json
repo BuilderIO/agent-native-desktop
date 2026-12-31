@@ -8574,5 +8574,9 @@
   "427c3fd406560dff": "colorblind",
   "3e97b85dbe7cd3ff": "review",
   "4bbbaafe1ee73673": "Hide again",
-  "d8bb2665ca5ebee9": "Slop"
+  "d8bb2665ca5ebee9": "Slop",
+  "a8bda178f5062987": "Chrome-style tabs",
+  "e8b4afd0caf1571a": "Testing only. Reorder tabs and import sample Chrome bookmarks offline.",
+  "c74d6d0150bf512a": "Arc-style sidebar",
+  "d8b052889d6926a2": "Testing only. Group tabs into spaces and compare pages offline."
 }

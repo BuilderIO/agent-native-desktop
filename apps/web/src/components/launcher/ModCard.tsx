@@ -17,6 +17,7 @@ import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery } from "./StoreGallery";
 import { HighlightGrid, TilePicture } from "./FeaturedRail";
+import { BloodBrowserWarning } from "./BloodBrowserWarning";
 
 const SetupCards = createContext(false);
 const GridTile = createContext<boolean | null>(null);
@@ -336,6 +337,7 @@ export function ModCard(props: ModCardProps) {
           </div>
         </div>
         {message}
+        {props.appId === "blood-browser" && <BloodBrowserWarning />}
         {images.length > 0 && (
           <ScreenshotGallery
             key={promoId}

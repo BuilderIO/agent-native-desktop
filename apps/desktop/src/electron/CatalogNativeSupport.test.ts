@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { CATALOG_NATIVE_MANIFESTS, type CatalogNativeAppId } from "./CatalogNativeSupport.ts";
+import { CATALOG_NATIVE_MANIFESTS } from "./CatalogNativeSupport.ts";
 import {
   createNativeExternalApps,
   isNativeExternalAppId,
@@ -13,7 +13,11 @@ import {
   type NativeExternalRunner,
 } from "./NativeExternalApp.ts";
 
-async function fixture(manifest: NativeExternalManifest) {
+async function fixture(
+  manifest: NativeExternalManifest,
+  signingTeam = manifest.teamId,
+  build = manifest.bundleVersion,
+) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), `${manifest.id}-store-`));
   const id = manifest.id;
   const payload = Buffer.from(`synthetic ${id} dmg`);
@@ -29,6 +33,7 @@ async function fixture(manifest: NativeExternalManifest) {
         await NodeFSP.writeFile(
           NodePath.join(contents, "Info.plist"),
           `<key>CFBundleIdentifier</key><string>${manifest.bundleId}</string>
+           <key>CFBundleVersion</key><string>${build ?? manifest.version}</string>
            <key>CFBundleShortVersionString</key><string>${manifest.version}</string>`,
         );
       }
@@ -45,7 +50,7 @@ async function fixture(manifest: NativeExternalManifest) {
       }
       return {
         stdout: "",
-        stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`,
+        stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${signingTeam}\n`,
       };
     },
     spawn(file, args, env) {
@@ -77,11 +82,11 @@ async function fixture(manifest: NativeExternalManifest) {
 }
 
 describe("Catalog native apps", () => {
-  it.each(Object.keys(CATALOG_NATIVE_MANIFESTS) as CatalogNativeAppId[])(
-    "installs %s in a dedicated profile, blocks removal while running and removes cleanly",
-    async (id) => {
+  it.each(Object.values(CATALOG_NATIVE_MANIFESTS))(
+    "installs $id in a dedicated profile, blocks removal while running and removes cleanly",
+    async (manifest) => {
+      const { id } = manifest;
       expect(isNativeExternalAppId(id)).toBe(true);
-      const manifest = CATALOG_NATIVE_MANIFESTS[id];
       expect(manifest.systemAppNames).toEqual([]);
       expect(manifest.verifyGatekeeper).toBe(true);
       expect(manifest.teamId).toMatch(/^[A-Z0-9]{10}$/);
@@ -112,4 +117,66 @@ describe("Catalog native apps", () => {
       expect((await f.apps.remove(id)).installed).toBe(false);
     },
   );
+
+  const blood = CATALOG_NATIVE_MANIFESTS["blood-browser"];
+
+  it("refuses a Blood Browser bundle signed by another team", async () => {
+    await using f = await fixture(blood, "OTHERTEAM1");
+    await expect(f.apps.install(blood.id)).rejects.toThrow(/Developer ID/);
+    expect((await f.apps.status(blood.id)).installed).toBe(false);
+    expect(f.launches).toHaveLength(0);
+  });
+
+  it("refuses a different testing build with the same short version and signing team", async () => {
+    await using f = await fixture(blood, blood.teamId, "1");
+    await expect(f.apps.install(blood.id)).rejects.toThrow(/verification/);
+    expect((await f.apps.status(blood.id)).installed).toBe(false);
+  });
+
+  it("isolates Blood Browser layouts, preserves activation order and never inherits credentials", async () => {
+    expect(blood).toMatchObject({
+      minDarwinMajor: 24,
+      bundleId: "com.builder.blood-browser-local",
+      verifyGatekeeper: true,
+      systemAppNames: [],
+      urls: [
+        "https://github.com/BuilderIO/agent-native/releases/download/blood-browser-local-v0.1.14-test.2/Blood-Browser-Local-0.1.14-test.2-arm64.dmg",
+      ],
+    });
+    await using f = await fixture(blood);
+    const { id } = blood;
+    const data = NodePath.join(f.profile, "data");
+    const launch = blood.buildLaunch(f.profile, { PRIVATE_VALUE: "synthetic" }, undefined, [
+      "outside",
+    ]);
+    expect(launch.env).not.toHaveProperty("PRIVATE_VALUE");
+    expect(launch.env.BLOOD_STORE_MODS).toBe("");
+    await f.apps.install(id);
+    await f.apps.setMod(id, "arc-sidebar", true);
+    await f.apps.setMod(id, "chrome", true);
+    await f.apps.launch(id);
+    expect(f.launches[0]).toMatchObject({
+      args: [`--user-data-dir=${data}`],
+      env: { HOME: f.profile, BLOOD_STORE_PROFILE: data, BLOOD_STORE_MODS: "arc-sidebar,chrome" },
+    });
+    await expect(f.apps.setMod(id, "chrome", false)).rejects.toThrow(/Quit/);
+    f.quit();
+    await f.apps.setMod(id, "chrome", false);
+    await f.apps.launch(id);
+    expect(f.launches[1]?.env.BLOOD_STORE_MODS).toBe("arc-sidebar");
+    f.quit();
+    await f.apps.setMod(id, "arc-sidebar", false);
+    await f.apps.launch(id);
+    expect(f.launches[2]?.env.BLOOD_STORE_MODS).toBe("");
+  });
+
+  it("rejects a redirected Blood Browser profile before launch", async () => {
+    await using f = await fixture(blood);
+    await f.apps.install(blood.id);
+    const data = NodePath.join(f.profile, "data");
+    await NodeFSP.rename(data, data + ".original");
+    await NodeFSP.symlink(data + ".original", data);
+    await expect(f.apps.launch(blood.id)).rejects.toThrow(/real directories/);
+    expect(f.launches).toHaveLength(0);
+  });
 });

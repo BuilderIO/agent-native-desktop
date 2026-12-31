@@ -2676,3 +2676,7 @@ Cap · ../icons/hosted/cap.png, cap-1.webp, cap-2.webp
 Official Cap icon and made-up market recording screenshots captured by us in Cap (AGPL-3.0). Pinned official Apple silicon release: 0.7.1 (SHA-256 aceaec9f1fdcda7ab1a16574b58db0ce29ab90c64481c09263cd8c4fb9a07366, Apple Developer Team ID 47B7FCLL43). Downloaded directly from upstream when requested and not redistributed here. Official desktop builds require a paid license for commercial or work use. Not endorsed by Cap.
 https://cap.so/
 https://github.com/CapSoftware/Cap
+
+Blood Browser Local · ../icons/hosted/blood-browser.svg, blood-browser-{1,2}.webp and ../mod-promo/blood-browser-*
+Original icons and screenshots of our independent offline host and its two control layouts. Captured with sample data and the MIT-licensed Blood Browser engine v0.1.14.
+https://github.com/context-dot-dev/blood-browser
