@@ -73,7 +73,7 @@ The most common defect here is fixing only the path you tested.
 
 ## Taste
 
-Use the [internal docs index](docs/README.md#internals-in-reading-order) to find constraints relevant to your change. Review enforces the rules. Read only the sections you need before editing. Skip familiar guidance unless the change crosses a trust boundary.
+Consult the [internal docs](docs/README.md#internals) for unfamiliar constraints or when crossing a trust boundary.
 
 - Simplify and subtract first across code, scripts, and docs: delete dead paths and collapse duplicate layers before adding—if you aren't occasionally adding back ~10% of what you cut, you aren't cutting enough.
 - Fork customizations (Agent-Native shells, launchers, rails, sheets, settings, and headers on web, desktop, and mobile) must match T3 Code's native UX bar: reuse its primitives, tokens, typography, motion (`ReduceMotion.System`), and surfaces—never bare controls, hardcoded colors, duplicate or dead controls, competing swipe gestures over WebViews/ScrollViews, or mismatched surface edges (`shadcn/no-restyle` and `t3code/no-mobile-fork-parity-regressions` enforce this). Visually inspect rendered screenshots across dark/light and desktop/mobile form factors before shipping.
