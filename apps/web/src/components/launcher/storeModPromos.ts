@@ -728,6 +728,12 @@ const picks = [
   },
   { id: "photocraft-history", appId: "photocraft", name: msg("History wipe"), search: "history" },
   {
+    id: "photocraft-turbo",
+    appId: "photocraft",
+    name: sourcePackages["photocraft-turbo"].manifest.title,
+    search: "photocraft turbo",
+  },
+  {
     id: "photocraft-layer-names",
     appId: "photocraft",
     name: msg("Find and replace layer names"),
