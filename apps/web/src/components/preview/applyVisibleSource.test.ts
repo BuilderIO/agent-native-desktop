@@ -20,6 +20,7 @@ const host = vi.hoisted(() => ({
   tab: { url: "app" },
   source: vi.fn(),
   painted: vi.fn(),
+  framePainted: vi.fn(),
   capture: vi.fn(),
   note: vi.fn(),
   settle: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("~/state/entities", () => ({
 vi.mock("~/launcherThreadTabs", () => ({ useLauncherThreads: { getState: () => new Map() } }));
 vi.mock("../launcher/library", () => ({
   liveTab: () => host.tab,
+  framePainted: host.framePainted,
   tabGeneration: () => host.generation,
   visibleChatEditor: () => host.app,
   visibleSourceWorkspace: () => host.workspace,
@@ -98,6 +100,7 @@ beforeEach(() => {
     host.target = { appId: host.app };
     return true;
   });
+  host.framePainted.mockReturnValue(true);
   host.capture.mockResolvedValue(captured);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -186,6 +189,32 @@ it.each(["build", "paint", "capture", "new document"])(
     expect(await pending).toEqual({ applied: true, loaded: false });
     expect(host.source).toHaveBeenCalledTimes(2);
     expect(host.capture).toHaveBeenCalledTimes(phase === "build" || phase === "paint" ? 0 : 1);
+  },
+);
+
+it.each(["silent", "verified", "replaced"])(
+  "checks the packaged editor's paint receipt through capture (%s)",
+  async (state) => {
+    host.tab.url = "t3code://figcraft.artcraft.invalid/";
+    host.painted.mockImplementationOnce(async () => {
+      host.target = {
+        appId: host.app,
+        kind: "editor-frame",
+        url: host.tab.url,
+      } as typeof host.target;
+      return true;
+    });
+    host.framePainted.mockReturnValue(state !== "silent");
+    if (state === "replaced")
+      host.capture.mockImplementationOnce(async () => {
+        host.framePainted.mockReturnValue(false);
+        return captured;
+      });
+    const result = await apply();
+    expect(result).toMatchObject({ applied: true, loaded: state === "verified" });
+    expect(host.framePainted).toHaveBeenCalledWith(host.app, host.tab.url);
+    expect(host.capture).toHaveBeenCalledTimes(state === "silent" ? 0 : 1);
+    if (state !== "verified") expect(result).not.toHaveProperty("screenshot");
   },
 );
 
