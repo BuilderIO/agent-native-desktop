@@ -5,28 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  web:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [cadcraft, designcraft]
-    steps:
-      - run: |
-          set -euo pipefail
-          U=agent-native/upstream; git init -q $U; git -C $U config remote.origin.url https://github.com/BuilderIO/agent-native.git
-          git -C $U config remote.origin.promisor true; git -C $U config remote.origin.partialclonefilter blob:none
-          git -C $U sparse-checkout set --no-cone /mods/
-          git -C $U fetch -q --depth=1 --filter=blob:none origin 97c608d383b6a423b975016f5f67552e3f30407a; git -C $U checkout -q --detach FETCH_HEAD
-          rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
-          RUSTUP_TOOLCHAIN=1.100.0 bash $U/mods/build.sh ${{ matrix.app }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: ${{ matrix.app }}
-          path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
-          if-no-files-found: error
-          retention-days: 3
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -38,11 +16,12 @@ jobs:
       - run: |
           set -euo pipefail
           git init -q an; git -C an sparse-checkout set --no-cone /mods/
-          git -C an fetch -q --depth=1 --filter=blob:none https://github.com/BuilderIO/agent-native.git 97c608d383b6a423b975016f5f67552e3f30407a; git -C an config remote.origin.url https://github.com/BuilderIO/agent-native.git; git -C an config remote.origin.promisor true; git -C an checkout -q --detach FETCH_HEAD
+          git -C an fetch -q --depth=1 --filter=blob:none https://github.com/BuilderIO/agent-native.git f453716e137c3d2830eca3d49a4c13763463a946; git -C an config remote.origin.url https://github.com/BuilderIO/agent-native.git; git -C an config remote.origin.promisor true; git -C an checkout -q --detach FETCH_HEAD
           app=${{ matrix.app }}
           git -C an sparse-checkout add /packages/docs/public/mods/; rev=$(python3 -c "import json,sys; f=lambda o: [o] if isinstance(o,dict) and o.get('id')==sys.argv[1] and 'recipe' in o else [x for v in (o.values() if isinstance(o,dict) else o if isinstance(o,list) else []) for x in f(v)]; print(f(json.load(open('an/packages/docs/public/mods/index.json')))[0]['base'])" $app)
           git init -q src; git -C src fetch -q --depth=1 https://github.com/storytold/$app.git $rev
           GIT_LFS_SKIP_SMUDGE=1 git -C src checkout -q --detach FETCH_HEAD
+          if compgen -G "an/mods/$app/*-file-window.patch" >/dev/null; then git -C src apply ../an/mods/shared/001-file-window.patch; fi
           for p in an/mods/$app/[0-9]*.patch; do git -C src apply ../$p; done
           rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown; export RUSTUP_TOOLCHAIN=1.100.0
           cd src
