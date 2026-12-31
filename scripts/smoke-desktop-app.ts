@@ -232,7 +232,20 @@ try {
   await page.goto(applicationUrl, { timeout: STEP_TIMEOUT_MS });
   try {
     step = `finding "${THREAD_TITLE}" in the sidebar`;
-    await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
+    try {
+      await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
+    } catch (firstError) {
+      // The reload above can race backend startup: the renderer may fetch
+      // its thread list before the backend is ready and never refresh it.
+      // Measured 2026-12-31 (v0.2.2692 x64): backend ready 51s after window
+      // creation vs 5s on arm64, consuming the whole first wait. Reload
+      // once the backend had its chance and wait a full budget again; a
+      // genuinely missing thread still fails on the second wait.
+      if (!(firstError instanceof Error) || !/Timeout \d+ms exceeded/.test(firstError.message))
+        throw firstError;
+      await page.reload({ timeout: STEP_TIMEOUT_MS });
+      await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
+    }
     step = "opening the thread";
     await thread.click();
     const message = page.locator('[data-message-role="assistant"]', { hasText: THREAD_MESSAGE });
