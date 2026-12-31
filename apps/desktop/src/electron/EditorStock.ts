@@ -8,10 +8,29 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as Yauzl from "yauzl";
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 
-// Release CI writes stock.json beside a source-only app's production build: the pinned
-// version and revision it was built from and the sha256 of every file. The app opens that
-// build without a checkout only when the pin matches, and each served file must match its
-// hash. The writer and the reader live here so CI writes exactly what the app accepts.
+// Only older installs can need this archive. Never make it a source in the Get catalog.
+// The name alone isn't enough: a later upstream revision needs its own matching plugins.
+export type LegacyStockSpec = EditorSourceSpec & {
+  readonly stock?: { readonly url: string; readonly size: number; readonly sha256: string };
+};
+
+export function legacyStock(spec: EditorSourceSpec): LegacyStockSpec | undefined {
+  if (
+    spec.id !== "super-productivity" ||
+    spec.version !== "20.3.2" ||
+    spec.revision !== "6b023e11b87c2e5087950ac203eea941e4d79ade"
+  )
+    return;
+  return {
+    ...spec,
+    stock: {
+      url: "https://github.com/BuilderIO/agent-native-desktop/releases/download/stock-super-productivity-20.3.2-7719d27b2cad/super-productivity-20.3.2.zip",
+      size: 9151996,
+      sha256: "7719d27b2cad345fff4bd6e6b87dbc8c922a9ea2a30df7436ae85c89f47b5546",
+    },
+  };
+}
+
 export const stockManifestName = "stock.json";
 
 export interface StockManifest {
@@ -117,36 +136,6 @@ export function checkBundledStock(dir: string, pin: Pin) {
   return names.length;
 }
 
-// Compare the installed archive with the app's own list and every generated
-// asset, including UI, configuration, chunks and translations. stock.json
-// alone cannot detect files that were missing before it was written.
-export function checkBundledPlugins(workspace: string, installed: BundledStock) {
-  // The service also discovers plugins that aren't in BUNDLED_PLUGIN_PATHS.
-  const catalog = ["bundled-plugins.const.ts", "plugin.service.ts"]
-    .map((name) => NodeFS.readFileSync(NodePath.join(workspace, "src/app/plugins", name), "utf8"))
-    .join("\n");
-  const paths = Array.from(
-    catalog.matchAll(/['"](assets\/bundled-plugins\/[\w-]+)['"]/g),
-    (m) => m[1]!,
-  );
-  if (!paths.length) throw new Error("No bundled plugins found in the app catalog.");
-  for (const path of paths) {
-    const folder = NodePath.join(workspace, "src", path);
-    const files = NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true });
-    const required = new Set(["manifest.json", "plugin.js"]);
-    for (const file of files) {
-      if (file.isFile())
-        required.add(NodePath.relative(folder, NodePath.join(file.parentPath, file.name)));
-    }
-    for (const file of required) {
-      const name = path + "/" + file;
-      const bytes = NodeFS.readFileSync(NodePath.join(installed.dir, name));
-      if (!installed.verifyAsset(name, bytes)) throw new Error(`Missing plugin file: ${name}`);
-    }
-  }
-  return paths;
-}
-
 const maxEntries = 100_000;
 const maxUnpacked = 2 * 1024 ** 3;
 
@@ -221,14 +210,14 @@ export function createStockDownloads(root: string, fetchStock: Fetch = fetchStor
 
   // The copy for the current pin, or nothing. A copy of an earlier release is kept on
   // disk but never served for this one.
-  function resolve(spec: EditorSourceSpec): BundledStock | undefined {
+  function resolve(spec: LegacyStockSpec): BundledStock | undefined {
     const active = spec.stock && readActive(spec.id);
     if (!active || active.sha256 !== spec.stock?.sha256) return undefined;
     return readBundledStock(NodePath.join(appDir(spec.id), active.sha256), spec) ?? undefined;
   }
 
   async function install(
-    spec: EditorSourceSpec & { stock: NonNullable<EditorSourceSpec["stock"]> },
+    spec: EditorSourceSpec & { stock: NonNullable<LegacyStockSpec["stock"]> },
   ) {
     const pin = spec.stock;
     await NodeFSP.mkdir(appDir(spec.id), { recursive: true, mode: 0o700 });
@@ -308,7 +297,7 @@ export function createStockDownloads(root: string, fetchStock: Fetch = fetchStor
     },
     // Downloads and activates the pinned stock when it is not already in use. Returns
     // undefined when this release pins none. Concurrent Gets share one download.
-    async ensure(spec: EditorSourceSpec): Promise<BundledStock | undefined> {
+    async ensure(spec: LegacyStockSpec): Promise<BundledStock | undefined> {
       if (!spec.stock) return undefined;
       const ready = resolve(spec);
       if (ready) return ready;

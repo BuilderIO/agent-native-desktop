@@ -38,7 +38,7 @@ import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftC
 import {
   editorSourceById,
   isolatedSourceTabs,
-  releaseStockApps,
+  sourceFirstApps,
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
@@ -2233,7 +2233,7 @@ export async function acquireForMod(
   if (signal.aborted) return false;
   if (session.library.installed[app.id] && session.library.installed[app.id] !== previous)
     return true;
-  // Source-only apps without a published stock archive defer their first build to
+  // Source-only apps without an installed edition defer their first build to
   // ReviewedInstaller so mod Get runs one checksum-pinned build with no modal prompt.
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
 }
@@ -3304,17 +3304,15 @@ export async function acquire(
       return;
     }
     const sourceEditable = !nativeSource(app.id) && !rustPackage && canOpenSourceEdition(app);
-    // A verified production build ships with the release. Opening it needs no checkout;
-    // source setup waits until the user edits or adds a mod.
+    // Opening a verified local edition needs no checkout or download.
     const stockStatus =
       sourceEditable &&
       !modId &&
       // Get with optional extensions opens a website-backed editor right away, so its first
       // Open is a Get too.
       (action === "get" ||
-        (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
-        ? // Fetches the pinned release build when there is one. A failed download stops
-          // here with Retry: it never falls back to the website or to source setup.
+        (action === "open" && (!app.url || (!old && sourceFirstApps.has(app.id)))))
+        ? // Reuse the current edition when present, otherwise build from pinned source below.
           await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
             const category = installIssue(formatLauncherError(cause, ""), cause);
             if (category !== "download") {

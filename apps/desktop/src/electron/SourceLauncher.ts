@@ -20,7 +20,12 @@ import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts"
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import { savedAppsChanged } from "./savedAppsChange.ts";
-import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
+import {
+  createStockDownloads,
+  legacyStock,
+  readBundledStock,
+  type BundledStock,
+} from "./EditorStock.ts";
 import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
 import {
   PERSONAL_MODS_REPO,
@@ -1083,10 +1088,11 @@ export function createSourceLauncher(
       .finally(() => warned.delete(name));
   }
   const stockDownloads = createStockDownloads(NodePath.join(root, "editor-stock"));
-  // The pinned release stock fetched on Get, else a build shipped inside the app.
+  // Keep previously installed copies usable offline without downloading an app on Get.
   function releaseStock(id: string) {
     const spec = editorSourceById(id);
-    const fetched = spec && stockDownloads.resolve(spec);
+    const legacy = spec && legacyStock(spec);
+    const fetched = legacy && stockDownloads.resolve(legacy);
     return fetched ? { ...fetched, id: "stock" } : bundledStock(id);
   }
   const presentonRoot = NodePath.join(root, "presenton");
@@ -4607,13 +4613,9 @@ export function createSourceLauncher(
           }
           return withEditionUrl(status);
         }
-        case "editorStock": {
-          // Fetches the release build pinned for this app. A kept edition stays in use.
-          const spec = editorSourceById(id!);
-          if (spec?.stock && !(await editorEditions.activeDist(id!)))
-            await stockDownloads.ensure(spec);
+        case "editorStock":
+          // Probe only. A missing edition goes through editorInstall and the same builder as mods.
           return withEditionUrl(await editorEditions.status(id));
-        }
         case "editorPrepare":
           return prepareEditorSource();
         case "editorInstall": {
@@ -5809,15 +5811,19 @@ export function createSourceLauncher(
             reportFallback(editorSourceById(id)?.name ?? id);
             return undefined;
           }
+          const legacy = spec && active.version === spec.version && legacyStock(spec);
           return {
             dir: active.dir,
             id: active.id,
             ...(active.original && { original: true }),
             verifyAsset: active.verifyAsset,
-            // Older saved, original and Undo builds have no generated plugin files.
-            // Keep their code and edits, and fetch the matching stock only on demand.
-            ...(spec?.kind === "node-angular" && spec.stock && active.version === spec.version
-              ? { bundledPlugins: () => stockDownloads.ensure(spec) }
+            // Mods and Undo use the original's plugins, never ignored files from the draft.
+            ...(spec?.kind === "node-angular" && active.version === spec.version
+              ? {
+                  bundledPlugins: async () =>
+                    (await editions.originalPlugins(id)) ??
+                    (legacy ? stockDownloads.ensure(legacy) : undefined),
+                }
               : {}),
             handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
