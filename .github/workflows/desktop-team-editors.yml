@@ -151,6 +151,7 @@ jobs:
           export TZ=UTC LC_ALL=C
           find . -type f -exec touch -t 200001010000 {} +
           find . -type f -printf '%P\n' | sort | zip -q -X "$RUNNER_TEMP/${{ matrix.app }}.zip" -@
+          sha256sum "$RUNNER_TEMP/${{ matrix.app }}.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: editor-${{ matrix.app }}
