@@ -19,7 +19,7 @@ const page = async (u = url) => {
   await call("Page.navigate", { url: u }); if (u !== "about:blank") await ready();
   const docs = async () => { const r = await js(`window.${app}.uiInspect().then(r=>JSON.stringify(r.documents))`); return typeof r === "string" ? JSON.parse(r) : r; };
   const run = (id, p = {}) => js(`window.${app}.execute(${JSON.stringify(id)},${JSON.stringify(p)}).then(r=>JSON.stringify(r??null))`);
-  const kept = () => js(`(async()=>{const d=await new Promise((k,n)=>{const r=indexedDB.open("${app}-kept-work");r.onsuccess=()=>k(r.result);r.onerror=n});if(!d.objectStoreNames.length){d.close();return "[]"}const a=await new Promise(k=>{const r=d.transaction("work").objectStore("work").getAll();r.onsuccess=()=>k(r.result)});d.close();return JSON.stringify(a.map(x=>({about:x.about,bytes:x.bytes.length,tries:x.tries,page:x.page.slice(0,4)})))})()`);
+  const kept = () => js(`(async()=>{const d=await new Promise((k,n)=>{const r=indexedDB.open("${app}-kept-work");r.onsuccess=()=>k(r.result);r.onerror=n});if(!d.objectStoreNames.length){d.close();return "[]"}const a=await new Promise(k=>{const r=d.transaction("work").objectStore("work").getAll();r.onsuccess=()=>k(r.result)});d.close();return JSON.stringify(a.map(x=>({about:x.about,bytes:(x.bytes.size??x.bytes.length),tries:x.tries,page:x.page.slice(0,4)})))})()`);
   const shot = async (n) => { const r = await call("Page.captureScreenshot", { format: "jpeg", quality: 70 }); if (r.result) writeFileSync(join(out, `${app}-${n}.jpg`), Buffer.from(r.result.data, "base64")); };
   return { call, js, ready, docs, run, kept, shot, log, reload: async () => { await call("Page.reload"); await sleep(1000); await ready(); } };
 };
