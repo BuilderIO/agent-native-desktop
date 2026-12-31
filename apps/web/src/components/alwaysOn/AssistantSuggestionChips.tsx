@@ -56,7 +56,7 @@ export function AssistantSuggestionChips({
   const chips = assistantSuggestions(
     {
       connected: connectedServices(connections),
-      predicted,
+      predicted: predicted?.text ?? null,
       workflowDiscoveryAvailable: thread?.id === ALWAYS_ON_DEFAULT_THREAD_ID,
       ...lastExchange(messages),
     },
