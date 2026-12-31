@@ -14,7 +14,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get install -y -q bsdiff >/dev/null
-          gh run download 52895558831 -R $GITHUB_REPOSITORY -n gridcraft -D before
+          mkdir before; curl -sSfL -o g.zip https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2685/gridcraft.zip; unzip -qo g.zip -d before
           gh run download 52914977044 -R $GITHUB_REPOSITORY -n gridcraft -D fixed
           sha256sum before/*.wasm fixed/*.wasm; ls -la before fixed
           mkdir out; bsdiff before/*.wasm fixed/*.wasm out/wasm.bsdiff
