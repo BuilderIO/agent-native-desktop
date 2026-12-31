@@ -18,6 +18,16 @@ export interface CreateHyperFramesOptions {
   readonly activeFrontendDist?: () => Promise<HyperFramesFrontendEdition | undefined>;
 }
 
+// Studio downloads Capture as a same-origin blob. Use the normal staged save
+// dialog, restricted to Studio's timestamped PNGs, never arbitrary guest files.
+function allowBlobExport(name: string, mime: string) {
+  return mime === "image/png" && /^[^/\\\p{Cc}\p{Bidi_Control}]+-\d+-\d{3}s\.png$/u.test(name);
+}
+
+function studioGuest(storage: string) {
+  return { storage, headers: {}, allowBlobExport };
+}
+
 export function createHyperFrames(root: string, options?: CreateHyperFramesOptions) {
   return createAppTab({
     id: "hyperframes",
@@ -25,7 +35,8 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
       const server = await startStudio(root, signal);
       try {
         const edition = await options?.activeFrontendDist?.();
-        if (!edition) return server;
+        const stock = { ...server, guest: studioGuest(NodePath.join(root, "studio-web")) };
+        if (!edition) return stock;
         signal.throwIfAborted();
         // Draft code runs in a disposable session, away from the saved app.
         const storage = NodePath.join(root, "web");
@@ -41,13 +52,13 @@ export function createHyperFrames(root: string, options?: CreateHyperFramesOptio
           options?.onFallback?.();
           return undefined;
         });
-        if (!gateway) return server;
+        if (!gateway) return stock;
         if (signal.aborted) {
           await gateway.close();
           signal.throwIfAborted();
         }
         return {
-          ...(edition.preview ? {} : { guest: { storage, headers: {} } }),
+          ...(edition.preview ? {} : { guest: studioGuest(storage) }),
           origin: gateway.origin,
           url: gateway.url,
           version: edition.version ?? server.version,

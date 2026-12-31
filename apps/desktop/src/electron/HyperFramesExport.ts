@@ -37,12 +37,17 @@ function toolsDirectory(runtime: string) {
   return NodePath.join(runtime, `export-${browser.version}-${ffmpegVersion}`);
 }
 
-export function exportEnvironment(runtime: string) {
-  const destination = toolsDirectory(runtime);
+function toolPaths(destination: string) {
   return {
     HYPERFRAMES_BROWSER_PATH: NodePath.join(destination, shell, "chrome-headless-shell"),
     HYPERFRAMES_FFMPEG_PATH: NodePath.join(destination, "ffmpeg"),
     HYPERFRAMES_FFPROBE_PATH: NodePath.join(destination, "ffprobe"),
+  };
+}
+
+export function exportEnvironment(runtime: string) {
+  return {
+    ...toolPaths(toolsDirectory(runtime)),
     // HyperFrames' macOS Seatbelt mode uses a single process and a DevTools pipe.
     CODEX_SANDBOX: "seatbelt",
   };
@@ -61,8 +66,21 @@ export async function prepareRenderServer(runtime: string, signal: AbortSignal) 
   await NodeFSP.rename(temp, file);
 }
 
-async function exportToolsReady(runtime: string) {
-  return (await NodeFSP.lstat(toolsDirectory(runtime)).catch(() => undefined))?.isDirectory();
+function toolsReady(directory: string) {
+  return checkTools(directory).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function checkTools(directory: string) {
+  if (!(await NodeFSP.lstat(directory)).isDirectory())
+    throw new Error("Invalid Studio tools directory.");
+  for (const path of Object.values(toolPaths(directory))) {
+    const stat = await NodeFSP.lstat(path);
+    if (!stat.isFile() || !stat.size) throw new Error("Invalid Studio export tool.");
+    await NodeFSP.access(path, NodeFSP.constants.X_OK);
+  }
 }
 
 // Keep tools leased between renders, including while another Desktop version is open.
@@ -112,27 +130,30 @@ export async function installExportTools(runtime: string, signal: AbortSignal) {
 async function downloadTools(runtime: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const destination = toolsDirectory(runtime);
-  if (await exportToolsReady(runtime)) return;
+  if (await toolsReady(destination)) return;
   const { bavail, bsize } = await NodeFSP.statfs(runtime);
   if (bavail * bsize < 600_000_000) throw new Error("Free 600 MB to install Studio export tools.");
-  const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".export-"));
-  try {
-    const archive = NodePath.join(stage, "archive");
-    await unpackPinnedTool(
-      stage,
-      { ...browser, title: "Chrome Headless Shell", hash: browser.sha256 },
-      [shell],
-      signal,
-    );
-    await NodeFSP.unlink(archive);
-    await unpackPinnedTool(stage, media, ["ffmpeg", "ffprobe"], signal);
-    await NodeFSP.unlink(archive);
-    for (const tool of [NodePath.join(shell, "chrome-headless-shell"), "ffmpeg", "ffprobe"]) {
-      await NodeFSP.access(NodePath.join(stage, tool), NodeFSP.constants.X_OK);
-    }
-    signal.throwIfAborted();
-    await NodeFSP.rename(stage, destination);
-  } finally {
-    await NodeFSP.rm(stage, { recursive: true, force: true });
-  }
+  await using work = await NodeFSP.mkdtempDisposable(NodePath.join(runtime, ".export-"));
+  const stage = NodePath.join(work.path, "ready");
+  await NodeFSP.mkdir(stage);
+  const archive = NodePath.join(stage, "archive");
+  await unpackPinnedTool(
+    stage,
+    { ...browser, title: "Chrome Headless Shell", hash: browser.sha256 },
+    [shell],
+    signal,
+  );
+  await NodeFSP.unlink(archive);
+  await unpackPinnedTool(stage, media, ["ffmpeg", "ffprobe"], signal);
+  await NodeFSP.unlink(archive);
+  await checkTools(stage);
+  signal.throwIfAborted();
+  // Leave the old bundle untouched until both verified archives have been extracted.
+  if (await toolsReady(destination)) return;
+  await NodeFSP.rename(destination, NodePath.join(work.path, "incomplete")).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    },
+  );
+  await NodeFSP.rename(stage, destination);
 }

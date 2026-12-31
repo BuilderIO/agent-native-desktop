@@ -492,7 +492,15 @@ it.each(["hyperframes", "plannotator", "opencode"])(
         NodePath.join(dist, "chunk-F76CP67F.js"),
         "function createFileServer(options) { return { url: `http://localhost:${boundPort}` }; }",
       );
-      await NodeFSP.mkdir(NodePath.dirname(exportEnvironment(runtime).HYPERFRAMES_FFMPEG_PATH));
+      const tools = exportEnvironment(runtime);
+      for (const file of [
+        tools.HYPERFRAMES_BROWSER_PATH,
+        tools.HYPERFRAMES_FFMPEG_PATH,
+        tools.HYPERFRAMES_FFPROBE_PATH,
+      ]) {
+        await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+        await NodeFSP.writeFile(file, "tool", { mode: 0o755 });
+      }
       expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({ version });
       expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
         cancelled: false,

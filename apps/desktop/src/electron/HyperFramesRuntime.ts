@@ -13,6 +13,7 @@ import {
   prepareRenderServer,
   retainExportTools,
 } from "./HyperFramesExport.ts";
+import { prepareCompositions } from "./HyperFramesCompositions.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
@@ -72,7 +73,7 @@ async function install(root: string, signal: AbortSignal, beforePublish?: () => 
       if (beforePublish || signal.aborted) throw error;
       return { runtime, tools: undefined };
     }
-    if (beforePublish) await runStep("export tools", () => installExportTools(runtime, signal));
+    await runStep("export tools", () => installExportTools(runtime, signal));
     return { runtime, tools: exportEnvironment(runtime) };
   }
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
@@ -163,9 +164,10 @@ export async function startStudio(base: string, signal: AbortSignal) {
     root,
     AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
   );
-  const { home, tmp, project, editorPort, renderPort, initialRelease } = await runStep(
+  const { home, tmp, project, editorPort, renderPort, release } = await runStep(
     "start",
     async () => {
+      await prepareCompositions(runtime, signal);
       const home = await directory(NodePath.join(root, "profile"));
       const tmp = await directory(NodePath.join(home, "tmp"));
       const project = await directory(NodePath.join(root, "project"));
@@ -185,13 +187,11 @@ export async function startStudio(base: string, signal: AbortSignal) {
       }
       const { editorPort, renderPort } = await studioPorts();
       signal.throwIfAborted();
-      const initialRelease = tools
-        ? await retainExportTools(runtime).catch(() => undefined)
-        : undefined;
-      return { home, tmp, project, editorPort, renderPort, initialRelease };
+      const release = tools ? await retainExportTools(runtime).catch(() => undefined) : undefined;
+      return { home, tmp, project, editorPort, renderPort, release };
     },
   );
-  let release = initialRelease;
+
   const child = NodeChildProcess.spawn(
     "/usr/bin/sandbox-exec",
     [
@@ -203,8 +203,14 @@ export async function startStudio(base: string, signal: AbortSignal) {
       "HOME=" + home,
       "-D",
       "RENDER=localhost:" + renderPort,
+      "-D",
+      "EDITOR=localhost:" + editorPort,
       "-p",
-      tools ? policy + '\n(allow network-outbound (remote tcp (param "RENDER")))' : policy,
+      // Capture loads previews from Studio itself. Video export uses the producer's separate port.
+      tools
+        ? policy +
+          '\n(allow network-outbound (remote tcp (param "RENDER")) (remote tcp (param "EDITOR")))'
+        : policy,
       NodePath.join(runtime, "bin/node"),
       NodePath.join(runtime, cli),
       "preview",
@@ -262,20 +268,14 @@ export async function startStudio(base: string, signal: AbortSignal) {
     return stderrTruncated ? `${text}…` : text;
   };
   const lines = NodeReadline.createInterface({ input: child.stdout });
-  const setup = new AbortController();
-  let pending: Promise<void> | undefined;
   const exited = new Promise<void>((resolve) => {
     child.once("error", () => resolve());
     child.once("exit", () => resolve());
   }).finally(async () => {
     lines.close();
-    setup.abort();
-    await pending;
     await release?.();
   });
   async function stop() {
-    setup.abort();
-    await pending;
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill("SIGTERM");
     // oxlint-disable-next-line effecttsgo/global-timers -- Force only the owned foreground process after its graceful shutdown window.
@@ -306,17 +306,6 @@ export async function startStudio(base: string, signal: AbortSignal) {
       projects[0]?.id !== "project"
     )
       throw new Error("Unexpected Studio project.");
-    if (tools) {
-      // Studio retries missing binaries on each export. Hold the lease once they arrive.
-      pending = installExportTools(
-        runtime,
-        AbortSignal.any([signal, setup.signal, AbortSignal.timeout(setupTimeoutMs)]),
-      )
-        .then(async () => {
-          release ??= await retainExportTools(runtime);
-        })
-        .catch(() => {});
-    }
     return { ...target, version, exited, stop };
   } catch (error) {
     await stop();
