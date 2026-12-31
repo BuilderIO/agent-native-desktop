@@ -162,9 +162,10 @@ it("detaches cleanly", async () => {
   expect(frame.dataset.unsavedChanges).toBeUndefined();
 });
 
-it("tells an editor with unsaved work to drop its copies, and waits for it", async () => {
+const keepsCopies = ["cadcraft", "deckcraft", "designcraft", "gridcraft"];
+it.each(keepsCopies)("tells %s to drop its copies, and waits for it", async (id) => {
   const { host, frame, flush, reply, postMessage, askedIds } = setup();
-  frame.dataset.editorId = "deckcraft";
+  frame.dataset.editorId = id;
   const discard = (value = true) => {
     const pending: Promise<void>[] = [];
     host.dispatchEvent(
