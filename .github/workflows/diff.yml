@@ -8,20 +8,24 @@ permissions:
 jobs:
   diff:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        app: [cadcraft, designcraft]
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
+          APP: ${{ matrix.app }}
         run: |
           sudo apt-get install -y -q bsdiff >/dev/null
-          mkdir before; curl -sSfL -o g.zip https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2685/gridcraft.zip; unzip -qo g.zip -d before
-          gh run download 52914977044 -R $GITHUB_REPOSITORY -n gridcraft -D fixed
-          sha256sum before/*.wasm fixed/*.wasm; ls -la before fixed
+          mkdir before; curl -sSfL -o g.zip https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2685/$APP.zip; unzip -qo g.zip -d before
+          gh run download 52916033046 -R $GITHUB_REPOSITORY -n $APP -D fixed
+          sha256sum before/*.wasm fixed/*.wasm
           mkdir out; bsdiff before/*.wasm fixed/*.wasm out/wasm.bsdiff
           for f in fixed/*; do case $f in *.wasm) ;; *) cp -r $f out/;; esac; done
           ls -la out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: diff
+          name: diff-${{ matrix.app }}
           path: out
           retention-days: 3
