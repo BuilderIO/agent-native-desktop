@@ -12,7 +12,7 @@ const scriptFor = (app: string) =>
   );
 
 it("names an EffectCraft project without a prompt and never reuses the open project's name", () => {
-  const win = { parent: {} } as { parent: object; prompt: (m: string, d: string) => string | null };
+  const win = { parent: {}, open: () => null, prompt: (_m: string, _d: string) => "" };
   NodeVM.runInNewContext(scriptFor("effectcraft").replace(/^<script>|<\/script>$/g, ""), {
     window: win,
   });
@@ -29,12 +29,13 @@ it("names an EffectCraft project without a prompt and never reuses the open proj
     new RegExp(`^Intro copy ${stamp}\\.ecprojx$`),
   );
   expect(win.prompt("Another question", "x")).toBeNull();
-  expect(scriptFor("deckcraft")).toBe("");
+  expect(scriptFor("deckcraft")).not.toContain("window.prompt");
 });
 
 it.each(["filmcraft", "solidcraft"])("lets %s open files with an ordinary file field", (app) => {
   const run = (framed: boolean) => {
     const win: Record<string, unknown> = {
+      open: () => null,
       showOpenFilePicker: () => {},
       showSaveFilePicker: () => {},
     };
@@ -42,7 +43,7 @@ it.each(["filmcraft", "solidcraft"])("lets %s open files with an ordinary file f
     NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), { window: win });
     return Object.keys(win);
   };
-  expect(run(true)).toEqual(["showSaveFilePicker", "parent"]);
+  expect(run(true)).toEqual(["open", "showSaveFilePicker", "parent"]);
   expect(run(false)).toContain("showOpenFilePicker");
 });
 
@@ -56,5 +57,29 @@ it.each(["filmcraft", "solidcraft"])(
     expect(editorDialogsScript(url, cached, origin)).toBe(scriptFor(id));
     url.pathname = "/other.html";
     expect(editorDialogsScript(url, cached, origin)).toBe("");
+  },
+);
+
+it.each(["filmcraft", "pdfcraft", "mailcraft", "photocraft", "figcraft"])(
+  "routes %s's Discord popup through Desktop's frame navigation handler",
+  (id) => {
+    const calls: unknown[][] = [];
+    const win = {
+      parent: {},
+      open: (...args: unknown[]) => {
+        calls.push(args);
+        return null;
+      },
+    };
+    NodeVM.runInNewContext(scriptFor(id).replace(/^<script>|<\/script>$/g, ""), { window: win });
+    const invite = "https://discord.gg/artcraft";
+    win.open(invite, "_blank");
+    win.open(invite + "-other", "_blank");
+    win.open("", "_blank");
+    expect(calls).toEqual([
+      [invite, "_self"],
+      [invite + "-other", "_blank"],
+      ["", "_blank"],
+    ]);
   },
 );
