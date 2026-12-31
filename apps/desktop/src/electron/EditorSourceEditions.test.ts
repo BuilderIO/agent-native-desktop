@@ -3097,6 +3097,7 @@ it("registers managed PdfCraft 0.23.2 rust-trunk source spec and enforces editab
   expect(spec.wasmBindgen).toBe("0.2.129");
   expect(spec.minRustMinor).toBe(95);
   expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
+  expect(spec.i18nRevision).toBe("866aff71dd63d8369eb100b9c432b5af1400c22a");
   expect(spec.canvasId).toBe("pdfcraft");
 
   const allowedPatch = [
@@ -7873,6 +7874,9 @@ echo "worker" > "$dist/worker.js"
   );
   const source = NodePath.join(tmp.path, "upstream");
   const revision = await makeFixtureRepo(source, {
+    NOTICE: "EffectCraft notices\n",
+    "LICENSE-MIT": "Editor license\n",
+    "ATTRIBUTION.md": "Editor credits\n",
     "Cargo.toml": "[workspace]\n",
     "Cargo.lock": "version = 4\n",
     "crates/export/Cargo.toml": "[package]\n",
@@ -7880,7 +7884,11 @@ echo "worker" > "$dist/worker.js"
     "crates/ui-egui/src/lib.rs": 'pub const TITLE: &str = "Original";\n',
   });
   const fontsSource = NodePath.join(tmp.path, "fonts");
-  const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts\n" });
+  const fontsRevision = await makeFixtureRepo(fontsSource, {
+    "ATTRIBUTION.md": "Font credits\n",
+    "LICENSE-MIT": "Font license\n",
+    "fonts/example/OFL.txt": "Example font terms\n",
+  });
   const mgr = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
     resolveSpec: () => ({ ...spec, source, revision, fontsSource, fontsRevision }),
     env: { PATH: toolPath },
@@ -7893,6 +7901,16 @@ echo "worker" > "$dist/worker.js"
     'pub const TITLE: &str = "Modified";\n',
   );
   const preview = await mgr.preview(spec.id, await mgr.diff(spec.id));
+  for (const [name, expected] of [
+    ["NOTICE", "EffectCraft notices\n"],
+    ["LICENSE-MIT", "Editor license\n"],
+    ["ATTRIBUTION.md", "Editor credits\n"],
+    ["font-notices/LICENSE-MIT", "Font license\n"],
+    ["font-notices/ATTRIBUTION.md", "Font credits\n"],
+    ["font-notices/fonts/example/OFL.txt", "Example font terms\n"],
+  ] as const) {
+    expect(await NodeFSP.readFile(NodePath.join(preview.distDir, name), "utf8")).toBe(expected);
+  }
   expect(await NodeFSP.readFile(NodePath.join(preview.distDir, "worker.js"), "utf8")).toBe(
     "worker\n",
   );

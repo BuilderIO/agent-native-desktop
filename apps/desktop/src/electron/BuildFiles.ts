@@ -5,7 +5,7 @@ import { disk } from "./EditionFs.ts";
 
 /** Downloaded tools, their caches and build scratch folders, which live beside the built apps. */
 const TOOL_ENTRY =
-  /^(tool-.+|cargo-home|rustup-home|electron-cache|electron-builder-cache|fonts|home|tmp)$/;
+  /^(tool-.+|cargo-home|rustup-home|electron-cache|electron-builder-cache|fonts|craft-i18n|home|tmp)$/;
 
 async function entries(dir: string): Promise<string[]> {
   try {
