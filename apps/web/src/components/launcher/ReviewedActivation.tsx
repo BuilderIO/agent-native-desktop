@@ -21,7 +21,7 @@ export function ReviewedActivation({
   // Remounts the tab on its saved build. The frame reopens at the page the guest last reported.
   onReload?: () => void;
   // Shows Reopen on the tab itself while the Mods drawer, which has its own, is closed.
-  notice?: boolean | "inline";
+  notice?: boolean;
 }) {
   const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId, "writes"));
   // Local web hosts apply reversible changes in place. Startup hooks and
@@ -59,14 +59,11 @@ export function ReviewedActivation({
       )}
       {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
       {notice && appId !== "t3" && (
-        <div
-          className={
-            notice === "inline"
-              ? "flex shrink-0 justify-center px-4 [&>div:not(:empty)]:my-2"
-              : "pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4"
-          }
-        >
-          <div className="pointer-events-auto w-full max-w-md rounded-lg shadow-xl ring-1 ring-border empty:hidden">
+        <div className="flex shrink-0 justify-center px-4 [&>div:not(:empty)]:my-2">
+          <div
+            data-mod-notice=""
+            className="w-full max-w-md rounded-lg bg-popover shadow-sm ring-1 ring-border empty:hidden"
+          >
             <ModReopenNotice appId={appId} />
           </div>
         </div>

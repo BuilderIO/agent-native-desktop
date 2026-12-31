@@ -913,9 +913,8 @@ export function LauncherSurface({
                 downloads,
               } = guestTab;
               const showingMods = embeddedMods?.app.id === app.id;
-              // Electron draws a native app view above the DOM. Give the notice its own row
-              // so the measured guest bounds start below the Reopen button.
-              const inlineReopen = isAppTab(app.id) && !!pendingMods?.size && !drawer;
+              // Reserve the notice's full height above both native views and embedded menus.
+              const inlineReopen = !!pendingMods?.size && !drawer;
               return (
                 <div
                   key={app.id}
@@ -933,7 +932,7 @@ export function LauncherSurface({
                       appId={app.id}
                       pending={pendingMods}
                       onReload={() => void reloadEdition(app.id, pendingMods)}
-                      notice={inlineReopen ? "inline" : !drawer}
+                      notice={inlineReopen}
                     />
                   ) : null}
                   <div
