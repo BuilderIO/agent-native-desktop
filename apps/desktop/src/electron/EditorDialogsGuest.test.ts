@@ -45,3 +45,16 @@ it.each(["filmcraft", "solidcraft"])("lets %s open files with an ordinary file f
   expect(run(true)).toEqual(["showSaveFilePicker", "parent"]);
   expect(run(false)).toContain("showOpenFilePicker");
 });
+
+it.each(["filmcraft", "solidcraft"])(
+  "keeps the file field fallback when %s reopens a cached archive after a Desktop update",
+  (id) => {
+    const cached = { version: "older", sha256: "previous" };
+    const url = new URL(`t3code://${id}.artcraft.invalid/?control`);
+    expect(editorDialogsScript(url, cached, origin)).toBe(scriptFor(id));
+    url.search = "";
+    expect(editorDialogsScript(url, cached, origin)).toBe(scriptFor(id));
+    url.pathname = "/other.html";
+    expect(editorDialogsScript(url, cached, origin)).toBe("");
+  },
+);
