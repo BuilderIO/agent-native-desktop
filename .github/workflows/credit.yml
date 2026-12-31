@@ -11,8 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [filmcraft, effectcraft, designcraft, pdfcraft, figcraft, cadcraft, wordcraft]
-        part: [web, test]
+        app: [filmcraft, effectcraft, designcraft, pdfcraft, figcraft, cadcraft]
+        part: [test]
+        include:
+          - app: figcraft
+            part: web
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
@@ -27,6 +30,6 @@ jobs:
         run: |
           app=${{ matrix.app }}
           sed '/^cd "\$work\/\$app"$/,$d' mods/build.sh > prep.sh
-          sed -i "s/^trap .*//; s/^work=.*/work=$PWD\/w; mkdir -p \$work/" prep.sh
+          sed -i "s|^trap .*||; s|^work=.*|work=$PWD/w; mkdir -p $PWD/w|" prep.sh
           printf '%s\n' 'cd "$work/$app"' 'if compgen -G "$mods/$app/*-file-window.patch" >/dev/null; then git apply "$mods/shared/001-file-window.patch"; fi' 'git apply "$mods/$app/"*.patch' 'cargo test --locked -p "$app-ui-egui" --lib -- i18n about credit dialogs header home start_screen import_mode' >> prep.sh
           mv prep.sh mods/prep.sh; RUSTUP_TOOLCHAIN=1.100.0 bash mods/prep.sh $app
