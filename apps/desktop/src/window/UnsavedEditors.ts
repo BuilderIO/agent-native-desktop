@@ -16,6 +16,7 @@ import type {
   MouseInputEvent,
   WebContents,
   WebContentsView,
+  WebFrameMain,
 } from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
@@ -243,6 +244,36 @@ export function noteEditorInput(window: BrowserWindow) {
   edits += 1;
 }
 
+// Paste, IME and programmatic insertion can produce trusted text input without a keydown.
+// Keep only its time inside the guest. Reading on leave also covers a tab that lost focus.
+const autosaving = new WeakSet<WebFrameMain>();
+export function watchTextAutosave(frame: WebFrameMain, selector: string) {
+  autosaving.add(frame);
+  void frame
+    .executeJavaScript(`
+    window.addEventListener("input", event => {
+      if (event.isTrusted && event.target?.matches?.(${JSON.stringify(selector)}))
+        window.__anLastTextEdit = Date.now();
+    }, true);
+  `)
+    .catch(() => undefined);
+}
+
+async function autosaveUntil(frames: readonly WebFrameMain[], deadline: number) {
+  const times = await Promise.all(
+    frames
+      .filter((frame) => autosaving.has(frame))
+      .map((frame) => ask(frame, "window.__anLastTextEdit", remainingFor(deadline))),
+  );
+  const now = currentTime();
+  let until = 0;
+  for (const time of times) {
+    if (typeof time === "number" && time > 0 && time <= now)
+      until = Math.max(until, time + QUIT_SETTLE_AFTER_INPUT_MS);
+  }
+  return until;
+}
+
 /** Tracks an embedded webview guest receiving keyboard focus so quit can blur and restore it. */
 export function noteFocusedGuest(window: BrowserWindow, contents: WebContents) {
   focusedGuests.set(window, contents);
@@ -265,7 +296,11 @@ export function setUnsavedEditorsDeps(next: UnsavedEditorsDeps | undefined) {
 }
 
 /** The page's answer, or null when it fails or takes too long. */
-async function ask(contents: WebContents, script: string, timeoutMs = QUIT_QUERY_TIMEOUT_MS) {
+async function ask(
+  contents: WebContents | WebFrameMain,
+  script: string,
+  timeoutMs = QUIT_QUERY_TIMEOUT_MS,
+) {
   if (timeoutMs <= 0 || typeof contents.executeJavaScript !== "function") return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -568,7 +603,17 @@ async function runConfirmDiscardUnsavedEditors(
         lastInput > 0 && triggeredBlurSave && blurWithinWindow
           ? now + QUIT_SETTLE_AFTER_INPUT_MS
           : 0;
-      settleUntil = Math.max(settleUntil, inputTarget, blurTarget);
+      if (window.isDestroyed() || window.webContents.isDestroyed?.()) continue;
+      const frames = [...(window.webContents.mainFrame?.frames ?? [])];
+      for (const [contents, owner] of views) {
+        if (owner.window === window && !contents.isDestroyed?.()) frames.push(contents.mainFrame);
+      }
+      settleUntil = Math.max(
+        settleUntil,
+        inputTarget,
+        blurTarget,
+        await autosaveUntil(frames, totalDeadline),
+      );
     }
 
     const waitMs = Math.min(settleUntil, totalDeadline) - currentTime();
@@ -658,7 +703,14 @@ async function runConfirmCloseUnsavedViews(
       action !== "flush" && lastInput > 0 && triggeredBlurSave
         ? now + QUIT_SETTLE_AFTER_INPUT_MS
         : 0;
-    const waitMs = Math.min(Math.max(inputTarget, blurTarget), totalDeadline) - now;
+    const autosaveTarget = await autosaveUntil(
+      live
+        .filter(({ contents }) => !contents.isDestroyed?.())
+        .map(({ contents }) => contents.mainFrame),
+      totalDeadline,
+    );
+    const waitMs =
+      Math.min(Math.max(inputTarget, blurTarget, autosaveTarget), totalDeadline) - currentTime();
     if (waitMs > 0) await sleep(waitMs);
 
     editors = await probeViews(live, totalDeadline);

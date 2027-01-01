@@ -25,7 +25,11 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { registerWorkspaceGuest } from "../window/WorkspaceAppClose.ts";
 import { setQuitConfirmation } from "./QuitConfirmation.ts";
-import { setUnsavedEditorsDeps, watchUnsavedEditors } from "../window/UnsavedEditors.ts";
+import {
+  isConfirmingUnsavedEditors,
+  setUnsavedEditorsDeps,
+  watchUnsavedEditors,
+} from "../window/UnsavedEditors.ts";
 
 const { getAllWindows } = vi.hoisted(() => ({ getAllWindows: vi.fn() }));
 vi.mock("electron", () => ({ BrowserWindow: { getAllWindows } }));
@@ -400,13 +404,17 @@ describe("DesktopLifecycle", () => {
             listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
 
           quit();
-          for (let turn = 0; turn < 20; turn++) yield* Effect.promise(() => Promise.resolve());
+          yield* Effect.promise(() =>
+            vi.waitFor(() => {
+              assert.equal(asked, 1);
+              assert.isFalse(isConfirmingUnsavedEditors());
+            }),
+          );
           assert.deepEqual(events, ["prevent"]);
           assert.isFalse(yield* Ref.get(state.quitting));
 
           quit();
-          for (let turn = 0; turn < 20; turn++) yield* Effect.promise(() => Promise.resolve());
-          yield* Effect.yieldNow;
+          yield* Effect.promise(() => vi.waitFor(() => assert.include(events, "destroy")));
           assert.equal(asked, 2);
           assert.isTrue(yield* Ref.get(state.quitting));
           assert.include(events, "destroy");

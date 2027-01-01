@@ -28,6 +28,7 @@ import {
   noteFocusedGuest,
   noteWindowInput,
   watchUnsavedEditors,
+  watchTextAutosave,
 } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
 import {
@@ -104,6 +105,7 @@ import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
 import {
   posthogRequestGate,
   presentonRequestGate,
+  PRODUCTIVITY_GUEST_HOST,
   productivityRequestGate,
 } from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
@@ -1598,6 +1600,8 @@ export const make = Effect.gen(function* () {
           !isSameOriginRendererNavigation({ applicationUrl, navigationUrl: frame.parent.url })
         )
           return;
+        if (URL.parse(frame.url)?.host === PRODUCTIVITY_GUEST_HOST)
+          watchTextAutosave(frame, "reflection-note textarea");
         const script = excalidrawGuestScript(
           getDesktopOrigin(environment.isDevelopment),
           frame.url,
