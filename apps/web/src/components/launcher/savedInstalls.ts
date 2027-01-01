@@ -195,6 +195,18 @@ function expired({ createdAt }: SavedInstall, now: number) {
   return age < 0 || age > LIFETIME_MS;
 }
 
+/** A saved Get may still be waiting for its chat and revision check on restart. */
+export function hasPendingModInstall(appId: string, modId: string, now: number) {
+  return savedInstalls().some(
+    (row) =>
+      row.appId === appId &&
+      row.modId === modId &&
+      !row.ended &&
+      !!row.revision &&
+      !expired(row, now),
+  );
+}
+
 /** True for a continued Get whose time ran out while it waited. Ask before each new step. */
 export function expireInstall(held: HeldInstall | undefined) {
   if (!held?.record.resumes || !expired(held.record, Date.now())) return false;

@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -19,6 +20,7 @@ import {
   observe,
   type InstallerItem,
 } from "./modJobs";
+import { forgetSavedInstall, writeSavedInstall } from "./savedInstalls";
 
 const item = (over: Partial<InstallerItem> & { id: string }): InstallerItem => ({
   appId: over.id.split(":")[0] ?? "app",
@@ -379,6 +381,52 @@ describe("mod jobs", () => {
     expect(createModJobStore(storage).get(job.id)?.attemptStartedAt).toBe(retry?.updatedAt);
     restored.observe({ busy: false, items: [{ ...row, phase: "installed", installed: true }] });
     expect(restored.list()).toMatchObject([{ id: job.id, status: "succeeded", thread }]);
+  });
+
+  it("keeps a queued job for the saved Get that continues it after a restart", () => {
+    vi.useFakeTimers({ now: 10_000_000 });
+    vi.stubGlobal("localStorage", memory());
+    try {
+      const storage = memory();
+      const row = item({ id: "photocraft:sample", name: "History wipe" });
+      const job = createModJobStore(storage).begin([row.id], [row])!;
+      const saved = {
+        id: "queued",
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make("fixture"),
+        appId: row.appId,
+        modId: row.id,
+        name: row.name,
+        createdAt: job.createdAt,
+        resumes: 0,
+        revision: "fixture",
+      };
+      writeSavedInstall(saved);
+      const restarted = createModJobStore(storage);
+      restarted.observe({ busy: false, items: [row] });
+      expect(restarted.get(job.id)?.status).toBe("running");
+      expect(restarted.begin([row.id], [row])?.id).toBe(job.id);
+      // The resumed job must still respond to cancellation.
+      restarted.observe({ busy: false, items: [{ ...row, phase: "cancelled" }] });
+      expect(restarted.get(job.id)?.status).toBe("cancelled");
+
+      for (const record of [
+        { ...saved, revision: undefined },
+        { ...saved, createdAt: saved.createdAt - 61 * 60_000 },
+        { ...saved, createdAt: saved.createdAt + 60_000 },
+      ]) {
+        writeSavedInstall(record);
+        const disk = memory();
+        const pending = createModJobStore(disk).begin([row.id], [row])!;
+        const reopened = createModJobStore(disk);
+        reopened.observe({ busy: false, items: [row] });
+        expect(reopened.get(pending.id)?.status).toBe("cancelled");
+      }
+    } finally {
+      forgetSavedInstall("queued");
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("classifies installer messages and falls back to unknown", () => {
