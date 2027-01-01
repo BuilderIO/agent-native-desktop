@@ -48,6 +48,10 @@ Apply the host policy, environment opt-outs and saved telemetry level before del
   closed code of the tool failure they follow. With no install to count, the machine dedupes
   instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
   reports of a problem count machines.
+- For `t3_thread_read` rates, use only `mcp.tool.invoked` rows with `batchSize` and sum that field
+  by outcome. These are Full counts at the caller. `delivery` distinguishes local and linked reads.
+  On `thread_not_found`, `mode` describes the ID form when known. Minimal and inbound peer
+  failures have no denominator. A missing shell can also mean the thread was deleted.
 - Task outcomes ride on `mcp.tool.invoked` as `taskIntent` and `taskResult`, two closed enums
   chosen by [`TaskOutcome.ts`](../../apps/server/src/telemetry/TaskOutcome.ts) from a tool's own
   structured status (and the app state a mod install returns), never from message text. A tool

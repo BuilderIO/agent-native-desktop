@@ -57,6 +57,19 @@ interface RecordedRequest {
   } | null;
 }
 
+const threadReadFields = {
+  tool: Schema.optionalKey(Schema.String),
+  callerProvider: Schema.optionalKey(Schema.String),
+  delivery: Schema.optionalKey(Schema.String),
+  outcome: Schema.optionalKey(Schema.String),
+  errorCode: Schema.optionalKey(Schema.String),
+  mode: Schema.optionalKey(Schema.String),
+  batchSize: Schema.optionalKey(Schema.Number),
+  threadId: Schema.optionalKey(Schema.String),
+  durationMs: Schema.optionalKey(Schema.Number),
+};
+const decodeThreadRead = Schema.decodeUnknownSync(Schema.Struct(threadReadFields));
+
 const SentEventSchema = Schema.Struct({
   publicKey: Schema.String,
   event: Schema.String,
@@ -68,9 +81,9 @@ const SentEventSchema = Schema.Struct({
     app: Schema.String,
     appVersion: Schema.String,
     clientType: Schema.String,
-    durationMs: Schema.optionalKey(Schema.Number),
     installId: Schema.optionalKey(Schema.String),
     ownerSource: Schema.optionalKey(Schema.String),
+    ...threadReadFields,
     observedBy: Schema.optionalKey(Schema.String),
   }),
 });
@@ -412,6 +425,65 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         );
       }),
   );
+  it.effect("batches thread reads by route, provider and result only at Full", () =>
+    Effect.gen(function* () {
+      const read = {
+        tool: "t3_thread_read",
+        callerProvider: "codex",
+        delivery: "local",
+        outcome: "ok",
+      };
+      const miss = {
+        ...read,
+        outcome: "error",
+        errorCode: "thread_not_found",
+        mode: "environment_id",
+      };
+      const sent = yield* sendFor(
+        0,
+        respondWithStatus(204),
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.setTier({ tier: "full", raise: true });
+          for (const properties of [
+            read,
+            miss,
+            { ...read, delivery: "linked" },
+            read,
+            miss,
+            { ...miss, mode: "missing_prefix" },
+            { ...read, callerProvider: "claudeAgent" },
+          ]) {
+            yield* analytics.record("mcp.tool.invoked", {
+              ...properties,
+              durationMs: 42,
+              threadId: "private",
+            });
+          }
+          yield* analytics.flush;
+          yield* analytics.record("mcp.tool.invoked", read);
+          yield* analytics.setTier({ tier: "minimal" });
+          assert.isFalse(yield* analytics.record("mcp.tool.invoked", read));
+          yield* analytics.record("mcp.tool.invoked", miss);
+          yield* analytics.flush;
+        }),
+        undefined,
+        {},
+      ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      assert.deepEqual(
+        sent.flat().map(({ properties }) => decodeThreadRead(properties)),
+        [
+          { ...read, batchSize: 2 },
+          { ...miss, batchSize: 2 },
+          { ...read, delivery: "linked", batchSize: 1 },
+          { ...miss, mode: "missing_prefix", batchSize: 1 },
+          { ...read, callerProvider: "claudeAgent", batchSize: 1 },
+          miss,
+        ],
+      );
+    }),
+  );
+
   it.effect("stops the rest of a batch after an opt-out even if consent returns", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();

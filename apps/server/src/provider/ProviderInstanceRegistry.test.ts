@@ -215,6 +215,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     ),
     CodexInstallation.CodexInstallation.layer.pipe(
       Layer.provide(Layer.succeed(HostProcess.Environment, {})),
+      Layer.provide(ServerSettings.layerTest()),
     ),
   ).pipe(
     Layer.provideMerge(

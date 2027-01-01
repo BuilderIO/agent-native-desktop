@@ -748,6 +748,38 @@ export const make = Effect.gen(function* () {
   ) =>
     Ref.modify(sink.bufferRef, (current) => {
       if (revokedSince(before, entry.tier)) return [undefined, current] as const;
+      // Coalesce only unsent reads. A retry must keep the original counts and UUID.
+      const fields = entry.properties;
+      if (
+        entry.event === "mcp.tool.invoked" &&
+        fields?.tool === "t3_thread_read" &&
+        fields.batchSize === 1
+      ) {
+        const index = current.findLastIndex(
+          (queued) =>
+            queued.event === entry.event &&
+            queued.tier === entry.tier &&
+            queued.anonymous === entry.anonymous &&
+            queued.replaySessionId === entry.replaySessionId &&
+            queued.properties !== undefined &&
+            queued.properties.tool === fields.tool &&
+            queued.properties.callerProvider === fields.callerProvider &&
+            queued.properties.delivery === fields.delivery &&
+            queued.properties.outcome === fields.outcome &&
+            queued.properties.errorCode === fields.errorCode &&
+            queued.properties.mode === fields.mode,
+        );
+        const previous = current[index];
+        if (typeof previous?.properties?.batchSize === "number") {
+          return [
+            { size: current.length, dropped: false },
+            current.with(index, {
+              ...previous,
+              properties: { ...fields, batchSize: previous.properties.batchSize + 1 },
+            }),
+          ] as const;
+        }
+      }
       const appended = [...current, entry];
       const next =
         appended.length > telemetryConfig.maxBufferedEvents
