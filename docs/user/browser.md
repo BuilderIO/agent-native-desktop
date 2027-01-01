@@ -8,7 +8,7 @@ to go back to the full window.
 Tabs, the address bar, bookmarks, history and the new tab page work like any browser. Typing in the
 address bar suggests your open tabs first, then bookmarks, then history. Star a page to bookmark
 it; bookmarks show in a bar under the address bar. Links from other apps open here when the
-desktop app is your [default browser](./default-browser.md).
+desktop app is your [default browser](#default-browser-on-macos).
 
 The chat beside the page sees what you have open. Each message carries the page you are on and the
 titles of your tabs, so you can ask about what you are reading. The agent can open tabs and click,
@@ -53,13 +53,26 @@ With **Browser** off in **Settings → Labs** the entry disappears, and with **C
 off the speech-bubble button is hidden. The agent does not drive the phone's tabs: **Agent can use
 tabs** only changes what it may do in the desktop browser.
 
-To use your signed-in sessions from another browser, see [Import browser sessions](./browser-import.md).
-
 ## Thread preview browser
 
-You and your agents can also open a built-in preview browser in a thread's right panel (or click a running dev server in **Servers**) to inspect local dev servers, pick elements, annotate UI issues, and record flows. Configure defaults in **Settings → Browser** (profiles, viewport/zoom/appearance, links/search, recording frame rate, **Agent browser access**, and **Auto-show floating preview**):
+Open **Browser** in the right panel or select a dev server in **Servers**. Use the toolbar to pick an element, annotate a region for your prompt or record a flow. Set viewport, recording options, default profile and link handling in **Settings → Browser**.
 
-- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts). When it is off, T3 Code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
-- **Floating preview**: By default, agent-opened tabs float over chat, and closing the right panel floats its browser tab (**Settings → Browser → Auto-show floating preview**). Turn this off to open agent tabs in the right panel instead and to close the panel without a float.
-- **From the terminal**: On Linux hosts, pages that commands in a thread's terminal open, like sign-in links, can open as tabs here. On the desktop app this follows **Open links in** ([details](./terminal.md#links-that-open-a-browser)).
-- **Take control**: Click **Take control** before interacting with an agent's tab, and release control when you want the agent to resume.
+Web and mobile stream tabs from the [host](./remote-access.md#browser-host-setup). Streamed tabs can't use your device's passkeys. On desktop, [forward remote ports](./remote-access.md#browser-on-a-remote-environment) to use your own browser.
+
+**From the terminal**: On Linux hosts, pages that commands in a thread's terminal open, like sign-in links, can open as tabs here. On the desktop app this follows **Open links in** ([details](./terminal.md#links-that-open-a-browser)).
+
+## Agent browser access
+
+**Settings → Browser → Agent browser access** applies to the next agent session for the environment or project. Turning it off leaves explicit [Claude in Chrome](./providers-claude.md#claude-in-chrome) settings intact. Choose **Take control** before interacting with an agent's tab, then release it to resume.
+
+## Import browser sessions
+
+Close the source browser. In desktop **Settings → Browser → Browser profiles → Add profile**, choose **Import from** and approve any keyring prompt. This copies cookies once. Some sites require another sign-in. Check agent access before importing signed-in sessions.
+
+- **macOS (Safari)**: Requires temporary **Full Disk Access** (grant in System Settings, quit and reopen Agent-Native if macOS requires it, then reopen the import wizard). You can revoke Full Disk Access afterward.
+- **Windows**: Supports Firefox, Zen, and Helium profiles using standard encryption. Other Chromium browsers use app-bound encryption and cannot be imported.
+- Partitioned cookies are skipped on all platforms. Administrators can disable cookie import via [managed policy](./managed-policy.md#other-capabilities).
+
+## Default browser on macOS
+
+Select Agent-Native in **System Settings → Desktop & Dock → Default web browser**. Switch back there too.

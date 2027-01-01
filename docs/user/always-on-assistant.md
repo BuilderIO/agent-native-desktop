@@ -38,7 +38,7 @@ A card that repeats within 12 hours is dropped, so a recurring check stays quiet
 
 **Quiet hours** (21:00 to 08:00 by default) hold phone alerts overnight. Cards still appear in the feed, marked unread. **Allow time-sensitive cards** lets cards an agent marks time-sensitive alert anyway, within the frequency limits.
 
-A card reaches your phone as a notification once [mobile notifications](./mobile-notifications.md) are set up, which requires T3 Connect.
+A card reaches your phone as a notification once [mobile notifications](./remote-access.md#mobile-notifications) are set up, which requires T3 Connect.
 
 ## Running it on your own machine
 
