@@ -1645,6 +1645,7 @@ describe("createNativeExternalApps", () => {
     let command = "";
     let started = "initial start";
     let copies = 0;
+    let scans = 0;
     let notarized = false;
     const open = vi.fn();
     expect(manifest.minDarwinMajor).toBe(21);
@@ -1666,6 +1667,7 @@ describe("createNativeExternalApps", () => {
             return { stdout: output, stderr: "" };
           }
           if (file === "/usr/bin/osascript") {
+            if (args.length === 5 && args[4] === manifest.bundleId) scans++;
             if (args[3] === openWhisprLaunchScript)
               expect(args.slice(4)).toEqual([manifest.bundleId, managed, "OpenWhispr"]);
             return { stdout: String(command ? process.pid : copies), stderr: "" };
@@ -1686,6 +1688,9 @@ describe("createNativeExternalApps", () => {
         openwhispr: { ...manifest, minDarwinMajor: 0 },
       },
     );
+    // Without a managed copy there is nothing to adopt, so no process scan runs.
+    expect((await apps.status(id)).installed).toBe(false);
+    expect(scans).toBe(0);
     await createFakeBundle(managed, id, "1.12.9");
     expect((await apps.status(id)).installed).toBe(false);
     await createFakeBundle(managed, id);

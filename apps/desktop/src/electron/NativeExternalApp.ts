@@ -3136,6 +3136,7 @@ function createSingleNativeExternalApp(
    * login item or a personal copy lacks the library argument and stays refused.
    */
   async function findRestartedOpenWhispr() {
+    if ((await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) === "missing") return null;
     const pid = await runningOpenWhisprPid(runner);
     if (pid === undefined) return null;
     // The same process ID with another start time is not a restart.
