@@ -32,6 +32,9 @@ export type Artwork =
   | "scrollbar"
   | "last-project"
   | "j3-code"
+  | "foyer"
+  | "foyer-fleet"
+  | "foyer-activity"
   | "workspace-panel"
   | "image-switcher"
   | "captains"
@@ -49,8 +52,8 @@ const retiredDemos: ReadonlySet<Artwork> = new Set([
   "scrollbar",
 ]);
 
-// All packaged T3 patches fit within 1 MiB. Skip hashing huge private imports while browsing.
-const MAX_PACKAGED_PATCH_LENGTH = 1024 * 1024;
+// Match the source package reader’s 2 MiB patch limit. Skip hashing huge private imports while browsing.
+const MAX_PACKAGED_PATCH_LENGTH = 2 * 1024 * 1024;
 const modDigests = new WeakMap<SourceMod, string>();
 
 function modDigest(mod: SourceMod) {

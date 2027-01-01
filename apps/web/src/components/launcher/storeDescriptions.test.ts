@@ -7,6 +7,9 @@ import { categorizedAppIds } from "./storeCollections";
 
 const t3Kinds = [
   "j3-code",
+  "foyer",
+  "foyer-fleet",
+  "foyer-activity",
   "workspace-panel",
   "image-switcher",
   "captains",
