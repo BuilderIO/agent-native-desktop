@@ -16,6 +16,7 @@ import {
   flushUnsavedView,
   noteEditorInput,
   watchUnsavedView,
+  watchTextAutosave,
   type UnsavedViewTarget,
 } from "../window/UnsavedEditors.ts";
 import { createGuestWindow } from "./GuestWindow.ts";
@@ -757,6 +758,8 @@ export function createAppTab(app: TabApp) {
             : createWorldMonitorTab();
     session.tab = tab;
     const contents = tab.view.webContents;
+    if (app.id === "stackedit")
+      contents.on("dom-ready", () => watchTextAutosave(contents.mainFrame, "pre.editor__inner"));
     function stopped(feedback?: string) {
       if (current !== session) return;
       void close();
