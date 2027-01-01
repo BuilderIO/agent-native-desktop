@@ -3,6 +3,17 @@ import { serveStudioFile } from "./IsolatedEditorSource.ts";
 
 export const actualBudgetOrigin = "https://actual-budget.invalid";
 
+// Actual saves a note only when its popover closes, so quitting or closing with one open drops the
+// text. Escape closes it; the wait covers Actual's worker writing the note. True if it stays open.
+export const actualBudgetSaveNote = `(async () => {
+  const note = () => document.querySelector('[data-popover][role="dialog"] textarea');
+  const field = note();
+  if (!field) return false;
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return note() !== null;
+})()`;
+
 export function actualBudgetRequest(url: URL, method: string) {
   if (method !== "GET" && method !== "HEAD") return false;
   if (url.protocol === "data:") return true;
