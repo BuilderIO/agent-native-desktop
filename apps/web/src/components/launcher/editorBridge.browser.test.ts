@@ -2841,7 +2841,7 @@ it.each(["https://excalidraw.com", location.protocol + "//excalidraw.artcraft.in
       const draft = document.createElement("textarea");
       draft.className = "chat-composer-lane";
       draft.value = "existing draft";
-      const stop = subscribeSnapShotComposerFocus(() => draft.focus());
+      const stop = subscribeSnapShotComposerFocus(window, () => draft.focus());
       try {
         open();
         expect(activeEditorChat()).toBe("excalidraw");
