@@ -5855,6 +5855,9 @@ it("activates reviewed T3 mods and syncs the installed app even when its sidecar
     desktop.applyReviewed.mockImplementationOnce(() => finish.promise);
     await app.handle({ action: "reviewedInstall", ids: [next.id] }, owner);
     await vi.waitFor(() => expect(desktop.applyReviewed).toHaveBeenCalledTimes(2));
+    const reads = desktop.status.mock.calls.length;
+    expect(await app.handle({ action: "status" }, owner)).toMatchObject({ building: true });
+    expect(desktop.status.mock.calls).toHaveLength(reads);
     expect(await list()).toMatchObject({
       busy: true,
       t3Current: true,
@@ -5870,6 +5873,7 @@ it("activates reviewed T3 mods and syncs the installed app even when its sidecar
     desktop.installedPatches.mockResolvedValue([]);
     desktop.current.mockResolvedValue(undefined);
   }
+  expect(await app.handle({ action: "status" }, owner)).toHaveProperty("saved");
 });
 
 it("persists the production build pause per app and publishes a manual rebuild once while paused", async () => {
