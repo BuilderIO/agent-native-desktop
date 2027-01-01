@@ -27,6 +27,9 @@ it("round-trips all starter diffs via chosen files without publishing or replaci
   expect(starters.map((item) => item.name)).toEqual([
     "New Chat in Last Project",
     "J3 Code",
+    "Foyer",
+    "Foyer Fleet",
+    "Live Activity",
     "Workspace Panel",
     "Image Switcher",
     "Captains",
