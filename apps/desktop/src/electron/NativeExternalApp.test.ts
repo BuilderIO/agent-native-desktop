@@ -1771,7 +1771,12 @@ describe("createNativeExternalApps", () => {
     const toolStart = vi.mocked(helpers.get("caption-check")!.start);
     toolStart.mockClear();
     const record = JSON.parse(await NodeFSP.readFile(launched, "utf8")) as { pid: number };
-    await NodeFSP.writeFile(launched, JSON.stringify({ ...record, pid: 2_147_483_646 }));
+    await NodeFSP.rm(launched);
+    expect(await apps.runningPid(id)).toBeUndefined();
+    const previous = { ...record, pid: 2_147_483_646 };
+    await NodeFSP.writeFile(launched, JSON.stringify({ ...previous, source: "system" }));
+    expect(await apps.runningPid(id)).toBeUndefined();
+    await NodeFSP.writeFile(launched, JSON.stringify(previous));
     await apps.launch(id);
     expect(toolStart).toHaveBeenCalledWith(process.pid, managed);
     expect(await apps.runningPid(id)).toBe(process.pid);

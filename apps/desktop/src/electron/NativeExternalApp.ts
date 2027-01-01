@@ -3124,24 +3124,15 @@ function createSingleNativeExternalApp(
       (await readRecordedLaunch()) ??
       (manifest.id === "zen" || manifest.id === "firefox"
         ? await findRestartedZen().catch(() => null)
-        : manifest.id === "openwhispr"
-          ? await findRestartedOpenWhispr().catch(() => null)
-          : null)
+        : null)
     );
   }
 
-  /**
-   * OpenWhispr restarts itself, for example after a permission change, under a new process ID
-   * with the same arguments. Adopt it only when its whole command is the one Desktop uses. A
-   * login item or a personal copy lacks the library argument and stays refused.
-   */
-  async function findRestartedOpenWhispr() {
+  // Only a previously recorded managed launch can be replaced after a guest restart.
+  async function findRestartedOpenWhispr(previousPid: number) {
     if ((await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) === "missing") return null;
     const pid = await runningOpenWhisprPid(runner);
-    if (pid === undefined) return null;
-    // The same process ID with another start time is not a restart.
-    const saved = await NodeFSP.readFile(launchedFilePath, "utf8").catch(() => null);
-    if (saved && (JSON.parse(saved) as { pid?: unknown }).pid === pid) return null;
+    if (pid === undefined || pid === previousPid) return null;
     const started = await openWhisprStart(
       runner,
       pid,
@@ -3271,6 +3262,18 @@ function run([id]) {
         return null;
       }
       if (!isProcessAlive(parsed.pid)) {
+        if (
+          manifest.id === "openwhispr" &&
+          parsed.source === "managed" &&
+          parsed.appPath === managedAppPath &&
+          Number.isSafeInteger(parsed.pid) &&
+          parsed.pid > 1 &&
+          typeof parsed.started === "string" &&
+          parsed.started
+        ) {
+          const restarted = await findRestartedOpenWhispr(parsed.pid);
+          if (restarted) return restarted;
+        }
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
