@@ -41,6 +41,7 @@ it("asks PhotoCraft, its copies and the editors that can answer on their own cha
     "photocraft:dirty",
   ]);
   const answering = [
+    "jspaint",
     "wordcraft",
     "texturecraft",
     "materialcraft",

@@ -1887,6 +1887,27 @@ it("propagates inspectStatus failures instead of falling back to stock Restore",
   }
 });
 
+it("serves JS Paint’s unsaved check as a same-origin script without changing its policy", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "paint-"));
+  const policy = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`;
+  await NodeFSP.writeFile(NodePath.join(tmp.path, "index.html"), policy + "<body></body>");
+  const packages = createLauncherPackages(tmp.path, origin, [], () => 1000, {
+    resolveEdition: async () => ({ dir: tmp.path, id: "stock", original: true }),
+  });
+  try {
+    const url = "t3code-dev://jspaint.artcraft.invalid/";
+    const html = await (await packages.serve(new Request(url))).text();
+    expect(html).toContain(policy);
+    const src = html.match(/<script defer src="([^"]+)">/)?.[1];
+    expect(src).toBeTruthy();
+    const script = await packages.serve(new Request(new URL(src!, url)));
+    expect(script.headers.get("content-type")).toContain("text/javascript");
+    expect(await script.text()).toContain("agent-native:dirty");
+  } finally {
+    packages.close();
+  }
+});
+
 it("serves an active source-built edition even when no stock release ZIP is mounted", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "pkg-src-only-"),
