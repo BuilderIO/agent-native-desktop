@@ -85,6 +85,19 @@ function run([id, removalPath]) {
   return String(apps.objectAtIndex(0).processIdentifier);
 }`;
 
+// The one running process with OpenWhispr's identifier. It says nothing about ownership.
+export async function runningOpenWhisprPid(runner: NativeExternalRunner) {
+  const { stdout } = await runner.execFile("/usr/bin/osascript", [
+    "-l",
+    "JavaScript",
+    "-e",
+    openWhisprOwnerScript,
+    release.bundleId,
+  ]);
+  const pid = Number(stdout.trim());
+  return Number.isSafeInteger(pid) && pid > 1 ? pid : undefined;
+}
+
 // A macOS login item or session restore can start even our exact bundle without
 // the private launch context. A matching path alone never establishes ownership.
 export async function checkOpenWhisprOwner(

@@ -15,6 +15,7 @@ import {
   launchOpenWhispr,
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
+  runningOpenWhisprPid,
 } from "./OpenWhisprSupport.ts";
 import { readLibraryClaim } from "./NativeLibrary.ts";
 import {
@@ -3123,8 +3124,33 @@ function createSingleNativeExternalApp(
       (await readRecordedLaunch()) ??
       (manifest.id === "zen" || manifest.id === "firefox"
         ? await findRestartedZen().catch(() => null)
-        : null)
+        : manifest.id === "openwhispr"
+          ? await findRestartedOpenWhispr().catch(() => null)
+          : null)
     );
+  }
+
+  /**
+   * OpenWhispr restarts itself, for example after a permission change, under a new process ID
+   * with the same arguments. Adopt it only when its whole command is the one Desktop uses. A
+   * login item or a personal copy lacks the library argument and stays refused.
+   */
+  async function findRestartedOpenWhispr() {
+    const pid = await runningOpenWhisprPid(runner);
+    if (pid === undefined) return null;
+    // The same process ID with another start time is not a restart.
+    const saved = await NodeFSP.readFile(launchedFilePath, "utf8").catch(() => null);
+    if (saved && (JSON.parse(saved) as { pid?: unknown }).pid === pid) return null;
+    const started = await openWhisprStart(
+      runner,
+      pid,
+      managedAppPath,
+      profileDir,
+      await openWhisprLibrary(base, accountHome),
+    );
+    const found = { pid, started, source: "managed" as const, appPath: managedAppPath };
+    await atomicWriteFile(launchedFilePath, JSON.stringify(found));
+    return found;
   }
 
   // Read the launch receipt before checking the live process. Never infer

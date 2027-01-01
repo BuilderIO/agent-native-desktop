@@ -1729,6 +1729,7 @@ describe("createNativeExternalApps", () => {
       ]),
     );
     expect(await apps.runningPid(id)).toBe(process.pid);
+    const launched = NodePath.join(root, id, "runtime", "launched.json");
     for (const order of [
       ["caption-check", "transcript-corrections"],
       ["transcript-corrections", "caption-check"],
@@ -1758,6 +1759,19 @@ describe("createNativeExternalApps", () => {
     command = original;
     started = "replacement start";
     expect(await apps.runningPid(id)).toBeUndefined();
+
+    // The guest restarts itself: a new process ID with the same command.
+    started = "initial start";
+    await apps.setMod(id, "caption-check", true);
+    const toolStart = vi.mocked(helpers.get("caption-check")!.start);
+    toolStart.mockClear();
+    const record = JSON.parse(await NodeFSP.readFile(launched, "utf8")) as { pid: number };
+    await NodeFSP.writeFile(launched, JSON.stringify({ ...record, pid: 2_147_483_646 }));
+    await apps.launch(id);
+    expect(toolStart).toHaveBeenCalledWith(process.pid, managed);
+    expect(await apps.runningPid(id)).toBe(process.pid);
+    expect(open).toHaveBeenCalledOnce();
+    await expect(apps.remove(id)).rejects.toThrow(/Quit/);
   });
 
   it.each(["meetily", "openwhispr"] as const)(
