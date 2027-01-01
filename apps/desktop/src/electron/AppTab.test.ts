@@ -8,6 +8,7 @@ import {
   watchUnsavedEditors,
   setUnsavedEditorsDeps,
 } from "../window/UnsavedEditors.ts";
+import { actualBudgetSaveNote } from "./ActualBudgetSource.ts";
 import { appTabStepError, createAppTab, formatAppTabFailureLog } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
@@ -730,8 +731,9 @@ it("confirms beforeunload on watched AppTab close/reload and skips side-effect-e
   expect(pireelContents.close).toHaveBeenCalledOnce();
   pireelContents.emit("destroyed");
 
-  // Side-effect-excluded app (Actual Budget): never probes beforeunload on close or checkUnsaved.
-  const actualContents = makeContents(true);
+  // Side-effect-excluded app (Actual Budget): never probes beforeunload; its own check saves an
+  // open note instead.
+  const actualContents = makeContents(false);
   const actual = createAppTab({
     id: "actual-budget",
     name: "Actual Budget",
@@ -746,9 +748,13 @@ it("confirms beforeunload on watched AppTab close/reload and skips side-effect-e
   });
   ready.resolve();
   await actual.open(owner);
-  expect(await actual.checkUnsaved()).toBe(false);
+  expect(actual.unsavedTarget()).toMatchObject({ title: "Actual Budget" });
   expect(await actual.close({ confirm: true })).toBe(true);
-  expect(actualContents.executeJavaScript).not.toHaveBeenCalled();
+  expect(actualContents.executeJavaScript).toHaveBeenCalledWith(actualBudgetSaveNote);
+  expect(actualContents.executeJavaScript).not.toHaveBeenCalledWith(
+    expect.stringContaining("BeforeUnloadEvent"),
+  );
+  expect(showMessageBox).toHaveBeenCalledTimes(2);
   expect(actualContents.close).toHaveBeenCalledOnce();
 });
 

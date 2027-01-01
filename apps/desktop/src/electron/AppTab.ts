@@ -2,6 +2,7 @@ import { connectionFailure } from "@agent-native/shell/storeDownload";
 import * as Electron from "electron";
 import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
+import { actualBudgetSaveNote } from "./ActualBudgetSource.ts";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
   CODE_SERVER_EDIT_CHANNEL,
@@ -629,7 +630,8 @@ export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
   let closing = Promise.resolve();
   let closingOwner: Electron.WebContents | undefined;
-  const watchesEdits = watchesAppEdits(app.id);
+  // Actual can't be asked through beforeunload, so it gets its own check.
+  const watchesEdits = watchesAppEdits(app.id) || app.id === "actual-budget";
   const title = appTabDisplayName(app);
 
   async function stopServer(session: TabSession) {
@@ -852,7 +854,11 @@ export function createAppTab(app: TabApp) {
           host,
           contents,
           title,
-          app.id === "code-server" ? codeServerWindow.checkDirty : undefined,
+          app.id === "code-server"
+            ? codeServerWindow.checkDirty
+            : app.id === "actual-budget"
+              ? actualBudgetSaveNote
+              : undefined,
         );
       }
     }
