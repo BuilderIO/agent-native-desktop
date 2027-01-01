@@ -575,15 +575,17 @@ jobs:
 
           repo=BuilderIO/agent-native-desktop-releases
 
-          # A transient GitHub API 500 must not strand a complete draft (run 2744):
-          # --clobber makes re-upload idempotent and the digest checks below still
-          # gate promotion, so retrying the whole command is safe.
+          # Only return stdout from a successful attempt. A failed draft read can
+          # otherwise mix partial output or retry warnings into verification JSON.
           retry_gh() {
-            local attempt
+            local attempt output
             for attempt in 1 2 3; do
-              if "$@"; then return 0; fi
+              if output=$("$@"); then
+                printf '%s\n' "$output"
+                return 0
+              fi
               if (( attempt == 3 )); then return 1; fi
-              echo "::warning::gh command failed. Retrying in $((attempt * 20))s."
+              echo "::warning::gh command failed. Retrying in $((attempt * 20))s." >&2
               sleep "$((attempt * 20))"
             done
           }
@@ -616,7 +618,7 @@ jobs:
             gh release create "$tag" --repo "$repo" --target main --title "Agent-Native $version" --draft
           fi
           retry_gh gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
-          release=$(gh release view "$tag" --repo "$repo" --json isDraft,assets)
+          release=$(retry_gh gh release view "$tag" --repo "$repo" --json isDraft,assets)
           for file in "${assets[@]}"; do
             sha=$(shasum -a 256 "$file" | awk '{print $1}')
             if ! jq -e --arg name "${file##*/}" --arg digest "sha256:$sha" '
