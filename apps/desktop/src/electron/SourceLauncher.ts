@@ -1711,6 +1711,8 @@ export function createSourceLauncher(
     });
   }
   async function details() {
+    // The mod build owns the edition queue. A status read must not wait behind that same build.
+    if (installer.applying("t3")) return { building: true, previewing, hostCapabilities };
     if (updating || busy === "productionBuild")
       return {
         ...(updating ? { updating, updatePending: true } : { building: true }),
