@@ -30,6 +30,12 @@ type Editor = {
   command?(id: string, params: string): Promise<string>;
 };
 
+// JS Paint's deferred app-state.js declares these with let, not as window properties.
+declare let saved: boolean;
+declare const pointer_active: boolean;
+declare const textbox: unknown;
+declare const selection: unknown;
+
 // Serialized into the offline guest. On each host flush the frame answers whether its
 // documents hold unsaved changes. A failed or unreadable answer sends nothing, so the
 // host keeps treating the frame as possibly unsaved.
@@ -105,7 +111,18 @@ function installDirty(origin: string, id: string, original: boolean) {
       return undefined;
     return false;
   };
+  if (id === "jspaint") {
+    // Paint marks a download saved before Desktop shows the file picker. A successful
+    // download must never clear a stroke made while the picker was open.
+    window.addEventListener("agentNative.download", (event) => {
+      const { state } = (event as CustomEvent<{ state: string }>).detail;
+      if ((state === "cancelled" || state === "interrupted") && typeof saved === "boolean")
+        saved = false;
+    });
+  }
   const pages: Record<string, () => Promise<unknown>> = {
+    jspaint: async () =>
+      typeof saved === "boolean" ? !saved || pointer_active || !!textbox || !!selection : undefined,
     texturecraft: startup,
     materialcraft: startup,
     designcraft: startup,
@@ -316,7 +333,7 @@ function installDirty(origin: string, id: string, original: boolean) {
 
 export function editorDirtyScript(
   url: URL,
-  app: { version: string; sha256: string },
+  app: { version: string; sha256: string } | undefined,
   origin: string,
   edition?: { readonly id: string; readonly original?: boolean },
 ): string {
@@ -326,7 +343,14 @@ export function editorDirtyScript(
     ({ id }) =>
       (id === "mailcraft" || id === "solidcraft") && url.host === id + ".artcraft.invalid",
   )?.web;
-  const editor = catalogFrame(url, release ?? app, origin);
+  // JS Paint is served from a source edition without a mounted web archive.
+  const editor =
+    edition &&
+    url.host === "jspaint.artcraft.invalid" &&
+    url.protocol === new URL(origin).protocol &&
+    (url.pathname === "/" || url.pathname === "/index.html")
+      ? { id: "jspaint" }
+      : app && catalogFrame(url, release ?? app, origin);
   if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
   // The archive pin describes the installed base even when a different build supplies the page.
   const original = !edition || edition.original === true;

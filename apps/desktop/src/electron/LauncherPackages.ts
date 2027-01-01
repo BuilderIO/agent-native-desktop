@@ -1511,7 +1511,7 @@ export function createLauncherPackages(
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
-          (app ? editorDirtyScript(url, app, origin, edition) : "") +
+          editorDirtyScript(url, app, origin, edition) +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
           editorPrintScript(id, origin) +

@@ -46,6 +46,7 @@ export function reloadEditorFrame(frame: HTMLIFrameElement) {
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
 export const injectedDirtyEditors = new Set([
+  "jspaint",
   "figcraft",
   "vectorcraft",
   "wordcraft",
