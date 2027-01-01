@@ -133,8 +133,15 @@ export async function editorFile(
       );
     return { type, data: Buffer.from(html) };
   }
-  if (editor.hooks.length > 0 && (enabled || editor.id === "drawdb") && name === editor.bundle)
-    return { type, data: Buffer.from(connectEditor(editor, Buffer.from(bytes).toString("utf8"))) };
+  if (
+    editor.hooks.length > 0 &&
+    (enabled || editor.id === "drawdb" || editor.id === "stackedit") &&
+    name === editor.bundle
+  )
+    return {
+      type,
+      data: Buffer.from(connectEditor(editor, Buffer.from(bytes).toString("utf8"), enabled)),
+    };
   return { type, data: bytes };
 }
 

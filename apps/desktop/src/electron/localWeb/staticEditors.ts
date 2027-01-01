@@ -1,3 +1,9 @@
+// StackEdit silently slices Markdown at 250,000 UTF-16 units. Its own export
+// adds a final newline, so a full-length note with that newline still fits.
+const markdownImport = "case 3:return i=t.sent,t.next=6,b.a.createFile";
+const checkedImport =
+  'case 3:if(t.sent.length>250000&&!(t.sent.length===250001&&t.sent.endsWith("\\n"))){g.a.dispatch("notification/error","Markdown file too long. Split it into parts of up to 250,000 characters and import each separately.");return t.stop()}return i=t.sent,t.next=6,b.a.createFile';
+
 const watchDrawMods =
   '(0,E.useSyncExternalStore)(f=>{window.addEventListener("an-draw-mods",f);return()=>window.removeEventListener("an-draw-mods",f)},()=>Number(!!window.anJoin)+2*Number(!!window.anKeys));';
 
@@ -49,7 +55,10 @@ export const staticEditors = [
     bytes: 9204199,
     sha256: "f4f33d3882d237583c9929093b641f80f480346bbd387e14063949cc4c1506cf",
     bundle: "static/js/app.4a860d498cf8c210e5e8.js",
-    hooks: [["this.clEditor=n.i(x.a)(e,e.parentNode,!0)", "window.anMarkdown=this;"]],
+    hooks: [
+      [markdownImport, checkedImport, "replace"],
+      ["this.clEditor=n.i(x.a)(e,e.parentNode,!0)", "window.anMarkdown=this;", "mod"],
+    ],
   },
   {
     id: "mermaid",
@@ -96,8 +105,9 @@ export const staticEditors = [
 export type StaticEditor = (typeof staticEditors)[number];
 
 // These hooks belong only to the exact, digest-pinned production bundles above.
-export function connectEditor(editor: StaticEditor, source: string) {
+export function connectEditor(editor: StaticEditor, source: string, enabled = true) {
   for (const [anchor, hook, mode] of editor.hooks) {
+    if (mode === "mod" && !enabled) continue;
     const at = source.indexOf(anchor);
     if (at < 0 || source.lastIndexOf(anchor) !== at) throw new Error("Unexpected editor build.");
     source =
