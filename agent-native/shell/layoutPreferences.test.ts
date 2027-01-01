@@ -19,6 +19,14 @@ function storage(seed: Record<string, string> = {}) {
 }
 
 describe("durable shell layout", () => {
+  it("never restores a device authorization request as an app page", () => {
+    for (const app of ["mail-2", "calendar-2"]) {
+      const base = `https://labs.agent-native.com/${app}`;
+      expect(savedAppPage(base + "/mcp/connect?user_code=ABCD-1234", base)).toBeNull();
+      expect(savedAppPage(base + "/mcp/connect", base)).toBe(base + "/mcp/connect");
+    }
+  });
+
   it("migrates old choices together and restores writes and resets in a new instance", () => {
     const disk = storage({
       chat_thread_sidebar_open: "false",
