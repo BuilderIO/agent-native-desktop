@@ -29,6 +29,15 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
   "browser-element-picker": msg`Open the browser beside a ${{ appName: T3_APP_NAME }} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.`,
+  foyer: msg(
+    "Open Home to answer a waiting question, review a failed run or pick up a recent thread. Choose Fleet to arrange chats on a canvas, or Activity to follow file changes. Customize Foyer lets you choose the wallpaper and which cards appear.",
+  ),
+  "foyer-fleet": msg(
+    "Open Fleet beside the sidebar search box. Drag cards to group related chats, switch to Live to see active threads, or click a title to open the chat.",
+  ),
+  "foyer-activity": msg(
+    "Click the pulse icon in a chat. Choose Touched and select a file to see its history, or turn on Follow in Files to track the agent across folders.",
+  ),
   "j3-code": msg(
     "Scan compact chats, check usage in the side panel and switch between images by name. Open the slash menu to see skills first.",
   ),
@@ -1875,6 +1884,9 @@ const notes: Readonly<Record<string, string>> = {
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.
 const summaries: Readonly<Record<string, string>> = {
+  foyer: msg("See what needs your attention when you start a new chat."),
+  "foyer-fleet": msg("Arrange chats on a canvas and open the one that needs you."),
+  "foyer-activity": msg("Follow the files your agent reads and changes."),
   "j3-code": msg("See more chats and keep workspace details beside them."),
   "workspace-panel": msg("Check your branch and usage in one side panel."),
   "image-switcher": msg("Jump between images by filename."),
