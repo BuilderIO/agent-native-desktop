@@ -3435,6 +3435,8 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
   desktop.current.mockResolvedValueOnce("combined");
   desktop.workActive.mockReturnValueOnce(true);
   desktop.installedPatches.mockResolvedValue([sidebar.patch, picker.patch]);
+  // Exercise manual reopen without racing the two-second automatic retry.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
     await vi.waitFor(async () => expect((await list()).busy).toBe(false));
@@ -3470,6 +3472,7 @@ it("keeps Picker pending through busy work, a close veto and a failed load until
     expect(await list()).toMatchObject({ t3Current: true });
     expect(await attempt()).toEqual({ ...saved, phase: "activated" });
   } finally {
+    vi.useRealTimers();
     desktop.current.mockResolvedValue(undefined);
     desktop.installedPatches.mockResolvedValue([]);
   }

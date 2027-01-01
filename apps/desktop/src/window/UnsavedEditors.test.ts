@@ -17,6 +17,7 @@ import {
   QUIT_TOTAL_WAIT_CAP_MS,
   setUnsavedEditorsDeps,
   watchPendingSave,
+  watchTextAutosave,
   watchUnsavedEditors,
   watchUnsavedView,
   withdrawQuit,
@@ -552,6 +553,55 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
     cleanup.push(watchUnsavedEditors(window as unknown as BrowserWindow));
     return { window, hostContents, children, scripts };
   }
+
+  it.each(["frame", "view"])(
+    "settles only recent text edits in a background %s without a keydown",
+    async (kind) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10_000);
+      const { window, hostContents } = makeScriptedWindow({});
+      const events = new NodeEvents.EventEmitter();
+      const context = NodeVM.createContext({
+        window: { addEventListener: events.on.bind(events) },
+        Date,
+      });
+      const frame = {
+        executeJavaScript: async (script: string) => NodeVM.runInContext(script, context),
+      } as Electron.WebFrameMain;
+      if (kind === "frame") {
+        Object.assign(hostContents, { mainFrame: { frames: [frame] } });
+      } else {
+        const guest = Object.assign(new NodeEvents.EventEmitter(), {
+          mainFrame: frame,
+          isFocused: () => false,
+          executeJavaScript: async () => false,
+        });
+        cleanup.push(() => void guest.emit("destroyed"));
+        watchUnsavedView(
+          window as unknown as BrowserWindow,
+          guest as unknown as WebContents,
+          "StackEdit",
+        );
+      }
+      watchTextAutosave(frame, "textarea");
+      const edit = (isTrusted: boolean, field: string) =>
+        events.emit("input", {
+          isTrusted,
+          target: { matches: (selector: string) => selector === field },
+        });
+      edit(false, "textarea");
+      edit(true, "input");
+      expect(await confirmQuit()).toBe(true);
+      edit(true, "textarea");
+      await vi.advanceTimersByTimeAsync(300);
+      const quit = confirmQuit()!;
+      await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS - 301);
+      expect(isConfirmingUnsavedEditors()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await quit).toBe(true);
+      expect(await confirmQuit()).toBe(true);
+    },
+  );
 
   it("waits after recent typing so a 500 ms debounced save finishes before quitting", async () => {
     vi.useFakeTimers();
