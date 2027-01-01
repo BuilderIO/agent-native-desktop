@@ -856,6 +856,7 @@ export function createReviewedInstaller(driver: {
       void save();
     },
     active: (id: string) => running.has(id),
+    applying: (id: string) => running.get(id)?.applying === true,
     /** Names the mod's current patch. The id alone can stay the same across patches. */
     async patchDigest(appId: string, id: string, fresh = true) {
       if (fresh) await refresh();
