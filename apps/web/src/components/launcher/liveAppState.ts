@@ -102,10 +102,8 @@ function reviewedJobs(appId: string, rows: readonly ReviewedMod[], now: number):
     if (!isPending(row) && !resolving) return [];
     const key = `${appId}\n${row.id}\n${row.attempt?.id ?? ""}`;
     live.add(key);
-    const started =
-      running.find((job) => job.items.some((item) => item.id === row.id))?.createdAt ??
-      firstSeen.get(key) ??
-      now;
+    const job = running.find((job) => job.items.some((item) => item.id === row.id));
+    const started = job?.attemptStartedAt ?? job?.createdAt ?? firstSeen.get(key) ?? now;
     firstSeen.set(key, started);
     const operation = row.operation ?? row.attempt?.operation ?? "install";
     return [

@@ -365,14 +365,18 @@ describe("mod jobs", () => {
     const thread = { threadId: "fixture", environmentId: "local" };
     store.patch(job.id, (current) => ({ ...current, chat: "ready", thread }));
     store.observe({ busy: false, items: [{ ...row, phase: "cancelled" }] });
+    store.patch(job.id, (current) => ({ ...current, createdAt: 1 }));
     const restored = createModJobStore(storage);
     expect(restored.get(job.id)?.status).toBe("cancelled");
+    const before = Date.now();
     expect(restored.resume([row.id])).toMatchObject({
       id: job.id,
       status: "running",
       thread,
       items: [{ phase: "waiting" }],
     });
+    // A retry is timed from its own start, across a restart too, not from the first Get.
+    expect(createModJobStore(storage).get(job.id)?.attemptStartedAt).toBeGreaterThanOrEqual(before);
     restored.observe({ busy: false, items: [{ ...row, phase: "installed", installed: true }] });
     expect(restored.list()).toMatchObject([{ id: job.id, status: "succeeded", thread }]);
   });

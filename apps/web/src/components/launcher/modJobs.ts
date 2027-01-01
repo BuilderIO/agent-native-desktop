@@ -113,6 +113,8 @@ export type ModJob = {
   repairMessageId?: string | undefined;
   repairRequestId?: string | undefined;
   createdAt: number;
+  /** When the latest Retry began. A retry reuses the job, which may be days old. */
+  attemptStartedAt?: number;
   updatedAt: number;
 };
 
@@ -511,6 +513,7 @@ function parseJob(value: unknown): ModJob | null {
         repairRequestId: job.repairRequestId,
       }),
     createdAt: job.createdAt,
+    ...(typeof job.attemptStartedAt === "number" && { attemptStartedAt: job.attemptStartedAt }),
     updatedAt: typeof job.updatedAt === "number" ? job.updatedAt : job.createdAt,
   };
 }
@@ -666,6 +669,7 @@ export function createModJobStore(
       );
       if (!previous) return undefined;
       let resumed: ModJob | undefined;
+      const now = Date.now();
       patch(previous.id, (job) => {
         if (
           job.superseded ||
@@ -693,7 +697,8 @@ export function createModJobStore(
                 }
               : item,
           ),
-          updatedAt: Date.now(),
+          attemptStartedAt: now,
+          updatedAt: now,
         };
         return resumed;
       });
