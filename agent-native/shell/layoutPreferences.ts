@@ -136,7 +136,9 @@ export function savedAppPage(saved: string | null, entryUrl: string): string | n
       !["http:", "https:"].includes(page.protocol) ||
       (page.pathname !== base && !page.pathname.startsWith(`${base}/`)) ||
       /\/(?:oauth|auth|sign-in|signin|login|callback)(?:\/|$)/i.test(page.pathname) ||
-      ["code", "token", "access_token", "id_token"].some((key) => page.searchParams.has(key))
+      ["code", "user_code", "token", "access_token", "id_token"].some((key) =>
+        page.searchParams.has(key),
+      )
     )
       return null;
     // Only an explicit Desktop signup link should reopen the temporary Dispatch resume screen.
