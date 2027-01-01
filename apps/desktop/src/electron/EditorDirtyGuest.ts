@@ -30,6 +30,12 @@ type Editor = {
   command?(id: string, params: string): Promise<string>;
 };
 
+// JS Paint's deferred app-state.js declares these with let, not as window properties.
+declare let saved: boolean;
+declare const pointer_active: boolean;
+declare const textbox: unknown;
+declare const selection: unknown;
+
 // Serialized into the offline guest. On each host flush the frame answers whether its
 // documents hold unsaved changes. A failed or unreadable answer sends nothing, so the
 // host keeps treating the frame as possibly unsaved.
@@ -105,7 +111,18 @@ function installDirty(origin: string, id: string, original: boolean) {
       return undefined;
     return false;
   };
+  if (id === "jspaint") {
+    // Paint marks a download saved before Desktop shows the file picker. A successful
+    // download must never clear a stroke made while the picker was open.
+    window.addEventListener("agentNative.download", (event) => {
+      const { state } = (event as CustomEvent<{ state: string }>).detail;
+      if ((state === "cancelled" || state === "interrupted") && typeof saved === "boolean")
+        saved = false;
+    });
+  }
   const pages: Record<string, () => Promise<unknown>> = {
+    jspaint: async () =>
+      typeof saved === "boolean" ? !saved || pointer_active || !!textbox || !!selection : undefined,
     texturecraft: startup,
     materialcraft: startup,
     designcraft: startup,
@@ -330,6 +347,17 @@ export function editorDirtyScript(
   if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
   // The archive pin describes the installed base even when a different build supplies the page.
   const original = !edition || edition.original === true;
+  return `<script>${dirtySource(origin, editor.id, original)}</script>`;
+}
+
+function dirtySource(origin: string, id: string, original: boolean) {
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)},${original});</script>`;
+  return `(${installDirty.toString()})(${target},${JSON.stringify(id)},${original});`;
+}
+
+// JS Paint's own policy allows same-origin scripts and blocks inline scripts.
+export const paintDirtyPath = "/_desktop/paint-dirty.js";
+
+export function paintDirtySource(origin: string, edition: { readonly original?: boolean }) {
+  return dirtySource(origin, "jspaint", edition.original === true);
 }

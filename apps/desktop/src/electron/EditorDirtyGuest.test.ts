@@ -2,18 +2,20 @@ import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { expect, it, vi } from "vite-plus/test";
-import { editorDirtyScript } from "./EditorDirtyGuest.ts";
+import { editorDirtyScript, paintDirtySource } from "./EditorDirtyGuest.ts";
 
 const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const scriptFor = (app: string, edition?: { id: string; original?: boolean }) =>
-  editorDirtyScript(
-    new URL("t3code://" + app + ".artcraft.invalid/"),
-    releaseOf(app),
-    origin,
-    edition,
-  );
+  app === "jspaint" && edition
+    ? paintDirtySource(origin, edition)
+    : editorDirtyScript(
+        new URL("t3code://" + app + ".artcraft.invalid/"),
+        releaseOf(app),
+        origin,
+        edition,
+      );
 
 type Stored = { text: string; size: number; lastModified: number };
 
@@ -135,7 +137,7 @@ function mount(
     querySelector: (selector: string) =>
       held && selector === "[data-agent-native-not-saved]" ? {} : null,
   };
-  NodeVM.runInNewContext(scriptFor(app, edition).replace(/^<script>|<\/script>$/g, ""), {
+  const context = NodeVM.createContext({
     window: win,
     document,
     location: { search: "" },
@@ -160,6 +162,9 @@ function mount(
       },
     },
   });
+  NodeVM.runInContext(scriptFor(app, edition).replace(/^<script>|<\/script>$/g, ""), context);
+  if (app === "jspaint")
+    NodeVM.runInContext("let saved = true, pointer_active = false, textbox, selection", context);
   const ask = async (
     syncId: unknown,
     from: object = { source: parent, origin },
@@ -172,7 +177,7 @@ function mount(
     return sent;
   };
   const { write, close, refuse, refused } = files;
-  return { ask, clock, parent, win, write, close, refuse, refused, document };
+  return { ask, clock, parent, win, write, close, refuse, refused, document, context };
 }
 
 const deckcraft = (...states: boolean[]) => ({
@@ -209,6 +214,31 @@ it.each([
 ])("reports %s's own dirty state to the host", async (app, engine, dirty) => {
   const { ask } = mount(app, engine);
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
+});
+
+it("rechecks JS Paint after a cancelled quit, a cancelled save and a new stroke", async () => {
+  const page = mount("jspaint", {}, false, false, storage(), { id: "stock", original: true });
+  const read = async (syncId: number, dirty: boolean) =>
+    expect((await page.ask(syncId)).at(-1)).toEqual({ channel, syncId, dirty });
+  await read(1, false);
+  NodeVM.runInContext("saved = false", page.context);
+  await read(2, true);
+  await read(3, true);
+  NodeVM.runInContext("saved = true", page.context);
+  await read(4, false);
+  page.win.dispatchEvent(
+    new CustomEvent("agentNative.download", { detail: { state: "cancelled" } }),
+  );
+  await read(5, true);
+  NodeVM.runInContext("saved = true; pointer_active = true", page.context);
+  await read(6, true);
+  NodeVM.runInContext("pointer_active = false; saved = false", page.context);
+  page.win.dispatchEvent(
+    new CustomEvent("agentNative.download", { detail: { state: "completed" } }),
+  );
+  await read(7, true);
+  NodeVM.runInContext("saved = undefined", page.context);
+  expect(await page.ask(8)).toHaveLength(7);
 });
 
 it.each([...injectedDirtyEditors])("gates %s clean replies on the served source", async (id) => {
