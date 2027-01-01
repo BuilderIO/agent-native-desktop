@@ -574,6 +574,20 @@ jobs:
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases
+
+          # A transient GitHub API 500 must not strand a complete draft (run 2744):
+          # --clobber makes re-upload idempotent and the digest checks below still
+          # gate promotion, so retrying the whole command is safe.
+          retry_gh() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if (( attempt == 3 )); then return 1; fi
+              echo "::warning::gh command failed. Retrying in $((attempt * 20))s."
+              sleep "$((attempt * 20))"
+            done
+          }
+
           latest_tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           if [[ "$latest_tag" =~ ^v?0\.2\.([0-9]+)$ ]]; then
             published_build=${BASH_REMATCH[1]}
@@ -601,7 +615,7 @@ jobs:
           else
             gh release create "$tag" --repo "$repo" --target main --title "Agent-Native $version" --draft
           fi
-          gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
+          retry_gh gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
           release=$(gh release view "$tag" --repo "$repo" --json isDraft,assets)
           for file in "${assets[@]}"; do
             sha=$(shasum -a 256 "$file" | awk '{print $1}')
@@ -613,7 +627,7 @@ jobs:
             fi
           done
           test "$(jq '.assets | length' <<<"$release")" = "${#assets[@]}"
-          gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
+          retry_gh gh release edit "$tag" --repo "$repo" --draft=false --prerelease=false --latest
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Publish to the team-latest download
