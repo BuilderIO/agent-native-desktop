@@ -1,4 +1,10 @@
 {
+  "9e84d79fafdfbe90": "Abre Home para responder preguntas, revisar ejecuciones fallidas o retomar un chat. Organiza chats en Fleet y sigue los cambios en Activity. Elige el fondo y las tarjetas en Customize Foyer.",
+  "11169ac764298d7e": "Abre Fleet junto al buscador lateral. Arrastra las tarjetas para agrupar chats, elige Live para ver los activos o pulsa un título para abrir el chat.",
+  "ae81721a5eabff1d": "Pulsa el icono de pulso del chat. En Touched, elige un archivo para ver su historial. Activa Follow en Files para seguir al agente por las carpetas.",
+  "7acc2623c594033a": "Ve qué requiere tu atención al iniciar un chat.",
+  "9000a9f132298ff2": "Organiza los chats en un lienzo y abre el que te necesita.",
+  "fe6a36562b6b51ef": "Sigue los archivos que lee y modifica tu agente.",
   "a00154fc653933c9": "Revisa chats compactos, consulta el uso en el panel lateral y cambia de imagen por nombre. Las habilidades aparecen primero en el menú /.",
   "078be6a8c99d138b": "Abre los detalles del hilo para ver la rama, los scripts y el uso del contexto. Despliega los límites del proveedor o la carga del equipo para ver más detalles.",
   "454c7bb67e53c696": "Abre un grupo de imágenes y elige un nombre de archivo bajo la vista previa para ir a esa imagen. También puedes seguir usando las flechas del teclado.",

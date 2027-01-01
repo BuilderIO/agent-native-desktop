@@ -1,4 +1,10 @@
 {
+  "9e84d79fafdfbe90": "Öppna Home för att svara på frågor, granska misslyckade körningar eller återuppta en chatt. Ordna chattar i Fleet och följ filändringar i Activity. Välj bakgrund och kort i Customize Foyer.",
+  "11169ac764298d7e": "Öppna Fleet bredvid sökrutan i sidofältet. Dra kort för att gruppera chattar, välj Live för att se aktiva chattar eller klicka på en rubrik för att öppna chatten.",
+  "ae81721a5eabff1d": "Klicka på pulsikonen i chatten. Välj en fil i Touched för att se historiken. Aktivera Follow i Files för att följa agenten mellan mappar.",
+  "7acc2623c594033a": "Se vad som behöver din uppmärksamhet när du startar en chatt.",
+  "9000a9f132298ff2": "Ordna chattar på en arbetsyta och öppna den som behöver dig.",
+  "fe6a36562b6b51ef": "Följ filerna som agenten läser och ändrar.",
   "a00154fc653933c9": "Bläddra i en kompakt chattlista, se användningen i sidopanelen och byt bild efter namn. Färdigheter visas först i menyn /.",
   "078be6a8c99d138b": "Öppna trådens detaljer för att se gren, skript och kontextanvändning tillsammans. Visa mer om leverantörens gränser eller datorns belastning genom att fälla ut avsnittet.",
   "454c7bb67e53c696": "Öppna en bildgrupp och välj ett filnamn under förhandsvisningen för att gå direkt till bilden. Piltangenterna fungerar fortfarande.",
