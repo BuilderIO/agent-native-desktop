@@ -4070,7 +4070,7 @@ describe("createNativeExternalApps", () => {
             }
             if (file === "/bin/ps" && isRunning) {
               return {
-                stdout: `S ${systemApp}/Contents/MacOS/${manifest.executableName} ${apps.profileDir(id)}\n`,
+                stdout: `S ${systemApp}/Contents/MacOS/${manifest.executableName} ${spawned.at(-1)!.args.join(" ")}\n`,
                 stderr: "",
               };
             }
@@ -4253,6 +4253,13 @@ describe("createNativeExternalApps", () => {
       version: "1.101.68",
     });
     expect(spawn).toHaveBeenCalledTimes(1);
+    const launched = command;
+    command = launched.replace(/ --user-data-dir=.*? --disk-cache-dir=/, " --disk-cache-dir=");
+    expect((await apps.status("brave")).running).toBe(false);
+    command = launched.replace("/user-data ", "/user-data-other ");
+    expect((await apps.status("brave")).running).toBe(false);
+    command = launched;
+    expect((await apps.status("brave")).running).toBe(true);
     // The person's own copy is never changed.
     expect(new Set(cleaned)).toEqual(new Set([managed]));
   });
@@ -4300,6 +4307,8 @@ describe("createNativeExternalApps", () => {
       await exited;
       expect((await apps.status("zen")).running).toBe(false);
 
+      profile = NodePath.join(apps.profileDir("zen"), "zen-profile-other");
+      expect((await apps.status("zen")).running).toBe(false);
       profile = NodePath.join(apps.profileDir("zen"), "zen-profile");
       expect((await apps.status("zen")).running).toBe(true);
       await apps.launch("zen");

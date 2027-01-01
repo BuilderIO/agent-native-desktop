@@ -3113,7 +3113,12 @@ function createSingleNativeExternalApp(
     const zen = processes.find(
       ({ pid, command }) =>
         (command === executable || command.startsWith(`${executable} `)) &&
-        processes.some((child) => child.parent === pid && child.command.includes(profileDir)),
+        processes.some((child) => {
+          if (child.parent !== pid) return false;
+          if (manifest.id !== "zen") return child.command.includes(profileDir);
+          const profile = NodePath.join(profileDir, "zen-profile");
+          return ` ${child.command} `.includes(` -profile ${profile} `);
+        }),
     );
     return zen ? { pid: zen.pid, source: "managed" as const, appPath: managedAppPath } : null;
   }
@@ -3357,6 +3362,24 @@ function run([id]) {
           `${executable} --config-default-files=false --config-file=${config}`
         )
           return null;
+      } else if (manifest.id === "brave" || manifest.id === "zen") {
+        // A relaunch can keep the cache directory while dropping the isolated profile.
+        const executable = NodePath.join(
+          parsed.appPath,
+          "Contents",
+          "MacOS",
+          manifest.executableName,
+        );
+        const command = line.slice(firstSpace + 1).trimStart();
+        if (!command.startsWith(executable + " ")) return null;
+        const args = command.slice(executable.length + 1);
+        if (manifest.id === "brave") {
+          const profile = "--user-data-dir=" + NodePath.join(profileDir, "user-data");
+          if (args !== profile && !args.startsWith(profile + " --disk-cache-dir=")) return null;
+        } else {
+          const profile = "--profile " + NodePath.join(profileDir, "zen-profile");
+          if (args !== profile && args !== "--new-instance --no-remote " + profile) return null;
+        }
       } else if (!line.includes(profileDir)) return null;
       return {
         pid: parsed.pid,
