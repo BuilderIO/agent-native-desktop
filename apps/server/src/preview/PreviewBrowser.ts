@@ -27,7 +27,7 @@ import * as NodeCrypto from "node:crypto";
 import * as ServerConfig from "../config.ts";
 import { openZipArchive } from "../zipArchive.ts";
 
-export { VERSION } from "@t3tools/shared/previewBrowserRelease";
+export { VERSION, previewBrowserRelease } from "@t3tools/shared/previewBrowserRelease";
 export type { PreviewBrowserRelease } from "@t3tools/shared/previewBrowserRelease";
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);

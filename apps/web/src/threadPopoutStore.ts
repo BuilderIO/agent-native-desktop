@@ -73,10 +73,17 @@ export function useWorkingThreadPopout(): ThreadPopout | undefined {
   );
 }
 
-let watchingMainWindowFocus = false;
-function watchMainWindowFocus(): void {
-  if (watchingMainWindowFocus) return;
-  watchingMainWindowFocus = true;
+/** `useWorkingThreadPopout` for code outside render. */
+export function workingThreadPopout(): ThreadPopout | undefined {
+  const { popouts, workingKey } = useThreadPopoutStore.getState();
+  return popouts.find((popout) => popout.key === workingKey);
+}
+
+let watchingMainWindow = false;
+function watchMainWindow(): void {
+  if (watchingMainWindow) return;
+  watchingMainWindow = true;
+  trackInputWindow(window);
   window.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: null }));
 }
 
@@ -126,8 +133,6 @@ function trackInputWindow(view: Window): void {
     view.addEventListener(type, record, { capture: true });
   }
 }
-
-if (typeof window !== "undefined") trackInputWindow(window);
 
 /** Runs `listener` when the user presses or types in another window than the last time. */
 export function onInputWindowChange(listener: () => void): () => void {
@@ -324,6 +329,7 @@ export async function openThreadPopout(
     if (child === null) return false;
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
+    watchMainWindow();
     trackInputWindow(child);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
@@ -359,7 +365,6 @@ export async function openThreadPopout(
     };
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
-    watchMainWindowFocus();
     child.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: key }));
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
