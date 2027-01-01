@@ -40,7 +40,7 @@ import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
-import { editorDirtyScript } from "./EditorDirtyGuest.ts";
+import { editorDirtyScript, paintDirtyPath, paintDirtySource } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
 import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
@@ -1488,6 +1488,11 @@ export function createLauncherPackages(
         "Permissions-Policy":
           "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
       };
+      if (id === "jspaint" && edition && url.pathname === paintDirtyPath) {
+        return new Response(request.method === "HEAD" ? null : paintDirtySource(origin, edition), {
+          headers: { ...headers, "Content-Type": "text/javascript; charset=utf-8" },
+        });
+      }
       const injectIndex = (html: string) => {
         const theme = app ? editorThemeScript(url, app, origin) : "";
         if (!copy && mounted.get(id) === app) {
@@ -1511,7 +1516,11 @@ export function createLauncherPackages(
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
-          editorDirtyScript(url, app, origin, edition) +
+          (id === "jspaint" && edition
+            ? `<script defer src="${paintDirtyPath}"></script>`
+            : app
+              ? editorDirtyScript(url, app, origin, edition)
+              : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
           editorPrintScript(id, origin) +

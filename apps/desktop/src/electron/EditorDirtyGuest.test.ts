@@ -2,18 +2,20 @@ import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { expect, it, vi } from "vite-plus/test";
-import { editorDirtyScript } from "./EditorDirtyGuest.ts";
+import { editorDirtyScript, paintDirtySource } from "./EditorDirtyGuest.ts";
 
 const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
-const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)?.web;
+const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const scriptFor = (app: string, edition?: { id: string; original?: boolean }) =>
-  editorDirtyScript(
-    new URL("t3code://" + app + ".artcraft.invalid/"),
-    releaseOf(app),
-    origin,
-    edition,
-  );
+  app === "jspaint" && edition
+    ? paintDirtySource(origin, edition)
+    : editorDirtyScript(
+        new URL("t3code://" + app + ".artcraft.invalid/"),
+        releaseOf(app),
+        origin,
+        edition,
+      );
 
 type Stored = { text: string; size: number; lastModified: number };
 

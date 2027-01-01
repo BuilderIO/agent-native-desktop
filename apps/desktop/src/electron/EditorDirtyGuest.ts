@@ -333,7 +333,7 @@ function installDirty(origin: string, id: string, original: boolean) {
 
 export function editorDirtyScript(
   url: URL,
-  app: { version: string; sha256: string } | undefined,
+  app: { version: string; sha256: string },
   origin: string,
   edition?: { readonly id: string; readonly original?: boolean },
 ): string {
@@ -343,17 +343,21 @@ export function editorDirtyScript(
     ({ id }) =>
       (id === "mailcraft" || id === "solidcraft") && url.host === id + ".artcraft.invalid",
   )?.web;
-  // JS Paint is served from a source edition without a mounted web archive.
-  const editor =
-    edition &&
-    url.host === "jspaint.artcraft.invalid" &&
-    url.protocol === new URL(origin).protocol &&
-    (url.pathname === "/" || url.pathname === "/index.html")
-      ? { id: "jspaint" }
-      : app && catalogFrame(url, release ?? app, origin);
+  const editor = catalogFrame(url, release ?? app, origin);
   if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
   // The archive pin describes the installed base even when a different build supplies the page.
   const original = !edition || edition.original === true;
+  return `<script>${dirtySource(origin, editor.id, original)}</script>`;
+}
+
+function dirtySource(origin: string, id: string, original: boolean) {
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)},${original});</script>`;
+  return `(${installDirty.toString()})(${target},${JSON.stringify(id)},${original});`;
+}
+
+// JS Paint's own policy allows same-origin scripts and blocks inline scripts.
+export const paintDirtyPath = "/_desktop/paint-dirty.js";
+
+export function paintDirtySource(origin: string, edition: { readonly original?: boolean }) {
+  return dirtySource(origin, "jspaint", edition.original === true);
 }
