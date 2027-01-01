@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
+import { SAVED_INSTALL_LIFETIME_MS, savedInstalls } from "./savedInstalls";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -549,6 +550,26 @@ export function createModJobStore(
   }
   let jobs = recent([...restored.values()]);
   const unsaved = new Set<string>();
+  // Installs left running by an earlier session, until Get is pressed for them again.
+  const carried = new Set(
+    jobs.filter((job) => job.status === "running" && job.kind === "install").map((job) => job.id),
+  );
+  // A queued mod the installer never received is not cancelled while its saved Get can still
+  // continue. Cancelling it here would make that Get start a second job.
+  const awaitingResume = (job: ModJob, status: InstallerStatus) =>
+    carried.has(job.id) &&
+    job.items.some(
+      (item) =>
+        !item.attemptId &&
+        !status.items.some((row) => row.id === item.id && (row.installed || row.attempt)) &&
+        savedInstalls().some(
+          (saved) =>
+            !saved.ended &&
+            saved.appId === item.appId &&
+            saved.modId === item.id &&
+            Date.now() - saved.createdAt < SAVED_INSTALL_LIFETIME_MS,
+        ),
+    );
   const set = (changed: ModJob) => {
     jobs = recent([changed, ...jobs.filter((job) => job.id !== changed.id)]);
     try {
@@ -631,7 +652,10 @@ export function createModJobStore(
       const running = jobs.find(
         (other) => other.status === "running" && keyOf(other) === keyOf(job),
       );
-      if (running) return running;
+      if (running) {
+        carried.delete(running.id);
+        return running;
+      }
       set(job);
       return job;
     },
@@ -711,6 +735,7 @@ export function createModJobStore(
         );
       for (const job of jobs) {
         if (job.status === "running" && job.kind !== "t3-update") {
+          if (awaitingResume(job, status)) continue;
           patch(job.id, (j) => observe(j, status));
         } else if (job.status === "succeeded" && !job.superseded && job.items.some(activated)) {
           patch(job.id, (j) => ({

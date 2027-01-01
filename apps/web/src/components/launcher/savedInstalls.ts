@@ -36,7 +36,7 @@ export type HeldInstall = {
 };
 
 const PREFIX = "agent-native.savedInstall.v1.";
-const LIFETIME_MS = 60 * 60_000;
+export const SAVED_INSTALL_LIFETIME_MS = 60 * 60_000;
 const MAX_RESUMES = 3;
 const NOTICE_MS = 7 * 24 * 60 * 60_000;
 const ENDS: readonly unknown[] = ["installed", "expired", "changed", "stopped"];
@@ -192,7 +192,7 @@ export async function installRevision(appId: string, modId: string | undefined) 
 
 function expired({ createdAt }: SavedInstall, now: number) {
   const age = now - createdAt;
-  return age < 0 || age > LIFETIME_MS;
+  return age < 0 || age > SAVED_INSTALL_LIFETIME_MS;
 }
 
 /** True for a continued Get whose time ran out while it waited. Ask before each new step. */
@@ -204,7 +204,7 @@ export function expireInstall(held: HeldInstall | undefined) {
 
 /** How long a continued Get may still wait, or undefined for one from this start. */
 export function installTimeLeft(held: HeldInstall | undefined) {
-  if (held?.record.resumes) return held.record.createdAt + LIFETIME_MS - Date.now();
+  if (held?.record.resumes) return held.record.createdAt + SAVED_INSTALL_LIFETIME_MS - Date.now();
 }
 
 /** Asks once more as the install begins. False ends a continued Get that may no longer run. */

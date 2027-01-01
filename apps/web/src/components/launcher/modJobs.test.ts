@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -19,6 +20,7 @@ import {
   observe,
   type InstallerItem,
 } from "./modJobs";
+import { forgetSavedInstall, writeSavedInstall } from "./savedInstalls";
 
 const item = (over: Partial<InstallerItem> & { id: string }): InstallerItem => ({
   appId: over.id.split(":")[0] ?? "app",
@@ -375,6 +377,35 @@ describe("mod jobs", () => {
     });
     restored.observe({ busy: false, items: [{ ...row, phase: "installed", installed: true }] });
     expect(restored.list()).toMatchObject([{ id: job.id, status: "succeeded", thread }]);
+  });
+
+  it("keeps a queued job for the saved Get that continues it after a restart", () => {
+    vi.stubGlobal("localStorage", memory());
+    try {
+      const storage = memory();
+      const row = item({ id: "photocraft:sample", name: "History wipe" });
+      const job = createModJobStore(storage).begin([row.id], [row])!;
+      writeSavedInstall({
+        id: "queued",
+        environmentId: EnvironmentId.make("local"),
+        threadId: ThreadId.make("fixture"),
+        appId: row.appId,
+        modId: row.id,
+        name: row.name,
+        createdAt: Date.now(),
+        resumes: 0,
+      });
+      const restarted = createModJobStore(storage);
+      restarted.observe({ busy: false, items: [row] });
+      expect(restarted.get(job.id)?.status).toBe("running");
+      expect(restarted.begin([row.id], [row])?.id).toBe(job.id);
+      // Once pressed again it settles like any other job.
+      restarted.observe({ busy: false, items: [{ ...row, phase: "cancelled" }] });
+      expect(restarted.get(job.id)?.status).toBe("cancelled");
+    } finally {
+      forgetSavedInstall("queued");
+      vi.unstubAllGlobals();
+    }
   });
 
   it("classifies installer messages and falls back to unknown", () => {
