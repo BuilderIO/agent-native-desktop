@@ -139,7 +139,6 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "hyperframes-copy-chapters",
     "jspaint-mirror-brush",
     "univer-keep-latest",
-    "photocraft-turbo",
     "photocraft-history",
     "vectorcraft-compare-gaps",
     "vectorcraft-flag-fractional-edges",
@@ -147,6 +146,10 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     expect(modImages(id), id).toHaveLength(1);
   }
   expect(modImages("lightcraft-darkroom")).toHaveLength(3);
+  const turbo = modImages("photocraft-turbo");
+  expect(turbo).toHaveLength(3);
+  expect(new Set(turbo).size).toBe(3);
+  expect(modVideo("photocraft-turbo")).toMatchObject({ width: 1280, height: 800 });
   const images = new Set<string>();
   for (const id of [
     "photocraft:agent-mentions",
