@@ -380,31 +380,48 @@ describe("mod jobs", () => {
   });
 
   it("keeps a queued job for the saved Get that continues it after a restart", () => {
+    vi.useFakeTimers({ now: 10_000_000 });
     vi.stubGlobal("localStorage", memory());
     try {
       const storage = memory();
       const row = item({ id: "photocraft:sample", name: "History wipe" });
       const job = createModJobStore(storage).begin([row.id], [row])!;
-      writeSavedInstall({
+      const saved = {
         id: "queued",
         environmentId: EnvironmentId.make("local"),
         threadId: ThreadId.make("fixture"),
         appId: row.appId,
         modId: row.id,
         name: row.name,
-        createdAt: Date.now(),
+        createdAt: job.createdAt,
         resumes: 0,
-      });
+        revision: "fixture",
+      };
+      writeSavedInstall(saved);
       const restarted = createModJobStore(storage);
       restarted.observe({ busy: false, items: [row] });
       expect(restarted.get(job.id)?.status).toBe("running");
       expect(restarted.begin([row.id], [row])?.id).toBe(job.id);
-      // Once pressed again it settles like any other job.
+      // The resumed job must still respond to cancellation.
       restarted.observe({ busy: false, items: [{ ...row, phase: "cancelled" }] });
       expect(restarted.get(job.id)?.status).toBe("cancelled");
+
+      for (const record of [
+        { ...saved, revision: undefined },
+        { ...saved, createdAt: saved.createdAt - 61 * 60_000 },
+        { ...saved, createdAt: saved.createdAt + 60_000 },
+      ]) {
+        writeSavedInstall(record);
+        const disk = memory();
+        const pending = createModJobStore(disk).begin([row.id], [row])!;
+        const reopened = createModJobStore(disk);
+        reopened.observe({ busy: false, items: [row] });
+        expect(reopened.get(pending.id)?.status).toBe("cancelled");
+      }
     } finally {
       forgetSavedInstall("queued");
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 

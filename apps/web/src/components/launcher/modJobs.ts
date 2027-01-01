@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
-import { SAVED_INSTALL_LIFETIME_MS, savedInstalls } from "./savedInstalls";
+import { hasPendingModInstall } from "./savedInstalls";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -562,13 +562,7 @@ export function createModJobStore(
       (item) =>
         !item.attemptId &&
         !status.items.some((row) => row.id === item.id && (row.installed || row.attempt)) &&
-        savedInstalls().some(
-          (saved) =>
-            !saved.ended &&
-            saved.appId === item.appId &&
-            saved.modId === item.id &&
-            Date.now() - saved.createdAt < SAVED_INSTALL_LIFETIME_MS,
-        ),
+        hasPendingModInstall(item.appId, item.id, Date.now()),
     );
   const set = (changed: ModJob) => {
     jobs = recent([changed, ...jobs.filter((job) => job.id !== changed.id)]);
