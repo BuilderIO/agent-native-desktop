@@ -123,7 +123,13 @@ it("offers an interrupted Get again after relaunch, without restarting saved or 
     expect(source).toHaveBeenCalledTimes(2);
     await snapshot().install([second!.id]);
     expect(snapshot().items[0]?.phase).toBe("failed");
+    const old = 4 * 24 * 60 * 60_000;
+    modJobStore.patch(interrupted.id, (job) => ({ ...job, createdAt: job.createdAt - old }));
     await Promise.all([snapshot().retry(first!.id), snapshot().retry(first!.id)]);
+    const retried = trackDesktopEvent.mock.calls.findLast(
+      ([event, data]) => event === "desktop.mod.install_finished" && data.modId === first!.id,
+    );
+    expect(retried?.[1].durationMs).toBeLessThan(old);
     expect(source.mock.calls.map(([request]) => request)).toEqual([
       { action: "reviewedList", ids: [] },
       { action: "reviewedList", ids: [] },
