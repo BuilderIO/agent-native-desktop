@@ -159,6 +159,37 @@ it("keeps both versions of a drawDB diagram and retries a committed import witho
   expect(drawDBCopies("diagramId", [local, ...copies], legacy)).toEqual([]);
 });
 
+it.each([false, true])(
+  "prevents partial StackEdit Markdown imports with mods enabled: %s",
+  (enabled) => {
+    const source = `switch(3){case 3:return i=t.sent,t.next=6,b.a.createFile(i);}
+  this.clEditor=n.i(x.a)(e,e.parentNode,!0)`;
+    const bundle = connectEditor(staticEditors[1], source, enabled);
+    expect(bundle.includes("window.anMarkdown")).toBe(enabled);
+    const run = (sent: string) =>
+      NodeVM.runInNewContext(`(function(){var i; ${bundle}})()`, {
+        t: { sent, stop: () => "stopped" },
+        g: {
+          a: {
+            dispatch: (type: string, message: string) => {
+              expect(type).toBe("notification/error");
+              expect(message).toContain("250,000");
+              warnings++;
+            },
+          },
+        },
+        b: { a: { createFile: (text: string) => text } },
+      });
+    let warnings = 0;
+    const full = "x".repeat(249997) + "END";
+    for (const input of [full.slice(1), full, full + "\n"]) expect(run(input)).toBe(input);
+    expect(warnings).toBe(0);
+    for (const input of ["x" + full, full + "x\n", full.slice(1) + "😀"])
+      expect(run(input)).toBe("stopped");
+    expect(warnings).toBe(3);
+  },
+);
+
 it.each(staticEditors)(
   "keeps $name local with exact build hooks and independent, reversible mod choices",
   async (editor) => {
@@ -203,7 +234,9 @@ it.each(staticEditors)(
         expect(html).toContain("<html>");
         if (editor.hooks.length > 0) {
           const js = await (await get("/" + editor.bundle)).text();
-          expect(js).toBe(mask || editor.id === "drawdb" ? connectEditor(editor, bundle) : bundle);
+          expect(js).toBe(
+            !mask && editor.id === "mermaid" ? bundle : connectEditor(editor, bundle, !!mask),
+          );
         }
         for (const [i, mod] of catalog.entries()) {
           const enabled = Boolean(mask & (1 << i));
