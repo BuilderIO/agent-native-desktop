@@ -78,6 +78,11 @@ Invalid credentials"; check "permanent signing failure wins" "$calls/$rc" "1/7"
 run_build "$builder_ts
 Command failed: codesign another.dmg
 Unknown error"; check "latest codesign failure wins" "$calls/$rc" "1/7"
+builder_notary=$'Failed to notarize via notarytool. Failed with unexpected result:\nError: abortedUpload(resumeRequest: SotoS3 bucket "notary-submissions-prod", error: HTTPClientError.connectTimeout) failedTask=build\nBuildCommandFailedError: Command exited with non-zero exit code (1)'
+run_build "$builder_notary" OK; check "notary upload timeout retries the build once" "$calls/$rc" "2/0"
+run_build "$builder_notary" "$builder_notary" OK; check "notary upload retry is capped like codesign" "$calls/$rc" "2/7"
+run_build "$builder_notary
+status: Invalid"; check "invalid notarization inside build stops" "$calls/$rc" "1/7"
 
 # apple_notarize with a scripted xcrun. Each entry is "<exit>|<text>". Records the notarytool subcommand used.
 ID=1a2b3c4d-1111-2222-3333-444455556666
