@@ -207,7 +207,7 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
   const wasRunning = new Set(before.filter((job) => job.status === "running").map((job) => job.id));
   for (const job of after) {
     if (job.status === "running" || !wasRunning.has(job.id)) continue;
-    const durationMs = Math.max(0, job.updatedAt - job.createdAt);
+    const durationMs = Math.max(0, job.updatedAt - (job.attemptStartedAt ?? job.createdAt));
     // A job-level reason is the only reason when no item carries its own. Otherwise it is one
     // sibling's, and copying it to the rest would blame them for it.
     const jobOwnsReason = job.status === "failed" && !job.items.some((item) => item.failure);
