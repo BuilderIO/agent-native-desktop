@@ -303,6 +303,36 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("upgrades the Desktop run index once without replacing earlier migrations", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 201 });
+      const previous = yield* history;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runs
+          (run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json)
+        VALUES ('run', 'thread', 1, 'claude', 'work', 'running', '2026-01-01', '{}')
+      `;
+      yield* runMigrations({ toMigrationInclusive: 202 });
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 202 }), []);
+      assert.deepStrictEqual(yield* history, [...previous, [202, "RunInstanceExecutionOrder"]]);
+      const rows = yield* sql`
+        SELECT run_id FROM orchestration_v2_projection_runs
+        INDEXED BY orchestration_v2_projection_runs_thread_instance_idx
+        WHERE thread_id = 'thread' AND provider_instance_id = 'work'
+      `;
+      assert.strictEqual(rows[0]?.run_id, "run");
+      const index = yield* sql`
+        SELECT name FROM pragma_index_info('orchestration_v2_projection_runs_thread_instance_idx')
+        ORDER BY seqno
+      `;
+      assert.deepStrictEqual(
+        index.map((row) => row.name),
+        ["thread_id", "provider_instance_id", null, "completed_at", "ordinal", "run_id"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("adds the subagent owner index after Desktop launch notices only once", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

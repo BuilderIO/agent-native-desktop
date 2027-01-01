@@ -1763,6 +1763,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* syncRosterAncestors(state);
         }
       }
+      if (tool.name === "cancel" && status === "completed") {
+        // OpenCode sends no report for a cancelled job. Finished jobs still send theirs.
+        for (const line of result?.output?.split("\n") ?? []) {
+          if (!line.startsWith("Cancelled ") || !line.endsWith(".")) continue;
+          const id = line.slice("Cancelled ".length, -1);
+          state.scriptJobs.delete(id);
+          state.pendingScriptDiscovery?.add(id);
+        }
+        yield* syncRosterAncestors(state);
+      }
       if (tool.name === "experimental_image_generate" && status === "completed") {
         const jobID = stringField(result?.metadata, "jobID");
         const path = stringField(result?.metadata, "path");
@@ -5686,7 +5696,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       providerThread = withReportedModel(providerThread, native.model);
       const existing = threads.get(native.id);
       if (existing !== undefined) {
-        existing.providerThread = providerThread;
+        // The caller's roster can list work whose end is still queued behind the last run's events.
+        existing.providerThread = {
+          ...providerThread,
+          pendingBackgroundTasks: existing.providerThread.pendingBackgroundTasks,
+        };
         existing.model = native.model;
         existing.directory = directory;
         existing.directoryInvalidation = undefined;
