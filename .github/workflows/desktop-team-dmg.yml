@@ -640,11 +640,9 @@ jobs:
           current_build=$GITHUB_RUN_NUMBER
           notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
 
-          # Only return stdout from a successful attempt. A single transient
-          # HTTP 500 mid-upload must not strand team-latest half-published
-          # with the previous manifest still served (run 53294705698).
-          # Uploads use --clobber, so retrying the whole set is idempotent;
-          # the manifest still goes up last, after every binary succeeds.
+          # A failed --clobber can leave the manifest missing (run 53294705698).
+          # Retry it separately after all binaries succeed. Only return stdout
+          # from a successful attempt so partial cleanup results are discarded.
           retry_gh() {
             local attempt output
             for attempt in 1 2 3; do

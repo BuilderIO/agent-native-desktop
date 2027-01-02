@@ -535,7 +535,7 @@ test(
 
     const binDir = join(root, "bin");
     mkdirSync(binDir);
-    // No real backoff sleeps in tests; retry pacing is covered by the stub log.
+    // Skip real backoff sleeps in tests.
     writeFileSync(join(binDir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const logPath = join(root, "gh.log");
     writeFileSync(
@@ -545,27 +545,17 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_GH_LOG, args.join(" ") + "\\n");
 const mode = process.env.FAKE_GH_MODE;
-const isBinariesUpload =
-  args[0] === "release" && args[1] === "upload" &&
-  args.some((a) => a.endsWith(".zip") || a.endsWith(".dmg"));
 if (args[0] === "api" && args.includes("-X")) process.exit(0);
 if (args[0] === "api") { process.stdout.write("111\\n222\\n"); process.exit(0); }
 if (args[0] === "release" && args[1] === "view") process.exit(0);
 if (args[0] === "release" && args[1] === "edit") process.exit(0);
 if (args[0] === "release" && args[1] === "upload") {
-  if (isBinariesUpload && mode === "persistent500") {
+  const target = args.includes("release/latest-mac.yml") ? "manifest" : "binaries";
+  const attempts = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8")
+    .split("\\n").filter((line) => line === args.join(" ")).length;
+  if (mode === target + "-persistent" || (mode === target + "-transient" && attempts === 1)) {
     process.stderr.write("HTTP 500\\n");
     process.exit(1);
-  }
-  if (isBinariesUpload && mode === "transient500") {
-    const log = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8");
-    const binariesAttempts = log
-      .split("\\n")
-      .filter((l) => l.startsWith("release upload") && !l.includes("latest-mac.yml")).length;
-    if (binariesAttempts === 1) {
-      process.stderr.write("HTTP 500 (https://api.github.com/repos/x/y/releases/assets/1)\\n");
-      process.exit(1);
-    }
   }
   process.exit(0);
 }
@@ -599,42 +589,35 @@ process.exit(2);
         ok = false;
       }
       const log = readFileSync(logPath, "utf8").split("\n").filter(Boolean);
-      return {
-        ok,
-        binaries: log.filter(
-          (l) => l.startsWith("release upload") && !l.includes("latest-mac.yml"),
-        ).length,
-        manifests: log.filter((l) => l.includes("release/latest-mac.yml")).length,
-        deletes: log.filter((l) => l.includes("-X DELETE")).length,
-        log,
-      };
+      const mutations = log.flatMap((line) => {
+        if (line.includes("-X DELETE")) return ["delete"];
+        if (!line.startsWith("release upload")) return [];
+        return [line.includes("release/latest-mac.yml") ? "manifest" : "binaries"];
+      });
+      return { ok, mutations, output: readFileSync(outputPath, "utf8").trim() };
     };
 
-    const clean = runStep("clean");
-    assert.equal(clean.ok, true);
-    assert.equal(clean.binaries, 1);
-    assert.equal(clean.manifests, 1);
-    assert.equal(clean.deletes, 2);
-
-    // The run 53294705698 failure: one HTTP 500 on the binaries upload.
-    // The retry must recover and still promote the manifest last.
-    const transient = runStep("transient500");
-    assert.equal(transient.ok, true);
-    assert.equal(transient.binaries, 2);
-    assert.equal(transient.manifests, 1);
-    assert.equal(transient.deletes, 2);
-    const manifestIndex = transient.log.findIndex((l) => l.includes("release/latest-mac.yml"));
-    const secondBinariesIndex = transient.log
-      .map((l, i) => ({ l, i }))
-      .filter(({ l }) => l.startsWith("release upload") && !l.includes("latest-mac.yml"))[1].i;
-    assert.ok(manifestIndex > secondBinariesIndex);
-
-    // Persistent failure: step fails after retries, manifest is never
-    // promoted and stale assets are never deleted.
-    const persistent = runStep("persistent500");
-    assert.equal(persistent.ok, false);
-    assert.equal(persistent.binaries, 3);
-    assert.equal(persistent.manifests, 0);
-    assert.equal(persistent.deletes, 0);
+    for (const [mode, uploads] of [
+      ["clean", ["binaries", "manifest"]],
+      ["binaries-transient", ["binaries", "binaries", "manifest"]],
+      ["manifest-transient", ["binaries", "manifest", "manifest"]],
+    ]) {
+      assert.deepEqual(runStep(mode), {
+        ok: true,
+        mutations: [...uploads, "delete", "delete"],
+        output: "current=true",
+      });
+    }
+    // Neither cleanup nor downstream publishers may run after exhausting retries.
+    assert.deepEqual(runStep("binaries-persistent"), {
+      ok: false,
+      mutations: ["binaries", "binaries", "binaries"],
+      output: "",
+    });
+    assert.deepEqual(runStep("manifest-persistent"), {
+      ok: false,
+      mutations: ["binaries", "manifest", "manifest", "manifest"],
+      output: "",
+    });
   },
 );
