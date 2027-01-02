@@ -1535,7 +1535,11 @@ describe("UsageService", () => {
       assert.strictEqual(totalOutputTokens(pending), 5);
       assert.deepStrictEqual(museSources(pending), [["muse", "ok", true]]);
       assert.deepStrictEqual(museSources(refreshed), [
-        [NodePath.join(museHome, "sessions"), "ok", undefined],
+        [
+          yield* Effect.promise(() => NodeFSP.realpath(NodePath.join(museHome, "sessions"))),
+          "ok",
+          undefined,
+        ],
       ]);
     }),
   );
@@ -2723,6 +2727,7 @@ describe("UsageService", () => {
             const abandonedWrite = NodePath.join(stateDir, "t3-write-abandoned");
             await NodeFSP.mkdir(abandonedWrite);
             await NodeFSP.writeFile(NodePath.join(abandonedWrite, "contents.tmp"), "partial");
+            await NodeFSP.utimes(NodePath.join(abandonedWrite, "contents.tmp"), 0, 0);
             await NodeFSP.utimes(abandonedWrite, 0, 0);
           });
 

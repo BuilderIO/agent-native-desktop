@@ -65,7 +65,7 @@ import {
   deriveContentSideInsets,
   type NativeLayoutMetrics,
 } from "../../lib/reserved-regions";
-import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
@@ -104,7 +104,7 @@ import {
   presentProviderGoal,
   providerGoalControls,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { resolveSubagentPillSegment } from "@t3tools/client-runtime/state/thread-subagents";
+import { resolveThreadSubagentsPillSegment } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   formatModelSelectionEffort,
   type ProviderSubagentStatus,
@@ -217,6 +217,7 @@ import {
 import {
   environmentThreadDetails,
   environmentThreadShells,
+  threadActiveAgentCountAtom,
   threadEnvironment,
 } from "../../state/threads";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -750,7 +751,10 @@ function ThreadDetailBody(
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
-  const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
+  const activeAgentCount = useAtomValue(threadActiveAgentCountAtom(props.selectedThreadDetailRef));
+  const agentsSegment = hasSubagents
+    ? resolveThreadSubagentsPillSegment(activeAgentCount, turnSubagents, messages)
+    : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
@@ -1195,7 +1199,8 @@ function ThreadDetailBody(
           (item.type === "proposed_plan" ||
             (item.type === "dynamic_tool" &&
               item.status === "completed" &&
-              htmlRenderFromToolItem(item) !== undefined))
+              (sentMessageFromToolItem(item) !== undefined ||
+                htmlRenderFromToolItem(item) !== undefined)))
         );
       }),
     [jumpMessageId],
@@ -1946,6 +1951,7 @@ function ThreadDetailBody(
             readonly context?: OrchestrationMessageContext;
           }) => handleSendAppMessage(text, appMessageTarget, context)
         : undefined,
+    activeAgentCount,
     onOpenAgents: hasSubagents
       ? () => {
           Keyboard.dismiss();
