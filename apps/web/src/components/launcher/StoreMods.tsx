@@ -45,6 +45,7 @@ import {
   starterAvailable,
 } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
+import { formatWorkspaceModFailure } from "../mods/starterErrorDetail";
 import { editorPatchIdea } from "./SourceModIdeas";
 import {
   canGet,
@@ -1005,11 +1006,16 @@ export function BuiltInMods({
           role="status"
           className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
         >
-          {mods.error === "sign-in-required" ? (
-            <T>Sign in to the app to manage its mods.</T>
-          ) : (
-            <T>Could not check workspace mods.</T>
-          )}
+          <span className="min-w-0 flex-1">
+            {mods.error === "sign-in-required" ? (
+              <T>Sign in to the app to manage its mods.</T>
+            ) : (
+              <>
+                <T>Could not check workspace mods.</T>{" "}
+                {formatWorkspaceModFailure(m, mods.errorFailure)}
+              </>
+            )}
+          </span>
           <Button size="sm" variant="outline" disabled={mods.checking} onClick={mods.refresh}>
             <T>Retry</T>
           </Button>

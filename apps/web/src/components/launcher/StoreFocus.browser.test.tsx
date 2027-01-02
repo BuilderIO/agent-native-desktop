@@ -274,12 +274,13 @@ it("keeps the last installed mods on a failed refresh and recovers through Retry
   );
   const manage = screen.getByRole("button", { name: "Manage Focus Blocks" });
   await expect.element(manage).toBeEnabled();
-  read.mockResolvedValueOnce({ status: "unavailable" });
+  read.mockResolvedValueOnce({ status: "unavailable", failure: { code: "http", httpStatus: 503 } });
   await act(() => window.dispatchEvent(new Event("focus")));
   const banner = screen
     .getByRole("alert")
     .filter({ hasText: "Could not check your installed mods." });
   await expect.element(banner).toBeVisible();
+  expect(banner.element().textContent).toContain("HTTP 503");
   await expect.element(manage).toBeDisabled();
   await expect.element(screen.getByText("No mods installed yet.")).not.toBeInTheDocument();
   await banner.getByRole("button", { name: "Retry" }).click();

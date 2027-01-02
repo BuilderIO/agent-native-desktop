@@ -43,7 +43,8 @@
     "./editorSources": "./editorSources.ts",
     "./photoCutout": "./photoCutout.ts",
     "./unsavedEditors": "./unsavedEditors.ts",
-    "./workspaceAppFocus": "./workspaceAppFocus.logic.ts"
+    "./workspaceAppFocus": "./workspaceAppFocus.logic.ts",
+    "./workspaceAppStarterSetup": "./workspaceAppStarterSetup.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
