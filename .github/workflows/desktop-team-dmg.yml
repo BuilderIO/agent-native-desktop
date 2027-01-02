@@ -302,10 +302,22 @@ jobs:
           set -euo pipefail
           revision=5700f127e38dd53c4735ea23ef743b4b538eacd4
           source="$RUNNER_TEMP/transcribe.cpp"
+          # A transient DNS failure killed run 2752's x64 job here: the fetch
+          # below is idempotent in the freshly initialized repo, so retry it
+          # (and the equally network-bound submodule update) before failing.
+          retry_git() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if (( attempt == 3 )); then return 1; fi
+              echo "::warning::git command failed. Retrying in $((attempt * 20))s."
+              sleep "$((attempt * 20))"
+            done
+          }
           git init -q "$source"
-          git -C "$source" fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp.git "$revision"
+          retry_git git -C "$source" fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp.git "$revision"
           git -C "$source" checkout -q FETCH_HEAD
-          git -C "$source" submodule update -q --init --depth 1 --recursive
+          retry_git git -C "$source" submodule update -q --init --depth 1 --recursive
           echo "AGENT_NATIVE_VOICE_RUNTIME_SOURCE=$source" >> "$GITHUB_ENV"
 
       - &editor-downloads
