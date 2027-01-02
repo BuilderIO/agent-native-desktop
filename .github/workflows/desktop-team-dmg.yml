@@ -639,18 +639,35 @@ jobs:
           set -euo pipefail
           current_build=$GITHUB_RUN_NUMBER
           notes="Newest notarized team build: version 0.2.${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
+
+          # A failed --clobber can leave the manifest missing (run 53294705698).
+          # Retry it separately after all binaries succeed. Only return stdout
+          # from a successful attempt so partial cleanup results are discarded.
+          retry_gh() {
+            local attempt output
+            for attempt in 1 2 3; do
+              if output=$("$@"); then
+                printf '%s\n' "$output"
+                return 0
+              fi
+              if (( attempt == 3 )); then return 1; fi
+              echo "::warning::gh command failed. Retrying in $((attempt * 20))s." >&2
+              sleep "$((attempt * 20))"
+            done
+          }
+
           if gh release view team-latest >/dev/null 2>&1; then
-            gh release edit team-latest --notes "$notes"
+            retry_gh gh release edit team-latest --notes "$notes"
           else
             gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
           fi
-          gh release upload team-latest release/*.zip release/*.dmg release/*.blockmap --clobber
-          gh release upload team-latest release/latest-mac.yml --clobber
+          retry_gh gh release upload team-latest release/*.zip release/*.dmg release/*.blockmap --clobber
+          retry_gh gh release upload team-latest release/latest-mac.yml --clobber
           echo "current=true" >> "$GITHUB_OUTPUT"
           # Keep the previous files until the new manifest is in place.
-          stale_ids=$(gh api "repos/$GH_REPO/releases/tags/team-latest" --jq ".assets[] | select(.name | startswith(\"Agent-Native-0.2.\") and (startswith(\"Agent-Native-0.2.$current_build-\") | not)) | .id" || true)
+          stale_ids=$(retry_gh gh api "repos/$GH_REPO/releases/tags/team-latest" --jq ".assets[] | select(.name | startswith(\"Agent-Native-0.2.\") and (startswith(\"Agent-Native-0.2.$current_build-\") | not)) | .id" || true)
           for asset_id in $stale_ids; do
-            gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
+            retry_gh gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset_id" || true
           done
 
   attach-intel:

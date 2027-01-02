@@ -507,3 +507,117 @@ process.exit(2);
     assert.equal(badBlockmap.state.uploads.includes("latest.yml"), false);
   },
 );
+
+test(
+  "team-latest publish retries a transient upload failure and never promotes the manifest early",
+  { skip: platform() === "win32" },
+  (t) => {
+    const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+    const match = workflow.match(
+      /- name: Publish to the team-latest download[\s\S]*?run: \|\n([\s\S]*?)\n  attach-intel:/,
+    );
+    assert.ok(match, "team-latest publish step not found in desktop-team-dmg.yml");
+    const script = match[1].replace(/^ {10}/gm, "");
+
+    const root = mkdtempSync(join(tmpdir(), "team-latest-publish-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const releaseDir = join(root, "release");
+    mkdirSync(releaseDir);
+    for (const name of [
+      "Agent-Native-0.2.2761-arm64.zip",
+      "Agent-Native-0.2.2761-arm64.dmg",
+      "Agent-Native-0.2.2761-arm64.zip.blockmap",
+      "Agent-Native-0.2.2761-arm64.dmg.blockmap",
+      "latest-mac.yml",
+    ]) {
+      writeFileSync(join(releaseDir, name), name);
+    }
+
+    const binDir = join(root, "bin");
+    mkdirSync(binDir);
+    // Skip real backoff sleeps in tests.
+    writeFileSync(join(binDir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const logPath = join(root, "gh.log");
+    writeFileSync(
+      join(binDir, "gh"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_GH_LOG, args.join(" ") + "\\n");
+const mode = process.env.FAKE_GH_MODE;
+if (args[0] === "api" && args.includes("-X")) process.exit(0);
+if (args[0] === "api") { process.stdout.write("111\\n222\\n"); process.exit(0); }
+if (args[0] === "release" && args[1] === "view") process.exit(0);
+if (args[0] === "release" && args[1] === "edit") process.exit(0);
+if (args[0] === "release" && args[1] === "upload") {
+  const target = args.includes("release/latest-mac.yml") ? "manifest" : "binaries";
+  const attempts = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8")
+    .split("\\n").filter((line) => line === args.join(" ")).length;
+  if (mode === target + "-persistent" || (mode === target + "-transient" && attempts === 1)) {
+    process.stderr.write("HTTP 500\\n");
+    process.exit(1);
+  }
+  process.exit(0);
+}
+process.exit(2);
+`,
+      { mode: 0o755 },
+    );
+
+    const runStep = (mode) => {
+      writeFileSync(logPath, "");
+      const outputPath = join(root, "github-output");
+      writeFileSync(outputPath, "");
+      let ok = true;
+      try {
+        execFileSync("bash", ["-c", script], {
+          cwd: root,
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH}`,
+            FAKE_GH_LOG: logPath,
+            FAKE_GH_MODE: mode,
+            GH_REPO: "BuilderIO/agent-native-desktop",
+            GITHUB_RUN_NUMBER: "2761",
+            GITHUB_RUN_ID: "53294705698",
+            GITHUB_SHA: "9c20ed7a528033efe2b9bfad4e984b37b8013de5",
+            GITHUB_OUTPUT: outputPath,
+          },
+        });
+      } catch {
+        ok = false;
+      }
+      const log = readFileSync(logPath, "utf8").split("\n").filter(Boolean);
+      const mutations = log.flatMap((line) => {
+        if (line.includes("-X DELETE")) return ["delete"];
+        if (!line.startsWith("release upload")) return [];
+        return [line.includes("release/latest-mac.yml") ? "manifest" : "binaries"];
+      });
+      return { ok, mutations, output: readFileSync(outputPath, "utf8").trim() };
+    };
+
+    for (const [mode, uploads] of [
+      ["clean", ["binaries", "manifest"]],
+      ["binaries-transient", ["binaries", "binaries", "manifest"]],
+      ["manifest-transient", ["binaries", "manifest", "manifest"]],
+    ]) {
+      assert.deepEqual(runStep(mode), {
+        ok: true,
+        mutations: [...uploads, "delete", "delete"],
+        output: "current=true",
+      });
+    }
+    // Neither cleanup nor downstream publishers may run after exhausting retries.
+    assert.deepEqual(runStep("binaries-persistent"), {
+      ok: false,
+      mutations: ["binaries", "binaries", "binaries"],
+      output: "",
+    });
+    assert.deepEqual(runStep("manifest-persistent"), {
+      ok: false,
+      mutations: ["binaries", "manifest", "manifest", "manifest"],
+      output: "",
+    });
+  },
+);
