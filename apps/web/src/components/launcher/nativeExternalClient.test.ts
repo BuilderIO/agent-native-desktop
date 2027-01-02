@@ -124,6 +124,23 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
   expect(listing?.mods.map(({ id }) => id).sort()).toEqual(
     manifest.mods.map(({ id }) => id).sort(),
   );
+  expect(manifests.rscode).toMatchObject({
+    version: "1.151.0.6",
+    sourceUrl: "https://github.com/rokartur/rscode",
+    teamId: "N529W98U62",
+    minDarwinMajor: 22,
+    verifyGatekeeper: true,
+  });
+  expect(nativeExternalListing("rscode")).toMatchObject({
+    name: "RSCode",
+    version: manifests.rscode?.version,
+    source: manifests.rscode?.sourceUrl,
+    storeEnabled: true,
+  });
+  expect(nativeExternalDiscoveryMods("rscode").map((mod) => mod.id)).toEqual([
+    "pr-map",
+    "peel-stack",
+  ]);
 });
 
 const retired = [

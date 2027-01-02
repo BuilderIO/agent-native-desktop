@@ -11,6 +11,7 @@ const stars: Readonly<Record<string, number>> = snapshot.stars;
 const countedLater: Readonly<Record<string, string>> = {
   "context-dot-dev/blood-browser": "2026-12-31",
   "dbgate/dbgate": "2026-12-28",
+  "rokartur/rscode": "2027-01-02",
 };
 const compactCount = new Intl.NumberFormat(undefined, {
   notation: "compact",
@@ -70,6 +71,7 @@ const websites = new Map([
   ["zen", "https://zen-browser.app/"],
   ["brave", "https://brave.com/"],
   ["zed", "https://zed.dev/"],
+  ["rscode", "https://rscode.app/"],
   ["ghostty", "https://ghostty.org/"],
   ["lapce", "https://lap.dev/"],
   ["codeedit", "https://www.codeedit.app/"],
