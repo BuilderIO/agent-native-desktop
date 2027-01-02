@@ -15,6 +15,7 @@ import {
   launchOpenWhispr,
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
+  runningOpenWhisprPid,
 } from "./OpenWhisprSupport.ts";
 import { readLibraryClaim } from "./NativeLibrary.ts";
 import {
@@ -3132,6 +3133,23 @@ function createSingleNativeExternalApp(
     );
   }
 
+  // Only a previously recorded managed launch can be replaced after a guest restart.
+  async function findRestartedOpenWhispr(previousPid: number) {
+    if ((await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) === "missing") return null;
+    const pid = await runningOpenWhisprPid(runner);
+    if (pid === undefined || pid === previousPid) return null;
+    const started = await openWhisprStart(
+      runner,
+      pid,
+      managedAppPath,
+      profileDir,
+      await openWhisprLibrary(base, accountHome),
+    );
+    const found = { pid, started, source: "managed" as const, appPath: managedAppPath };
+    await atomicWriteFile(launchedFilePath, JSON.stringify(found));
+    return found;
+  }
+
   // Read the launch receipt before checking the live process. Never infer
   // ownership from the bundle path, which a login item can start independently.
   const handyLibrary = () =>
@@ -3249,6 +3267,18 @@ function run([id]) {
         return null;
       }
       if (!isProcessAlive(parsed.pid)) {
+        if (
+          manifest.id === "openwhispr" &&
+          parsed.source === "managed" &&
+          parsed.appPath === managedAppPath &&
+          Number.isSafeInteger(parsed.pid) &&
+          parsed.pid > 1 &&
+          typeof parsed.started === "string" &&
+          parsed.started
+        ) {
+          const restarted = await findRestartedOpenWhispr(parsed.pid);
+          if (restarted) return restarted;
+        }
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
