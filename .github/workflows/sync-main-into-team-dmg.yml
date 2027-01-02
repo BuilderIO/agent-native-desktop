@@ -14,6 +14,10 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  # A sync PR can carry workflow changes (e.g. #4274 into #4277). GitHub
+  # refuses to let this token update workflow files without it (HTTP 403
+  # in run 53304471874), leaving the sync PR open and team-dmg stale.
+  workflows: write
 
 concurrency:
   group: sync-main-into-team-dmg

@@ -114,6 +114,9 @@ test("team releases coalesce before platform builds and queue all feed writers",
 });
 
 test("team sync retries incomplete PR reads but never repeats a merge or dispatch", () => {
+  // A sync PR can carry workflow changes; without this permission GitHub
+  // refuses the merge with HTTP 403 (run 53304471874, PR #4277).
+  assert.match(read("workflows/sync-main-into-team-dmg.yml"), /^  workflows: write$/m);
   const script = jobs("workflows/sync-main-into-team-dmg.yml").sync.split("        run: |\n")[1];
   const sha = "a".repeat(40);
   const run = (scenario) => {
