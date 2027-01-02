@@ -507,3 +507,134 @@ process.exit(2);
     assert.equal(badBlockmap.state.uploads.includes("latest.yml"), false);
   },
 );
+
+test(
+  "team-latest publish retries a transient upload failure and never promotes the manifest early",
+  { skip: platform() === "win32" },
+  (t) => {
+    const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+    const match = workflow.match(
+      /- name: Publish to the team-latest download[\s\S]*?run: \|\n([\s\S]*?)\n  attach-intel:/,
+    );
+    assert.ok(match, "team-latest publish step not found in desktop-team-dmg.yml");
+    const script = match[1].replace(/^ {10}/gm, "");
+
+    const root = mkdtempSync(join(tmpdir(), "team-latest-publish-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const releaseDir = join(root, "release");
+    mkdirSync(releaseDir);
+    for (const name of [
+      "Agent-Native-0.2.2761-arm64.zip",
+      "Agent-Native-0.2.2761-arm64.dmg",
+      "Agent-Native-0.2.2761-arm64.zip.blockmap",
+      "Agent-Native-0.2.2761-arm64.dmg.blockmap",
+      "latest-mac.yml",
+    ]) {
+      writeFileSync(join(releaseDir, name), name);
+    }
+
+    const binDir = join(root, "bin");
+    mkdirSync(binDir);
+    // No real backoff sleeps in tests; retry pacing is covered by the stub log.
+    writeFileSync(join(binDir, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const logPath = join(root, "gh.log");
+    writeFileSync(
+      join(binDir, "gh"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_GH_LOG, args.join(" ") + "\\n");
+const mode = process.env.FAKE_GH_MODE;
+const isBinariesUpload =
+  args[0] === "release" && args[1] === "upload" &&
+  args.some((a) => a.endsWith(".zip") || a.endsWith(".dmg"));
+if (args[0] === "api" && args.includes("-X")) process.exit(0);
+if (args[0] === "api") { process.stdout.write("111\\n222\\n"); process.exit(0); }
+if (args[0] === "release" && args[1] === "view") process.exit(0);
+if (args[0] === "release" && args[1] === "edit") process.exit(0);
+if (args[0] === "release" && args[1] === "upload") {
+  if (isBinariesUpload && mode === "persistent500") {
+    process.stderr.write("HTTP 500\\n");
+    process.exit(1);
+  }
+  if (isBinariesUpload && mode === "transient500") {
+    const log = fs.readFileSync(process.env.FAKE_GH_LOG, "utf8");
+    const binariesAttempts = log
+      .split("\\n")
+      .filter((l) => l.startsWith("release upload") && !l.includes("latest-mac.yml")).length;
+    if (binariesAttempts === 1) {
+      process.stderr.write("HTTP 500 (https://api.github.com/repos/x/y/releases/assets/1)\\n");
+      process.exit(1);
+    }
+  }
+  process.exit(0);
+}
+process.exit(2);
+`,
+      { mode: 0o755 },
+    );
+
+    const runStep = (mode) => {
+      writeFileSync(logPath, "");
+      const outputPath = join(root, "github-output");
+      writeFileSync(outputPath, "");
+      let ok = true;
+      try {
+        execFileSync("bash", ["-c", script], {
+          cwd: root,
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH}`,
+            FAKE_GH_LOG: logPath,
+            FAKE_GH_MODE: mode,
+            GH_REPO: "BuilderIO/agent-native-desktop",
+            GITHUB_RUN_NUMBER: "2761",
+            GITHUB_RUN_ID: "53294705698",
+            GITHUB_SHA: "9c20ed7a528033efe2b9bfad4e984b37b8013de5",
+            GITHUB_OUTPUT: outputPath,
+          },
+        });
+      } catch {
+        ok = false;
+      }
+      const log = readFileSync(logPath, "utf8").split("\n").filter(Boolean);
+      return {
+        ok,
+        binaries: log.filter(
+          (l) => l.startsWith("release upload") && !l.includes("latest-mac.yml"),
+        ).length,
+        manifests: log.filter((l) => l.includes("release/latest-mac.yml")).length,
+        deletes: log.filter((l) => l.includes("-X DELETE")).length,
+        log,
+      };
+    };
+
+    const clean = runStep("clean");
+    assert.equal(clean.ok, true);
+    assert.equal(clean.binaries, 1);
+    assert.equal(clean.manifests, 1);
+    assert.equal(clean.deletes, 2);
+
+    // The run 53294705698 failure: one HTTP 500 on the binaries upload.
+    // The retry must recover and still promote the manifest last.
+    const transient = runStep("transient500");
+    assert.equal(transient.ok, true);
+    assert.equal(transient.binaries, 2);
+    assert.equal(transient.manifests, 1);
+    assert.equal(transient.deletes, 2);
+    const manifestIndex = transient.log.findIndex((l) => l.includes("release/latest-mac.yml"));
+    const secondBinariesIndex = transient.log
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => l.startsWith("release upload") && !l.includes("latest-mac.yml"))[1].i;
+    assert.ok(manifestIndex > secondBinariesIndex);
+
+    // Persistent failure: step fails after retries, manifest is never
+    // promoted and stale assets are never deleted.
+    const persistent = runStep("persistent500");
+    assert.equal(persistent.ok, false);
+    assert.equal(persistent.binaries, 3);
+    assert.equal(persistent.manifests, 0);
+    assert.equal(persistent.deletes, 0);
+  },
+);
