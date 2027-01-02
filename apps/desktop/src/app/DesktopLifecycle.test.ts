@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import * as NodeEvents from "node:events";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -142,7 +144,7 @@ function layerQuit(
   listeners: Map<string, (...args: readonly unknown[]) => void>,
   input: { readonly destroyAll: Effect.Effect<void>; readonly activate?: Effect.Effect<void> },
 ) {
-  return DesktopLifecycle.layer.pipe(
+  return DesktopLifecycle.layer(() => {}).pipe(
     Layer.provideMerge(layerElectronApp(listeners)),
     Layer.provideMerge(layerElectronTheme),
     Layer.provideMerge(layerElectronWindow(input.destroyAll)),
@@ -193,6 +195,91 @@ afterEach(() => {
   }
 });
 
+function sendSignal(signal: "SIGINT" | "SIGTERM") {
+  const listener = process.listeners(signal).at(-1);
+  assert.isDefined(listener);
+  listener(signal);
+}
+
+/** Runs a main program shaped like DesktopApp's, whose backend stop blocks until `finish`. */
+const runDesktopMain = Effect.fn("runDesktopMain")(function* (
+  input: { readonly startup?: Effect.Effect<void> } = {},
+) {
+  const events: string[] = [];
+  const testClock = yield* Clock.Clock;
+  const started = yield* Deferred.make<void>();
+  const backendStopStarted = yield* Deferred.make<void>();
+  const releaseBackendStop = yield* Deferred.make<void>();
+  const quit = yield* Deferred.make<void>();
+  const processExit = yield* Deferred.make<number>();
+  const stopped = yield* Deferred.make<void>();
+  const testEnded = yield* Deferred.make<void>();
+  const main = DesktopLifecycle.makeRunMain({
+    exit: (code) => {
+      Deferred.doneUnsafe(processExit, Exit.succeed(code));
+    },
+  });
+  const record = (event: string) => Effect.sync(() => void events.push(event));
+  const layer = DesktopLifecycle.layer(main.takeOverSignals).pipe(
+    Layer.provideMerge(
+      layerElectronApp(
+        new Map(),
+        record("quit").pipe(Effect.andThen(Deferred.succeed(quit, undefined)), Effect.asVoid),
+        (code) => record(`exit ${code}`),
+      ),
+    ),
+    Layer.provideMerge(layerElectronTheme),
+    Layer.provideMerge(layerElectronWindow(record("destroy"))),
+    Layer.provideMerge(layerDesktopWindow()),
+    Layer.provideMerge(
+      Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "linux",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]),
+    ),
+    Layer.provideMerge(DesktopShutdown.layer),
+    Layer.provideMerge(DesktopState.layer),
+  );
+
+  const finish = Deferred.succeed(releaseBackendStop, undefined).pipe(
+    Effect.andThen(Deferred.await(stopped)),
+  );
+  // Ends the runner after a failed assertion too, so its process listeners never leak.
+  yield* Effect.addFinalizer(() =>
+    Deferred.succeed(testEnded, undefined).pipe(Effect.andThen(finish)),
+  );
+
+  main.runMain(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const shutdown = yield* DesktopShutdown.DesktopShutdown;
+        const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+        yield* Effect.addFinalizer(() =>
+          Deferred.succeed(backendStopStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseBackendStop)),
+            Effect.andThen(shutdown.markComplete),
+          ),
+        );
+        yield* lifecycle.register(Effect.succeed(false));
+        if (input.startup) {
+          yield* Deferred.succeed(started, undefined);
+          yield* Effect.raceFirst(input.startup, Deferred.await(testEnded));
+        }
+        yield* lifecycle.takeOverSignals;
+        yield* Deferred.succeed(started, undefined);
+        yield* Effect.raceFirst(shutdown.awaitRequest, Deferred.await(testEnded));
+      }),
+    ).pipe(
+      Effect.provide(layer),
+      Effect.provideService(Clock.Clock, testClock),
+      Effect.ensuring(Deferred.succeed(stopped, undefined)),
+    ),
+  );
+  yield* Deferred.await(started);
+  return { events, backendStopStarted, quit, processExit, finish };
+});
+
 describe("DesktopLifecycle", () => {
   it.effect("keeps the backend alive and asks again after a guest vetoes confirmed quit", () =>
     Effect.gen(function* () {
@@ -233,7 +320,7 @@ describe("DesktopLifecycle", () => {
         guest as unknown as Electron.WebContents,
         owner as unknown as Electron.BrowserWindow,
       );
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(
           layerElectronApp(
             listeners,
@@ -302,7 +389,7 @@ describe("DesktopLifecycle", () => {
       const events: string[] = [];
       const answers: boolean[] = [false, true];
       let asked = 0;
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(layerElectronApp(listeners)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow(Effect.sync(() => events.push("destroy")))),
@@ -356,7 +443,7 @@ describe("DesktopLifecycle", () => {
       const events: string[] = [];
       const answers: boolean[] = [false, true];
       let asked = 0;
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(layerElectronApp(listeners)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow(Effect.sync(() => events.push("destroy")))),
@@ -443,7 +530,7 @@ describe("DesktopLifecycle", () => {
         appImagePath: Option.none(),
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
 
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(layerElectronApp(appListeners)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(
@@ -532,7 +619,7 @@ describe("DesktopLifecycle", () => {
         appImagePath: Option.none(),
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
 
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(layerElectronApp(appListeners, quit)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow(destroyAll)),
@@ -574,8 +661,8 @@ describe("DesktopLifecycle", () => {
       const allowShutdown = yield* Deferred.make<void>();
       const quitRequested = yield* Deferred.make<void>();
       const events: string[] = [];
-
-      const layer = DesktopLifecycle.layer.pipe(
+      const signal = Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
+      const layer = DesktopLifecycle.layer(signal.resolve).pipe(
         Layer.provideMerge(
           layerElectronApp(
             new Map(),
@@ -625,12 +712,11 @@ describe("DesktopLifecycle", () => {
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const before = new Set(process.listeners("SIGTERM"));
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
-          const sigterm = process.listeners("SIGTERM").find((listener) => !before.has(listener));
-          assert.isDefined(sigterm);
-
-          sigterm?.("SIGTERM");
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register(Effect.succeed(false));
+          yield* lifecycle.takeOverSignals;
+          const sigterm = yield* Effect.promise(() => signal.promise);
+          sigterm("SIGTERM");
           yield* Deferred.await(shutdownRequested);
           yield* Deferred.succeed(allowShutdown, undefined);
           yield* Deferred.await(quitRequested);
@@ -642,11 +728,11 @@ describe("DesktopLifecycle", () => {
   );
 
   it.effect(
-    "takes SIGTERM and SIGINT back from Electron once it is ready, as their only listeners",
+    "takes SIGTERM and SIGINT back from Electron once it is ready, without losing existing listeners",
     () =>
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
-        const layer = DesktopLifecycle.layer.pipe(
+        const layer = DesktopLifecycle.layer(() => {}).pipe(
           Layer.provideMerge(
             layerElectronApp(
               new Map(),
@@ -672,13 +758,11 @@ describe("DesktopLifecycle", () => {
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            // Stands in for NodeRuntime.runMain's listener, which is added before the app starts.
+            // Stands in for the main runner's listener, which is added before the app starts.
             const earlier = () => undefined;
             process.on("SIGTERM", earlier);
             process.on("SIGINT", earlier);
             yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
-            const ours = (signal: NodeJS.Signals) =>
-              process.listeners(signal).filter((listener) => listener !== earlier);
             // Electron installs its handler while starting, so taking the signals back must wait.
             yield* Effect.yieldNow;
             assert.include(process.listeners("SIGTERM"), earlier);
@@ -694,14 +778,13 @@ describe("DesktopLifecycle", () => {
             process.off("newListener", watch);
 
             for (const signal of ["SIGTERM", "SIGINT"] as const) {
-              assert.lengthOf(process.listeners(signal), 1, signal);
-              assert.deepEqual(process.listeners(signal), ours(signal), signal);
+              assert.deepEqual(process.rawListeners(signal), [
+                ...(signalListeners.get(signal) ?? []),
+                earlier,
+              ]);
             }
           }),
         ).pipe(Effect.provide(layer));
-        // Closing the app scope still removes them, so a later signal gets its default action.
-        assert.lengthOf(process.listeners("SIGTERM"), 0);
-        assert.lengthOf(process.listeners("SIGINT"), 0);
       }),
   );
 
@@ -713,7 +796,7 @@ describe("DesktopLifecycle", () => {
         platform: "linux",
         isDevelopment: false,
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(
           layerElectronApp(
             new Map(),
@@ -794,7 +877,7 @@ describe("DesktopLifecycle", () => {
         platform: "darwin",
         isDevelopment: false,
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(layerElectronApp(appListeners, Effect.void, exit)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(layerElectronWindow()),
@@ -889,7 +972,7 @@ describe("DesktopLifecycle", () => {
       const shutdownRequested = Promise.withResolvers<void>();
       const exited = Promise.withResolvers<number>();
       let requested = false;
-      const layer = DesktopLifecycle.layer.pipe(
+      const layer = DesktopLifecycle.layer(() => {}).pipe(
         Layer.provideMerge(
           layerElectronApp(
             listeners,
@@ -1063,6 +1146,47 @@ describe("DesktopLifecycle", () => {
           assert.isFalse(yield* Ref.get((yield* DesktopState.DesktopState).quitting));
         }),
       ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("a signal during startup interrupts it", () =>
+    Effect.gen(function* () {
+      const main = yield* runDesktopMain({ startup: Effect.never });
+      sendSignal("SIGTERM");
+      yield* Deferred.await(main.backendStopStarted);
+      yield* main.finish;
+      assert.equal(yield* Deferred.await(main.processExit), 130);
+    }),
+  );
+
+  it.effect("keeps repeated signals from interrupting a normal backend stop", () =>
+    Effect.gen(function* () {
+      const main = yield* runDesktopMain();
+      sendSignal("SIGINT");
+      yield* Deferred.await(main.backendStopStarted);
+      sendSignal("SIGTERM");
+      yield* main.finish;
+      yield* Deferred.await(main.quit);
+      assert.deepEqual(main.events, ["destroy", "quit"]);
+    }),
+  );
+
+  it.effect("exits once if the backend stalls during signal shutdown", () =>
+    Effect.gen(function* () {
+      const main = yield* runDesktopMain();
+      sendSignal("SIGTERM");
+      yield* Deferred.await(main.backendStopStarted);
+
+      yield* TestClock.adjust("9999 millis");
+      sendSignal("SIGTERM");
+      assert.deepEqual(main.events, ["destroy"]);
+
+      yield* TestClock.adjust("1 millis");
+      sendSignal("SIGINT");
+      assert.deepEqual(main.events, ["destroy", "exit 0"]);
+
+      yield* main.finish;
+      assert.deepEqual(main.events, ["destroy", "exit 0"]);
     }),
   );
 });
