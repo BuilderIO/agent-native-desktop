@@ -13,6 +13,7 @@ import { source } from "./sourceClient";
 export type NativeExternalAppId =
   | typeof bloodBrowser.id
   | "zed"
+  | "rscode"
   | "ghostty"
   | "zen"
   | "brave"
@@ -467,6 +468,34 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         name: msg("Minimal focus workspace"),
         summary: msg(
           "Hides the tab bar, breadcrumbs, scrollbars, gutter icons and extra panel buttons, and opens up text spacing in Zed's isolated profile.",
+        ),
+      },
+    ],
+  },
+  {
+    id: "rscode",
+    name: "RSCode",
+    version: "1.151.0.6",
+    source: "https://github.com/rokartur/rscode",
+    website: "https://rscode.app/",
+    summary: msg(
+      "Visual Studio Code, rebuilt in Rust, with your VS Code settings, shortcuts and extensions.",
+    ),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "pr-map",
+        name: msg("Pull Request Map"),
+        summary: msg(
+          "See every changed file as a treemap tile grouped by folder and zoom straight into its diff.",
+        ),
+      },
+      {
+        id: "peel-stack",
+        name: msg("Peel the Stack"),
+        summary: msg(
+          "Read a stack of commits or branches as one diff, then peel out any layer by itself.",
         ),
       },
     ],

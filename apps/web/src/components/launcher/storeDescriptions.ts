@@ -542,6 +542,12 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
   ),
+  "rscode-pr-map": msg(
+    "See a whole pull request or Git range as a folder-grouped treemap inside RSCode so the largest files stand out at a glance. Press Ctrl+Cmd+M to inspect a local Git range, working tree changes or a public GitHub PR URL, click any tile to open RSCode’s native diff editor, mark files reviewed with Opt+Cmd+R and step through unreviewed files with Opt+] and Opt+[. Turn it off to remove the extension cleanly.",
+  ),
+  "rscode-peel-stack": msg(
+    "Read a multi-commit or multi-branch stack as one combined diff, then peel out individual layers with the Up and Down arrow keys. Press Ctrl+Cmd+K to open a commit range or comma-separated branch chain, spot files touched again by later layers, inspect inline diff hunks and jump straight into RSCode’s native diff editor. Turn it off to remove the extension cleanly.",
+  ),
   "lapce-modal-editing": msg(
     "Edit with Vim keybindings in Lapce, a fast native editor, without learning a new set of shortcuts. A mode indicator shows when you are in normal or insert mode. Turn it off to return to standard editing.",
   ),
@@ -568,6 +574,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   zed: msg(
     "Zed is a fast, native open-source code editor built in Rust, an alternative to VS Code and Cursor with GPU-accelerated rendering and built-in Git. It runs the verified official macOS release in an isolated profile, so your personal Zed settings stay untouched.",
+  ),
+  rscode: msg(
+    "RSCode rebuilds Visual Studio Code in Rust with GPUI while running unmodified VS Code extensions from Open VSX, with no Microsoft services, telemetry or built-in AI. It runs the verified official Apple silicon macOS 13+ release in an isolated profile so your personal RSCode or VS Code setup stays untouched.",
   ),
   lapce: msg(
     "Lapce is a lightning-fast, open-source code editor written in Rust, an alternative to VS Code and Sublime Text with built-in Vim controls and language server support. It runs the verified official Apple silicon release in an isolated profile, so your personal Lapce settings stay untouched.",
@@ -1295,6 +1304,13 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Lapce config"),
     msg("Reversible starter mods for focus and quiet chrome"),
   ],
+  rscode: [
+    msg("Native Rust GPUI editor compatible with VS Code settings and shortcuts"),
+    msg("Runs unmodified VS Code extensions from Open VSX"),
+    msg("Isolated user data, extensions and shared storage folders"),
+    msg("Edit settings and keybindings live with automatic rollback"),
+    msg("One-click Pull Request Map and Peel the Stack review mods"),
+  ],
   codeedit: [
     msg("Native Swift editor with project navigator, tabs and splits"),
     msg("Integrated terminal and source control panel"),
@@ -1753,6 +1769,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   lapce: msg(
     "Runs the verified official Apple silicon release with no modified binary. Not endorsed by the Lapce project.",
+  ),
+  rscode: msg(
+    "Runs the verified official Apple silicon macOS 13+ release with no modified binary. Not endorsed by the RSCode author.",
   ),
   codeedit: msg(
     "Runs the verified official release with no modified binary. Not endorsed by the CodeEdit project.",

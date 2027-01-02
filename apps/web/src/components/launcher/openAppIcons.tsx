@@ -17,6 +17,7 @@ import codeedit from "./icons/hosted/codeedit.svg";
 import drawio from "./icons/hosted/drawio.svg";
 import compositor from "./icons/hosted/compositor.svg";
 import lapce from "./icons/hosted/lapce.svg";
+import rscode from "./icons/hosted/rscode.png";
 import bruno from "./icons/hosted/bruno.png";
 import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
@@ -104,6 +105,7 @@ const artwork = new Map([
   ["zen", zen],
   ["brave", brave],
   ["zed", zed],
+  ["rscode", rscode],
   ["ghostty", ghostty],
   ["lapce", lapce],
   ["codeedit", codeedit],

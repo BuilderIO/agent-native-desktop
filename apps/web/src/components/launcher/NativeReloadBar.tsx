@@ -184,6 +184,7 @@ function nativeAppName(appId: string) {
 }
 const nativeReloadIds = new Set([
   "zed",
+  "rscode",
   "ghostty",
   "musescore",
   "dbeaver",
