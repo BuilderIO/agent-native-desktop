@@ -13,6 +13,7 @@ export interface ToolCallFailure {
   publishDenial?: "read_only" | "plan_mode" | "preview_required" | "preview_unavailable";
   linked?: boolean;
   stage?: OrchestrationStage;
+  missingThread?: "environment_id" | "context_id" | "missing_prefix" | "delegated_encoding";
 }
 export const ToolCallFailure = Context.Reference<ToolCallFailure | undefined>(
   "t3/mcp/ToolCallFailure",

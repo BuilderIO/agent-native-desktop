@@ -521,15 +521,12 @@ const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>
 type RpcHandler = (input: never, environmentId: EnvironmentId) => unknown;
 const handlers: Record<string, RpcHandler> = {
   // Recorded, and accepted only when the scenario asks, since a pending command holds every
-  // later command on its thread. Accepted commands' events never arrive.
+  // later command on its thread. Only thread creation and forks update the fake shell.
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (
-          shellSubscriber === null ||
-          !(command.type === "thread.create" || command.type === "thread.fork")
-        )
+        if (command.type !== "thread.create" && command.type !== "thread.fork")
           return Effect.succeed({ sequence: sequence + 1 });
         const created: FakeThread =
           command.type === "thread.create"
@@ -549,14 +546,8 @@ const handlers: Record<string, RpcHandler> = {
                 runs: [],
                 items: [],
               };
-        threads = [...threads, created];
-        sequence += 1;
-        return Queue.offer(shellSubscriber, {
-          kind: "thread.updated",
-          sequence,
-          location: "active",
-          thread: shellOf(created),
-        }).pipe(Effect.as({ sequence }));
+        // A cached project can accept a create before the shell subscribes. Keep it in the next snapshot.
+        return Effect.succeed({ sequence: launchFakeThread(created).sequence });
       }
       const reply = Deferred.makeUnsafe<never, OrchestrationV2DispatchCommandError>();
       pendingDispatches.push({ command, reply });

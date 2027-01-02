@@ -1012,7 +1012,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
           Layer.provide(layerServerSettings),
         ),
         ClaudeInstallation.ClaudeInstallation.layer,
-        CodexInstallation.CodexInstallation.layer,
+        CodexInstallation.CodexInstallation.layer.pipe(Layer.provide(layerServerSettings)),
         VendorCliInstallation.layer,
       ),
     ),
