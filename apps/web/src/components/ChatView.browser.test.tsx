@@ -1968,8 +1968,8 @@ it("picks the highlighted suggestion by keyboard and pointer, and forgets the hi
   const answerQuery = Promise.withResolvers<void>();
   using _search = answerRpc(WS_METHODS.projectsSearchEntries, ({ query }: { query: string }) =>
     Effect.promise(async () => {
-      if (query) await answerQuery.promise;
-      const paths = query ? ["c.ts", "d.ts"] : ["a.ts", "b.ts", "c.ts", "d.ts"];
+      if (query === ".ts") await answerQuery.promise;
+      const paths = query === ".ts" ? ["c.ts", "d.ts"] : ["a.txt", "b.txt", "c.ts", "d.ts"];
       return { entries: paths.map((path) => ({ path, kind: "file" })), truncated: false };
     }),
   );
@@ -1987,23 +1987,24 @@ it("picks the highlighted suggestion by keyboard and pointer, and forgets the hi
       expect([...selected].map((row) => [row.id, row.textContent])).toEqual([[named, file]]);
     });
 
-  await insertText("@");
-  await expectHighlighted("a.ts");
+  // A bare @ lists workspace apps before files. Start with a file extension.
+  await insertText("@.t");
+  await expectHighlighted("a.txt");
   await userEvent.keyboard("{ArrowUp}{ArrowUp}{ArrowDown}{ArrowUp}");
   await expectHighlighted("c.ts");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(readComposerDraftPrompt(threadRef)).toBe("[c.ts](c.ts) "));
 
-  await insertText("@");
-  await expectHighlighted("a.ts");
+  await insertText("@.t");
+  await expectHighlighted("a.txt");
   await page.getByRole("option", { name: "c.ts" }).hover();
   await expectHighlighted("c.ts");
   // The old results stay up until the new search answers.
-  await insertText("t");
-  await expectHighlighted("a.ts");
+  await insertText("s");
+  await expectHighlighted("a.txt");
   await userEvent.keyboard("{Backspace}");
-  await expectHighlighted("a.ts");
-  await insertText("t");
+  await expectHighlighted("a.txt");
+  await insertText("s");
   answerQuery.resolve();
   await expectHighlighted("c.ts");
   await page.getByRole("option", { name: "d.ts" }).click();
