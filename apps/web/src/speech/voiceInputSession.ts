@@ -50,6 +50,7 @@ export const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, e
 type DraftInput = {
   readonly text: string;
   readonly selection: { readonly start: number; readonly end: number };
+  readonly appendBoundary?: VoiceDraftSnapshot["appendBoundary"];
 };
 
 /** Cleanup reads the editor again at dispatch, including when retrying saved audio. */

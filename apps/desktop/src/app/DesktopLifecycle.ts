@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -72,6 +73,7 @@ export class DesktopLifecycle extends Context.Service<
     readonly register: (
       isInstallActive: Effect.Effect<boolean>,
     ) => Effect.Effect<void, never, Scope.Scope | DesktopLifecycleRegistrationServices>;
+    readonly takeOverSignals: Effect.Effect<void, never, DesktopLifecycleRegistrationServices>;
   }
 >()("@t3tools/desktop/app/DesktopLifecycle") {}
 
@@ -133,6 +135,13 @@ const revealAfterVetoedQuit = Effect.gen(function* () {
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   yield* desktopWindow.activate;
 }).pipe(Effect.withSpan("desktop.lifecycle.revealAfterVetoedQuit"));
+
+const destroyWindowsBeforeShutdown = (electronWindow: ElectronWindow.ElectronWindow["Service"]) =>
+  electronWindow.destroyAll.pipe(
+    Effect.catchCause((cause) =>
+      logLifecycleError("failed to destroy windows before shutdown", { cause }),
+    ),
+  );
 
 function handleBeforeQuit(
   event: Electron.Event,
@@ -224,11 +233,7 @@ function handleBeforeQuit(
       if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
       yield* logLifecycleInfo("before-quit received");
       const completed = yield* requestDesktopShutdownAndWait(
-        electronWindow.destroyAll.pipe(
-          Effect.catchCause((cause) =>
-            logLifecycleError("failed to destroy windows before shutdown", { cause }),
-          ),
-        ),
+        destroyWindowsBeforeShutdown(electronWindow),
       );
       if (quit.phase === "allowed") return;
       quit.phase = "allowed";
@@ -238,8 +243,11 @@ function handleBeforeQuit(
   );
 }
 
+type ProcessSignal = "SIGINT" | "SIGTERM";
+type SignalHandler = (signal: ProcessSignal) => void;
+
 function quitFromSystem(
-  source: "shutdown" | "SIGINT" | "SIGTERM",
+  source: "shutdown" | ProcessSignal,
   runEffect: <A, E>(
     effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
   ) => Promise<A>,
@@ -270,11 +278,7 @@ function quitFromSystem(
       // A window close here would ask about unsaved work on a window nobody may see and cancel
       // the quit; nobody can answer a signal, so destroy windows as a confirmed quit does.
       const completed = yield* requestDesktopShutdownAndWait(
-        electronWindow.destroyAll.pipe(
-          Effect.catchCause((cause) =>
-            logLifecycleError("failed to destroy windows before system quit", { cause }),
-          ),
-        ),
+        destroyWindowsBeforeShutdown(electronWindow),
       );
       if (allowed()) return;
       quit.phase = "allowed";
@@ -284,7 +288,58 @@ function quitFromSystem(
   );
 }
 
-const make = DesktopLifecycle.of({
+function reinstallProcessSignalListeners(signal: ProcessSignal): void {
+  const listeners = process.rawListeners(signal);
+  if (listeners.length === 0) return;
+  process.removeAllListeners(signal);
+  for (const listener of listeners) {
+    process.on(signal, listener as (...args: Array<unknown>) => void);
+  }
+}
+
+/**
+ * NodeRuntime.runMain, except that `takeOverSignals` can redirect later signals from interrupting
+ * the main fiber. The listeners stay until that fiber ends, after the backends have stopped.
+ */
+export function makeRunMain(options?: { readonly exit?: (code: number) => void }) {
+  const exitProcess = options?.exit ?? ((code: number) => process.exit(code));
+  let signalHandler: SignalHandler | undefined;
+
+  const takeOverSignals = (handler: SignalHandler): void => {
+    signalHandler = handler;
+  };
+
+  const runMain = Runtime.makeRunMain(({ fiber, teardown }) => {
+    let receivedSignal = false;
+    const onSignal = (signal: ProcessSignal) => {
+      if (!receivedSignal && signalHandler !== undefined) {
+        signalHandler(signal);
+        return;
+      }
+      receivedSignal = true;
+      fiber.interruptUnsafe(fiber.id);
+    };
+    const onSigint = () => onSignal("SIGINT");
+    const onSigterm = () => onSignal("SIGTERM");
+
+    process.on("SIGINT", onSigint);
+    process.on("SIGTERM", onSigterm);
+
+    fiber.addObserver((exit) => {
+      process.removeListener("SIGINT", onSigint);
+      process.removeListener("SIGTERM", onSigterm);
+      teardown(exit, (code) => {
+        if (receivedSignal || code !== 0) {
+          exitProcess(code);
+        }
+      });
+    });
+  });
+
+  return { runMain, takeOverSignals } as const;
+}
+
+const make = (onSignalTakeover: (handler: SignalHandler) => void): DesktopLifecycle["Service"] => ({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -448,25 +503,18 @@ const make = DesktopLifecycle.of({
         Effect.ignore,
         Effect.forkScoped,
       );
-      const signals = [
-        ["SIGINT", () => quitFromSystem("SIGINT", runEffect, quit)],
-        ["SIGTERM", () => quitFromSystem("SIGTERM", runEffect, quit)],
-      ] as const;
-      for (const [signal, listener] of signals) yield* addScopedListener(process, signal, listener);
-      // Once ready, Electron's handler replaces Node's: it quits through before-quit, asking about
-      // unsaved work on windows nobody may see. Re-adding only these listeners reinstalls Node's;
-      // it also drops NodeRuntime.runMain's, which would interrupt the app mid-quit.
-      yield* electronApp.whenReady.pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            for (const [signal, listener] of signals) {
-              process.removeAllListeners(signal);
-              process.on(signal, listener);
-            }
-          }),
+      // Electron replaces libuv's POSIX signal handlers during startup; re-adding from 0 reclaims them.
+      yield* Effect.forkScoped(
+        electronApp.whenReady.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              reinstallProcessSignalListeners("SIGINT");
+              reinstallProcessSignalListeners("SIGTERM");
+            }),
+          ),
+          Effect.ignore,
         ),
-        Effect.ignore,
-        Effect.forkScoped,
+        { startImmediately: true },
       );
     }
 
@@ -477,6 +525,17 @@ const make = DesktopLifecycle.of({
       });
     }
   }),
+  takeOverSignals: Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (environment.platform === "win32") return;
+    const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
+    const runEffect = Effect.runPromiseWith(context);
+    const { quit } = yield* DesktopState.DesktopState;
+    yield* Effect.sync(() => {
+      onSignalTakeover((signal) => quitFromSystem(signal, runEffect, quit));
+    });
+  }).pipe(Effect.withSpan("desktop.lifecycle.takeOverSignals")),
 });
 
-export const layer = Layer.succeed(DesktopLifecycle, make);
+export const layer = (onSignalTakeover: (handler: SignalHandler) => void) =>
+  Layer.succeed(DesktopLifecycle, make(onSignalTakeover));
