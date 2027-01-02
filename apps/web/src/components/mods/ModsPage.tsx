@@ -1,4 +1,4 @@
-import { isDispatchStarterSetupId } from "@agent-native/shell";
+import { isDispatchStarterSetupId, type DispatchStarterSetupFailure } from "@agent-native/shell";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { StoreHighlights } from "../launcher/StoreHighlights";
 import { T, useGT, useMessages } from "gt-react";
@@ -36,6 +36,7 @@ import { Button } from "../ui/button";
 import { AppFilterPicker } from "../launcher/AppFilterPicker";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { discoverMods, isGuestStarter, modStatus, type ModState } from "./modState";
+import { formatWorkspaceModFailure } from "./starterErrorDetail";
 import { useStarterModInstaller } from "./useStarterModInstaller";
 
 type Status = ReturnType<typeof modStatus>;
@@ -119,6 +120,7 @@ function useInstalledModsState() {
     saving,
     checking,
     error,
+    errorFailure,
     change,
     activity,
     cancelQueued,
@@ -139,6 +141,7 @@ function useInstalledModsState() {
     change: (id: string, status: Status) => void change(id, status),
     signInRequired: error === "sign-in-required",
     retryStarterRead: error === "unavailable" ? refresh : undefined,
+    starterFailure: error === "unavailable" ? errorFailure : undefined,
   };
 }
 
@@ -154,6 +157,7 @@ type InstalledModsProps = {
   readonly change: (id: string, status: Status) => void;
   readonly signInRequired?: boolean;
   readonly retryStarterRead?: (() => void) | undefined;
+  readonly starterFailure?: DispatchStarterSetupFailure | undefined;
 };
 
 export function ModsStore(props: InstalledModsProps) {
@@ -194,6 +198,7 @@ function InstalledModsList({
   change,
   signInRequired = false,
   retryStarterRead,
+  starterFailure,
   heading,
   projects = [],
   initialApp,
@@ -325,7 +330,10 @@ function InstalledModsList({
       <ModBatchNotice entries={starterBatch} />
       {loadFailed ? (
         <Alert variant="error">
-          <AlertDescription>{gt`Could not check your installed mods.`}</AlertDescription>
+          <AlertDescription>
+            {gt`Could not check your installed mods.`}
+            {retryStarterRead ? ` ${formatWorkspaceModFailure(m, starterFailure)}` : null}
+          </AlertDescription>
           <AlertAction>
             <Button
               size="sm"

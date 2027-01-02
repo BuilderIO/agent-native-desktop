@@ -909,6 +909,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         profileId,
         url,
       }),
+    requestStarterSetup: (environmentId, request) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_STARTER_SETUP_CHANNEL, {
+        environmentId,
+        request,
+      }),
     onTunnelAccessRequest: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
         if (typeof request !== "object" || request === null) return;

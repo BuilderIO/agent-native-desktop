@@ -530,3 +530,54 @@ it("does not offer built-in mods to a connected Mail lookalike", async () => {
   );
   expect(screen.getByRole("button", { name: "Mods" }).query()).toBeNull();
 });
+
+it.each([
+  [
+    "mail-2",
+    "Agent-Native Mail mods",
+    { code: "http", httpStatus: 503 } as const,
+    "The workspace service returned HTTP 503.",
+  ],
+  [
+    "calendar-2",
+    "Agent-Native Calendar mods",
+    { code: "timeout" } as const,
+    "The workspace service timed out. Try again in a moment.",
+  ],
+])(
+  "surfaces actionable workspace mod check error detail in the %s mods drawer and supports Retry",
+  async (catalogId, dialogName, errorFailure, expectedDetail) => {
+    const app = entries.find((entry) => entry.catalogId === catalogId)!;
+    const refresh = vi.fn();
+    installer.mockReturnValue({
+      state: { enabledStarterMods: [], pausedStarterMods: [] },
+      ready: true,
+      resolved: false,
+      checking: false,
+      saving: false,
+      activity: [],
+      error: "unavailable",
+      errorFailure,
+      available: undefined,
+      refresh,
+      change: vi.fn(),
+      queueInstall: vi.fn(),
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <WorkspaceModsButton app={app} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Mods" }).click();
+    const dialog = page.getByRole("dialog", { name: dialogName });
+    await expect.element(dialog).toBeVisible();
+    const status = dialog.getByRole("status");
+    await expect.element(status).toBeVisible();
+    expect(status.element().textContent).toContain("Could not check workspace mods.");
+    expect(status.element().textContent).toContain(expectedDetail);
+    await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+    expect(refresh).toHaveBeenCalledOnce();
+  },
+);

@@ -165,6 +165,7 @@ export const PREVIEW_CLEAR_CACHE_CHANNEL = "desktop:preview-clear-cache";
 export const PREVIEW_GET_CONFIG_CHANNEL = "desktop:preview-get-config";
 export const PREVIEW_LOGOUT_ACCOUNT_CHANNEL = "desktop:preview-logout-account";
 export const PREVIEW_READ_ACCOUNT_CHANNEL = "desktop:preview-read-account";
+export const PREVIEW_STARTER_SETUP_CHANNEL = "desktop:preview-starter-setup";
 export const PREVIEW_IMPORT_SOURCES_CHANNEL = "desktop:preview-import-sources";
 export const PREVIEW_IMPORT_COOKIES_CHANNEL = "desktop:preview-import-cookies";
 export const PREVIEW_SET_ANNOTATION_THEME_CHANNEL = "desktop:preview-set-annotation-theme";

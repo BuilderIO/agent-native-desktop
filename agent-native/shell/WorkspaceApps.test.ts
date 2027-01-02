@@ -2692,10 +2692,102 @@ it.each([
           }),
         );
       finish({ status: "ready", overrides: {} });
-      await expect(pending).resolves.toEqual({ status: expected });
+      await expect(pending).resolves.toEqual(
+        expected === "unavailable"
+          ? { status: "unavailable", failure: { code: "timeout" } }
+          : { status: expected },
+      );
       expect(guest.remove).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
   },
 );
+
+it("reads and applies workspace starter setups via the main-process IPC without spawning a hidden webview", async () => {
+  const { applyWorkspaceStarterSetups, readWorkspaceStarterSetups } = await setup();
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const environment = EnvironmentId.make("local");
+  const requestStarterSetup = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "ready",
+      overrides: { "mail-priority-inbox": true },
+      available: ["mail-priority-inbox", "calendar-focus-blocks"],
+    })
+    .mockResolvedValueOnce({
+      status: "applied",
+      id: "mail-split-pane",
+      enabled: true,
+    });
+  const createElement = vi.fn();
+  vi.stubGlobal("desktopBridge", {
+    preview: {
+      requestStarterSetup,
+      getPreviewConfig: vi.fn(),
+      readAgentNativeAccount: vi.fn(),
+    },
+  });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [],
+    createElement,
+  });
+
+  await expect(readWorkspaceStarterSetups(environment)).resolves.toEqual({
+    status: "ready",
+    overrides: { "mail-priority-inbox": true },
+    available: ["mail-priority-inbox", "calendar-focus-blocks"],
+  });
+  await expect(
+    applyWorkspaceStarterSetups(environment, [{ id: "mail-split-pane", enabled: true }]),
+  ).resolves.toEqual([{ status: "applied", id: "mail-split-pane", enabled: true }]);
+  expect(requestStarterSetup).toHaveBeenNthCalledWith(1, environment, { operation: "read" });
+  expect(requestStarterSetup).toHaveBeenNthCalledWith(2, environment, {
+    operation: "apply",
+    id: "mail-split-pane",
+    enabled: true,
+  });
+  expect(createElement).not.toHaveBeenCalled();
+});
+
+it("surfaces a fallback webview did-fail-load error immediately without misclassifying as signed out", async () => {
+  const { readWorkspaceStarterSetups } = await setup();
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const environment = EnvironmentId.make("local");
+  const guest = Object.assign(new EventTarget(), {
+    setAttribute: vi.fn(),
+    remove: vi.fn(),
+    executeJavaScript: vi.fn(),
+  });
+  vi.stubGlobal("desktopBridge", {
+    preview: {
+      getPreviewConfig: async () => ({
+        partition: "persist:t3code-preview-agent-native-app-test",
+      }),
+      readAgentNativeAccount: async () => ({ status: "signed-in", email: "qa@example.com" }),
+    },
+  });
+  vi.stubGlobal("window", { setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [],
+    createElement: () => guest,
+    body: {
+      append: () => {
+        guest.dispatchEvent(
+          Object.assign(new Event("did-fail-load"), {
+            isMainFrame: true,
+            errorCode: -106,
+            errorDescription: "ERR_INTERNET_DISCONNECTED",
+          }),
+        );
+      },
+    },
+  });
+
+  await expect(readWorkspaceStarterSetups(environment)).resolves.toEqual({
+    status: "unavailable",
+    failure: { code: "network", netError: "ERR_INTERNET_DISCONNECTED" },
+  });
+  expect(guest.executeJavaScript).not.toHaveBeenCalled();
+  expect(guest.remove).toHaveBeenCalledOnce();
+});
