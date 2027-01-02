@@ -54,6 +54,7 @@ const collections = [
       "storybook",
       "bruno",
       "zed",
+      "rscode",
       "lapce",
       "codeedit",
       "ghostty",

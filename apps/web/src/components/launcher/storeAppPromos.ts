@@ -1,4 +1,6 @@
 import catalog from "../../../../../agent-native/upstream/packages/mods/desktop/store/app-gallery.json";
+import rscodeDark from "./gallery/rscode-1.webp";
+import rscodeLight from "./gallery/rscode-2.webp";
 import type { StoreClip } from "./StoreVideo";
 
 type Credit = { text: string; href?: string; license?: { name: string; href: string } };
@@ -6,9 +8,16 @@ const media = import.meta.glob<string>(
   "../../../../../agent-native/upstream/packages/docs/public/store-preview/**/*.{mp4,webp,png,jpg}",
   { eager: true, query: "?url", import: "default" },
 );
+const localScreenshots = new Map([
+  ["/store-preview/apps/rscode.webp", rscodeDark],
+  ["/store-preview/apps/rscode-2.webp", rscodeLight],
+]);
 function bundledAsset(url: string) {
-  const path = url.split("?")[0];
-  return media["../../../../../agent-native/upstream/packages/docs/public" + path];
+  const path = url.split("?")[0] ?? url;
+  return (
+    localScreenshots.get(path) ??
+    media["../../../../../agent-native/upstream/packages/docs/public" + path]
+  );
 }
 export type AppSlide = {
   src: string;

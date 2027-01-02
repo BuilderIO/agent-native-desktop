@@ -14,6 +14,8 @@ import dbeaver from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-a
 import zedCursorMode from "../../../../../agent-native/upstream/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
 import zedCompareSyntax from "../../../../../agent-native/upstream/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
 import zedOpenWorkspace from "../../../../../agent-native/upstream/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import rscodePrMap from "../../../../../agent-native/upstream/mods/rscode/rscode-pr-map/mod.json" with { type: "json" };
+import rscodePeelStack from "../../../../../agent-native/upstream/mods/rscode/rscode-peel-stack/mod.json" with { type: "json" };
 import musescoreFindParallels from "../../../../../agent-native/upstream/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
 import musescoreCheckPageTurns from "../../../../../agent-native/upstream/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
@@ -67,6 +69,8 @@ packaged.set(appFlowyMarkdown.id, appFlowyMarkdown);
 packaged.set(zedCursorMode.id, zedCursorMode);
 packaged.set(zedCompareSyntax.id, zedCompareSyntax);
 packaged.set(zedOpenWorkspace.id, zedOpenWorkspace);
+packaged.set(rscodePrMap.id, rscodePrMap);
+packaged.set(rscodePeelStack.id, rscodePeelStack);
 packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
@@ -425,6 +429,16 @@ const summaries = new Map([
     ),
   ],
   [
+    "rscode-pr-map",
+    msg(
+      "See every changed file as a treemap tile grouped by folder and zoom straight into its diff.",
+    ),
+  ],
+  [
+    "rscode-peel-stack",
+    msg("Read a stack of commits or branches as one diff, then peel out any layer by itself."),
+  ],
+  [
     "zed-agent-tasks",
     msg("Save selected code with its file name and line number from Zed’s task runner."),
   ],
@@ -702,6 +716,8 @@ const nativeKeys = new Map([
   ["zed:compare-syntax", "zed-compare-syntax"],
   ["zed:open-workspace", "zed-open-workspace"],
   ["zed:quiet-defaults", "zed-quiet-defaults"],
+  ["rscode:pr-map", "rscode-pr-map"],
+  ["rscode:peel-stack", "rscode-peel-stack"],
   ["ghostty:assistant-handoff", "ghostty-assistant-handoff"],
   ["ghostty:macos-comfort", "ghostty-macos-comfort"],
   ["opendesign:comments", "opendesign-comments"],

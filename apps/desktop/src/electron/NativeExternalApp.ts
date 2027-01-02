@@ -62,6 +62,7 @@ import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
+import { RSCODE_NATIVE_MANIFEST } from "./RSCodeSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
@@ -2584,6 +2585,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   bruno: BRUNO_NATIVE_MANIFEST,
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
+  rscode: RSCODE_NATIVE_MANIFEST,
   audacity: AUDACITY_NATIVE_MANIFEST,
   kdenlive: KDENLIVE_NATIVE_MANIFEST,
   ...PHOTO_DRAWING_MANIFESTS,
@@ -4696,6 +4698,7 @@ function run([id]) {
         [
           "ghostty",
           "zed",
+          "rscode",
           "zen",
           "brave",
           "bruno",

@@ -524,6 +524,20 @@ const picks = [
     search: "split headings",
   },
   {
+    id: "rscode-pr-map",
+    appId: "rscode",
+    listingId: "rscode:pr-map",
+    name: msg("Pull Request Map"),
+    search: "pull request map pr treemap diff review rscode",
+  },
+  {
+    id: "rscode-peel-stack",
+    appId: "rscode",
+    listingId: "rscode:peel-stack",
+    name: msg("Peel the Stack"),
+    search: "peel the stack commit layers stacked diff review rscode",
+  },
+  {
     id: "brave-ask-my-tabs",
     listingId: "brave:ask-my-tabs",
     appId: "brave",

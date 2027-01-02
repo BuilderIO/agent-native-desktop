@@ -360,6 +360,11 @@ it("loads the same artwork on Store cards and tabs and decodes the hosted previe
       expect(row.querySelectorAll("li").length).toBeGreaterThanOrEqual(4);
       const images = Array.from(row.querySelectorAll("img"));
       expect(images.length).toBeGreaterThanOrEqual(2);
+      if (row.getAttribute("data-app") === "rscode") {
+        expect(images.length).toBeGreaterThanOrEqual(4);
+        for (const image of images)
+          expect(image.src).not.toMatch(/^https?:\/\/www\.agent-native\.com/);
+      }
       await Promise.all(images.map((image) => image.decode()));
       expect(images[0]!.currentSrc).toBe(images[1]!.currentSrc);
     }),

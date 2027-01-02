@@ -39,6 +39,7 @@ function scope(app: Listing) {
     if (app.id === "invokeai") return "invokeai";
     if (app.id === "cap") return "cap";
     if (app.id === "zed") return "zed";
+    if (app.id === "rscode") return "rscode";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
     if (app.id === "hex") return "hex";
@@ -129,6 +130,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Cap needs an Apple silicon Mac with macOS 12.3 or later. It opens in its own window with a separate data and recordings folder. Screen capture requires Screen Recording, Microphone and Camera access. Cap’s official desktop build requires a paid license for work or commercial use.`;
       case "zed":
         return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
+      case "rscode":
+        return gt`RSCode needs an Apple silicon Mac with macOS 13 or later. It opens in its own native window with isolated data, extension and shared storage folders, so any existing RSCode or VS Code setup stays separate. Extensions install from Open VSX, with no Microsoft services, telemetry or built-in AI. Check the Mods tab for Pull Request Map and Peel the Stack.`;
       case "ghostty":
         return gt`Your existing Ghostty settings stay the same.`;
       case "musescore":

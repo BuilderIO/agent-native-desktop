@@ -189,6 +189,14 @@ The unmodified application icon identifies Zed and is crates/zed/resources/app-i
 https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon.png
 Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
+
+RSCode (Apache-2.0), copyright Artur Rok and RSCode contributors. RSCode is a trademark of its author.
+The unmodified application icon identifies RSCode and is extracted from resources/macos/AppIcon.icns in v1.151.0.6 (commit 408c9e284dbfa3ce12127391db5fb3cbb55e3b5d).
+https://github.com/rokartur/rscode/tree/v1.151.0.6
+Screenshots rscode-1.webp and rscode-2.webp are official upstream captures (assets/screenshot.png and assets/screenshot-light.png at commit 408c9e284dbfa3ce12127391db5fb3cbb55e3b5d), converted to WebP.
+Pinned official Apple silicon macOS 13+ release: v1.151.0.6 (RSCode-1.151.0.6-darwin-arm64.dmg, SHA-256 a36cefce12a8be538d8be00d2cd1e573293170307565587dd6d120c59422941d, Apple Developer Team ID N529W98U62).
+RSCode is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
+Pull Request Map and Peel the Stack mod assets (agent-native/upstream/mods/rscode/rscode-pr-map/assets/* and rscode-peel-stack/assets/*) are original icon art and preview captures under this repository's MIT license.
 Open workspace mod assets (agent-native/upstream/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 Compare syntax mod assets (agent-native/upstream/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 Cursor mode mod assets (agent-native/upstream/mods/zed/zed-cursor-mode/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic Cursor Dark Midnight and Cursor Light captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
