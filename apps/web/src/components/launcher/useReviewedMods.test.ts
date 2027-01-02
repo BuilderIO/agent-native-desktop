@@ -1999,7 +1999,7 @@ it("resumes a five-mod batch after a status read hangs without replaying the fir
   let reads = 0;
   source.mockReset().mockImplementation(async ({ action, ids }) => {
     if (action === "reviewedInstall") submitted.push(ids[0]);
-    if (action === "reviewedList" && submitted.length && ++reads === 1) return stalled.promise;
+    if (action === "reviewedList" && submitted.length && ++reads <= 2) return stalled.promise;
     const busy = submitted.length === 1 && !reads;
     return {
       reviewedStatus: {
@@ -2023,6 +2023,7 @@ it("resumes a five-mod batch after a status read hangs without replaying the fir
     expect(submitted).toEqual(ids.slice(0, 1));
     expect(reads).toBe(1);
     await vi.advanceTimersByTimeAsync(15_000);
+    expect(reads).toBe(2);
     expect(snapshot().error).toBeTruthy();
     await vi.advanceTimersByTimeAsync(600);
     expect(submitted).toEqual(ids);
@@ -2032,6 +2033,57 @@ it("resumes a five-mod batch after a status read hangs without replaying the fir
     expect(snapshot().error).toBeUndefined();
     expect(snapshot().busy).toBe(false);
     expect(snapshot().items.every((item) => item.installed)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("recovers a dropped agent catalog read before the state tool expires", async () => {
+  const stalled = Promise.withResolvers<unknown>();
+  const mod = row("t3", "sidebar");
+  const reply = { reviewedStatus: { items: [mod], busy: false, canRetry: false } };
+  source.mockReset().mockReturnValueOnce(stalled.promise).mockResolvedValue(reply);
+  vi.stubGlobal("window", new EventTarget());
+  vi.useFakeTimers();
+  try {
+    const { reviewedModsForAgent, useReviewedMods } = await import("./useReviewedMods");
+    const done = vi.fn();
+    const read = reviewedModsForAgent.read().then(done);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(done).toHaveBeenCalledWith(
+      expect.objectContaining({ items: [expect.objectContaining({ id: mod.id })] }),
+    );
+    await read;
+    expect(source.mock.calls.map(([input]) => input.action)).toEqual([
+      "reviewedList",
+      "reviewedList",
+    ]);
+    stalled.resolve({ reviewedStatus: { ...reply.reviewedStatus, items: [] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useReviewedMods().items[0]?.id).toBe(mod.id);
+    await reviewedModsForAgent.read();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(source).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a slow original catalog reply when its extra read fails", async () => {
+  const slow = Promise.withResolvers<unknown>();
+  source.mockReset().mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error("offline"));
+  vi.stubGlobal("window", new EventTarget());
+  vi.useFakeTimers();
+  try {
+    const { reviewedModsForAgent } = await import("./useReviewedMods");
+    const read = reviewedModsForAgent.read();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(source).toHaveBeenCalledTimes(2);
+    const mod = row("pdfcraft", "scan");
+    slow.resolve({ reviewedStatus: { items: [mod], busy: false, canRetry: false } });
+    expect((await read).items[0]?.id).toBe(mod.id);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
