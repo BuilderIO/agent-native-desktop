@@ -9,6 +9,7 @@ import { packTar } from "modern-tar";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { editorKeysScript } from "./EditorKeysGuest.ts";
+import { downloadErrors } from "@agent-native/shell/storeDownload";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -793,6 +794,50 @@ it("binds the custom style adapter to the installed root and forgets it on remov
     );
     await packages.remove("editor");
     expect(packages.version("editor")).toBeUndefined();
+  } finally {
+    packages.close();
+  }
+});
+
+it("allows a fresh Get after the package body times out without publishing a partial install", async () => {
+  await using cache = await tempCache();
+  const id = "excalidraw";
+  const release = zip({ "index.html": "complete" });
+  const web = {
+    ...pin(release, "1"),
+    teamOnly: true as const,
+    url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.111/excalidraw.zip",
+  };
+  const packages = createLauncherPackages(cache.path, origin, [{ id, web }]);
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  using clock = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) =>
+      ms === 120_000 && !deadline.signal.aborted ? deadline.signal : timeout(ms),
+    );
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementationOnce(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              deadline.abort(new DOMException("Deadline expired", "TimeoutError"));
+              controller.error(new DOMException("Aborted", "AbortError"));
+            },
+          }),
+        ),
+    )
+    .mockResolvedValueOnce(new Response(new Uint8Array(release)));
+  try {
+    await expect(packages.ensure(id, "manual")).rejects.toThrow(downloadErrors.timeout);
+    expect(clock).toHaveBeenCalledWith(120_000);
+    expect(download).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readdir(NodePath.join(cache.path, id))).not.toContain("installed.json");
+    const { url } = await packages.ensure(id, "manual");
+    expect(await (await packages.serve(new Request(url))).text()).toContain("complete");
+    expect(download).toHaveBeenCalledTimes(2);
   } finally {
     packages.close();
   }

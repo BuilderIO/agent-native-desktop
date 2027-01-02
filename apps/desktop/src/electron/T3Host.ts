@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
 // oxlint-disable effecttsgo/global-date -- Bounded polling for a leftover server runs outside any Effect fiber.
 // oxlint-disable effecttsgo/global-timers -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
-import { fetchStoreDownload } from "./StoreDownload.ts";
+import { fetchStoreDownload, throwDownloadError } from "./StoreDownload.ts";
 import * as NodeSqlite from "node:sqlite";
 import * as Predicate from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
@@ -450,9 +450,10 @@ async function runtimeFor(
     scratch.path,
     spec.kind === "mac-desktop-zip" ? "release.zip" : "release.tar.gz",
   );
+  const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
   const response = await fetchStoreDownload(spec.archive, {
     credentials: "omit",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+    signal: downloadSignal,
   });
   if (!response.ok || !response.body) throw new Error(`T3 download failed (${response.status}).`);
   let bytes = 0;
@@ -466,8 +467,8 @@ async function runtimeFor(
       }
     },
     NodeFS.createWriteStream(archive, { flags: "wx", mode: 0o600 }),
-    { signal },
-  );
+    { signal: downloadSignal },
+  ).catch((cause: unknown) => throwDownloadError(downloadSignal, cause));
   if (!(await matches(archive, spec.archiveHash, signal))) throw new Error("T3 SHA-256 mismatch.");
   const staging = NodePath.join(scratch.path, "next");
   await NodeFSP.mkdir(staging, { mode: 0o700 });
