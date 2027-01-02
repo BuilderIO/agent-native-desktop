@@ -7,16 +7,13 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
+import { composerTargetKey, useComposerDraftStore } from "../composerDraftStore";
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
-import {
-  composerDraftHasUserContent,
-  getComposerDraftState,
-  useComposerDraftStore,
-} from "../composerDraftStore";
 import { useMessages } from "gt-react";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { draftHasUnsentWork } from "../lib/draftHasUnsentWork";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
@@ -83,17 +80,17 @@ export function useRightPanelSurfaceClose(input: {
       // its parent's work, and an unlisted side chat is already deleted.
       readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
         true &&
-      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
-      // An unsent draft or attachment lives only in this browser, so the server cannot tell the
-      // side chat is in use. Keep it until the person sends or discards the draft.
-      !composerDraftHasUserContent(
-        getComposerDraftState(
-          useComposerDraftStore.getState(),
-          scopeThreadRef(ref.environmentId, surface.threadId),
-        ),
-      )
+      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
     ) {
       const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);
+      // The server cannot see a draft, or a message still on its way out. Keep the tab reopenable.
+      const { sendingDraftsByThreadKey } = useComposerDraftStore.getState();
+      if (
+        draftHasUnsentWork(sideChatRef) ||
+        sendingDraftsByThreadKey[composerTargetKey(sideChatRef)] !== undefined
+      ) {
+        return;
+      }
       // The server keeps a side chat with a run or message. Reopen cannot tell one it deleted from
       // an idle subagent the shell leaves out, so forget the tab once the server has removed it.
       void deleteThread({

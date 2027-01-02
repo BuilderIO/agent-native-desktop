@@ -17,6 +17,8 @@ declare module "vite-plus/test/browser" {
     releaseCrossSiteHtml: (url: string) => Promise<void>;
     /** Defined in vite.config.ts. Removes a cross-site iframe route registered by routeCrossSiteHtml. */
     unrouteCrossSiteHtml: (url: string) => Promise<void>;
+    /** Defined in vite.config.ts. Turns the wheel where the mouse is. */
+    pointerWheel: (deltaY: number) => Promise<void>;
   }
 }
 
