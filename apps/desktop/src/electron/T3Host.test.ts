@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
+import { downloadErrors } from "@agent-native/shell/storeDownload";
 import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   createT3Host,
@@ -758,6 +759,47 @@ it("recovers an idle detached guest in one open and protects active and foreign 
     platform.mockRestore();
     architecture.mockRestore();
   }
+});
+
+it("reports a Store download deadline without relabeling a cancelled Get", async () => {
+  const { net } = await import("electron");
+  vi.stubGlobal("process", Object.create(process, { type: { value: "browser" } }));
+  try {
+    const url = "https://downloads.example.org/app.zip";
+    const cancelled = AbortSignal.abort();
+    vi.mocked(net.fetch).mockRejectedValueOnce(new Error("net::ERR_ABORTED"));
+    await expect(fetchStoreDownload(url, { signal: cancelled })).rejects.toBe(cancelled.reason);
+    const deadline = AbortSignal.abort(new DOMException("Deadline expired", "TimeoutError"));
+    vi.mocked(net.fetch).mockRejectedValueOnce(new Error("net::ERR_ABORTED"));
+    await expect(fetchStoreDownload(url, { signal: deadline })).rejects.toThrow(
+      downloadErrors.timeout,
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("retains the download timeout when a T3 response stalls after headers", async () => {
+  await using test = await fixture();
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  using clock = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((ms) => (ms === 180_000 ? deadline.signal : timeout(ms)));
+  test.download.mockImplementationOnce(
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            deadline.abort(new DOMException("Deadline expired", "TimeoutError"));
+            controller.error(new DOMException("Aborted", "AbortError"));
+          },
+        }),
+      ),
+  );
+  await expect(test.host.open()).rejects.toThrow(downloadErrors.timeout);
+  expect(clock).toHaveBeenCalledWith(180_000);
+  expect(await NodeFSP.readdir(NodePath.join(test.root, "runtime"))).toEqual([]);
 });
 
 it("keeps Store retries out of the web cache and native bridge probes off the proxy", async () => {

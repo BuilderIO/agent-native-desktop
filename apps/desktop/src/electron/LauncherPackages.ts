@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
 import { microsoftTodoHtml, todoImportScript } from "./MicrosoftTodoPage.ts";
 import { connectionFailure } from "@agent-native/shell/storeDownload";
-import { fetchStoreDownload } from "./StoreDownload.ts";
+import { fetchStoreDownload, throwDownloadError } from "./StoreDownload.ts";
 import {
   productivityConnections,
   rewritePluginRunner,
@@ -670,7 +670,7 @@ async function download(
         highWaterMark: archiveBufferSize,
       }),
       { signal },
-    );
+    ).catch((cause: unknown) => throwDownloadError(signal, cause));
     const archive = await mount(temp, release.sha256, {
       id,
       version: release.version,

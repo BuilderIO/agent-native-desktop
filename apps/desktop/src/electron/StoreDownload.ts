@@ -10,6 +10,20 @@ function connectionError(cause: unknown) {
   return downloadErrors.connection;
 }
 
+// A timed-out fetch can surface as a generic AbortError while reading the body.
+// Preserve the deadline across IPC without treating a user's Stop as a retryable error.
+export function throwDownloadError(signal: AbortSignal, cause: unknown): never {
+  if (
+    signal.aborted &&
+    signal.reason instanceof Error &&
+    signal.reason.name === "TimeoutError" &&
+    (cause === signal.reason || (cause instanceof Error && cause.name === "AbortError"))
+  ) {
+    throw new Error(downloadErrors.timeout, { cause });
+  }
+  throw cause;
+}
+
 export const fetchStoreDownload: typeof fetch = async (input, init) => {
   const options: RequestInit = { ...init, credentials: "omit", cache: "no-store" };
   const target = input instanceof URL ? input.href : input;
@@ -24,7 +38,7 @@ export const fetchStoreDownload: typeof fetch = async (input, init) => {
   try {
     return await net.fetch(target, options);
   } catch (cause) {
-    options.signal?.throwIfAborted();
+    if (options.signal?.aborted) throwDownloadError(options.signal, options.signal.reason);
     throw new Error(connectionError(cause), { cause });
   }
 };
