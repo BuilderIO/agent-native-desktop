@@ -470,6 +470,7 @@ const make = Effect.gen(function* () {
         args,
         cwd,
         timeout: "10 minutes",
+        timeoutBehavior: "timedOutResult",
         env: gitIndexFile
           ? { ...commandEnv(command), GIT_INDEX_FILE: gitIndexFile }
           : commandEnv(command),

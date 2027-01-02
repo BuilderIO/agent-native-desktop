@@ -77,6 +77,7 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
     gate: undefined as Deferred.Deferred<void> | undefined,
     started: yield* Deferred.make<void>(),
     frozenStderr: "",
+    timeoutStep: "",
   };
   const local = {
     exists: false,
@@ -225,11 +226,17 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* (
         }
       }
       if (local.fail && args.includes(local.fail)) code = 128;
+      const timedOut =
+        input.command === "pnpm" && !!install.timeoutStep && args.includes(install.timeoutStep);
+      if (timedOut) {
+        expect(input.timeout).toBe("10 minutes");
+        expect(input.timeoutBehavior).toBe("timedOutResult");
+      }
       return {
         stdout,
         stderr: stderr || (code ? "fixture command failure" : ""),
-        code: ChildProcessSpawner.ExitCode(code),
-        timedOut: false,
+        code: timedOut ? null : ChildProcessSpawner.ExitCode(code),
+        timedOut,
         stdoutTruncated: false,
         stderrTruncated: false,
         stdoutInvalidUtf8: false,
@@ -1889,6 +1896,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
         expect((yield* apps.status()).apps["tasks-2"]?.build.state).toBe("none");
       }).pipe(Effect.provide(fixture.layer));
     }),
+  );
+
+  it.effect.each(["install", "build"])(
+    "reports the timed-out %s step without suggesting sign-in",
+    (step) =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        fixture.install.timeoutStep = step;
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const error = yield* apps.prepare("tasks-2", undefined, "background").pipe(Effect.flip);
+          const operation =
+            step === "install" ? "install local frontend" : "build frontend dependencies";
+          expect(error.message).toBe(`Custom app ${operation} failed: timed out after 10 minutes`);
+          expect(fixture.starts).toHaveLength(0);
+          expect(
+            fixture.calls.filter((call) => call.command === "pnpm" && call.args.includes(step)),
+          ).toHaveLength(1);
+          fixture.install.timeoutStep = "";
+          yield* apps.prepare("tasks-2", undefined, "background");
+          expect(fixture.starts).toHaveLength(1);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 
   it.effect(
