@@ -249,11 +249,26 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
 
 // A missing catalog reply would otherwise consume the only poll and strand
 // every Get behind the active writer. Only retry reads, never the mutation.
-async function readCatalog() {
+async function readCatalog(token: number) {
+  const read = () => source({ action: "reviewedList", ids: [] });
+  const first = read();
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      source({ action: "reviewedList", ids: [] }),
+      first,
+      // The state and list tools also expire at 15s. Give a lost reply one
+      // more chance within that window, keeping a slow first reply eligible.
+      new Promise<Awaited<typeof first>>((resolve) => {
+        retry = setTimeout(() => {
+          if (token === sequence)
+            resolve(
+              Promise.resolve()
+                .then(read)
+                .catch(() => first),
+            );
+        }, 7_000);
+      }),
       new Promise<never>((_, reject) => {
         deadline = setTimeout(
           () => reject(new Error("The install status could not be verified.")),
@@ -262,6 +277,7 @@ async function readCatalog() {
       }),
     ]);
   } finally {
+    clearTimeout(retry);
     clearTimeout(deadline);
   }
 }
@@ -369,7 +385,7 @@ async function request(
         : undefined;
     const reply =
       action === "reviewedList"
-        ? await readCatalog()
+        ? await readCatalog(token)
         : await source({
             action: restart ? "reviewedInstall" : action,
             ...(queuedJob?.agent && { authorized: true }),
