@@ -17,6 +17,9 @@ import {
   DesktopPreviewAccountInputSchema,
   DesktopPreviewAccountSchema,
   type DesktopPreviewAccount,
+  DesktopPreviewStarterSetupInputSchema,
+  DesktopPreviewStarterSetupReplySchema,
+  type DesktopPreviewStarterSetupReply,
   DesktopPreviewFindInPageInputSchema,
   DesktopPreviewNavigateInputSchema,
   DesktopPreviewRecordingArtifactSchema,
@@ -48,6 +51,13 @@ import {
   LABS_ORIGIN,
   LABS_WORKSPACE_ID,
 } from "@agent-native/shell/appProfile";
+import {
+  classifyDispatchLoadFailure,
+  dispatchStarterSetupScript,
+  isDispatchStarterSetupId,
+  normalizeDispatchStarterSetupReply,
+  type DispatchStarterSetupRequest,
+} from "@agent-native/shell/workspaceAppStarterSetup";
 import { WebContentsView } from "electron";
 import { observeLabsSession } from "../../electron/LabsSession.ts";
 import * as Effect from "effect/Effect";
@@ -483,6 +493,157 @@ function accountMethod<
 }
 export const readAgentNativeAccount = accountMethod(IpcChannels.PREVIEW_READ_ACCOUNT_CHANNEL);
 export const signOutAgentNativeAccount = accountMethod(IpcChannels.PREVIEW_LOGOUT_ACCOUNT_CHANNEL);
+
+function isRetryableStarterReadFailure(reply: DesktopPreviewStarterSetupReply): boolean {
+  if (reply.status !== "unavailable") return false;
+  const failure = reply.failure;
+  if (!failure) return false;
+  if (failure.code === "timeout") return true;
+  if (
+    failure.code === "http" &&
+    (failure.httpStatus === 502 || failure.httpStatus === 503 || failure.httpStatus === 504)
+  ) {
+    return true;
+  }
+  return failure.code === "load-failed" && failure.netError !== "ERR_ABORTED";
+}
+
+export const requestStarterSetup = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_STARTER_SETUP_CHANNEL,
+  payload: DesktopPreviewStarterSetupInputSchema,
+  result: DesktopPreviewStarterSetupReplySchema,
+  handler: Effect.fn("desktop.ipc.preview.requestStarterSetup")(function* ({
+    environmentId,
+    request,
+  }) {
+    const profileId = encodeAppProfileId(LABS_WORKSPACE_ID, "dispatch");
+    if (appOriginForProfile(profileId) !== LABS_ORIGIN) {
+      return {
+        status: "unavailable",
+        failure: { code: "session-unavailable" },
+      } satisfies DesktopPreviewStarterSetupReply;
+    }
+    let validatedRequest: DispatchStarterSetupRequest;
+    if (request.operation === "read") {
+      validatedRequest = { operation: "read" };
+    } else if (isDispatchStarterSetupId(request.id)) {
+      validatedRequest = { operation: "apply", id: request.id, enabled: request.enabled };
+    } else {
+      return {
+        status: "unavailable",
+        failure: { code: "invalid-response" },
+      } satisfies DesktopPreviewStarterSetupReply;
+    }
+
+    const manager = yield* PreviewManager.PreviewManager;
+    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+    const session = yield* manager
+      .getBrowserSession(scope, persistent, namespace)
+      .pipe(Effect.option);
+    if (Option.isNone(session)) {
+      return {
+        status: "unavailable",
+        failure: { code: "session-unavailable" },
+      } satisfies DesktopPreviewStarterSetupReply;
+    }
+    const endpoint = resolveWorkspaceAppPath(
+      `${LABS_ORIGIN}/dispatch`,
+      "/_agent-native/auth/session",
+    );
+    // Keep Chromium's first-party cookie partition without booting the full Dispatch SPA.
+    const script = dispatchStarterSetupScript(LABS_ORIGIN, validatedRequest);
+
+    const runOnce = Effect.acquireUseRelease(
+      Effect.try({
+        try: () =>
+          new WebContentsView({
+            webPreferences: {
+              session: session.value,
+              sandbox: true,
+              contextIsolation: true,
+              nodeIntegration: false,
+              javascript: false,
+            },
+          }),
+        catch: () => "starter-setup-view-unavailable" as const,
+      }),
+      ({ webContents }) =>
+        Effect.tryPromise({
+          try: async (): Promise<DesktopPreviewStarterSetupReply> => {
+            let navStatus = 0;
+            let redirected = false;
+            webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+            webContents.on("will-redirect", (event) => {
+              redirected = true;
+              event.preventDefault();
+            });
+            webContents.on("will-navigate", (event) => event.preventDefault());
+            webContents.on("did-navigate", (_event, target, code) => {
+              navStatus = target === endpoint ? code : 0;
+            });
+            const readSession = observeLabsSession(webContents, endpoint);
+            try {
+              await webContents.loadURL(endpoint, { extraHeaders: "Cache-Control: no-cache" });
+            } catch (error) {
+              return {
+                status: "unavailable",
+                failure: redirected ? { code: "load-failed" } : classifyDispatchLoadFailure(error),
+              };
+            }
+            const account = await readSession();
+            if (account.status === "signed-out") return { status: "sign-in-required" };
+            if (account.status !== "signed-in") {
+              return {
+                status: "unavailable",
+                failure:
+                  navStatus >= 400
+                    ? { code: "http", httpStatus: navStatus }
+                    : { code: "invalid-response" },
+              };
+            }
+            const raw: unknown = await webContents.executeJavaScriptInIsolatedWorld(1002, [
+              { code: script },
+            ]);
+            const normalized = normalizeDispatchStarterSetupReply(raw);
+            if (normalized.status === "ready") {
+              const overrides: Record<string, boolean> = {};
+              for (const [key, value] of Object.entries(normalized.overrides)) {
+                if (typeof value === "boolean") overrides[key] = value;
+              }
+              return {
+                status: "ready",
+                overrides,
+                ...(normalized.available ? { available: normalized.available } : {}),
+              };
+            }
+            return normalized;
+          },
+          catch: () => "starter-setup-read-failed" as const,
+        }),
+      ({ webContents }) =>
+        Effect.sync(() => {
+          if (!webContents.isDestroyed()) webContents.close();
+        }),
+    ).pipe(
+      Effect.timeoutOption("12 seconds"),
+      Effect.map((timed): DesktopPreviewStarterSetupReply =>
+        Option.isSome(timed)
+          ? timed.value
+          : { status: "unavailable", failure: { code: "timeout" } },
+      ),
+      Effect.orElseSucceed((): DesktopPreviewStarterSetupReply => ({
+        status: "unavailable",
+        failure: { code: "load-failed" },
+      })),
+    );
+
+    const first = yield* runOnce;
+    if (validatedRequest.operation === "read" && isRetryableStarterReadFailure(first)) {
+      return yield* runOnce;
+    }
+    return first;
+  }),
+});
 const resolveTunnelAccess = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_TUNNEL_ACCESS_RESOLVE_CHANNEL,
   payload: DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -689,6 +850,7 @@ export const methods = [
   getPreviewConfig,
   readAgentNativeAccount,
   signOutAgentNativeAccount,
+  requestStarterSetup,
   resolveTunnelAccess,
   forwardPort,
   stopPortForward,

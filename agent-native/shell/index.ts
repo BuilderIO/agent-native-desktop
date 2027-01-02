@@ -21,12 +21,18 @@ export * from "./useWorkspaceAppEntries";
 export * from "./workspaceAccount";
 export * from "./workspaceAppSync.logic";
 export {
+  classifyDispatchLoadFailure,
   DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
   isDispatchStarterSetupId,
+  normalizeDispatchStarterSetupReply,
+  sanitizeNetError,
   type DispatchStarterSetupChange,
+  type DispatchStarterSetupFailure,
+  type DispatchStarterSetupFailureCode,
   type DispatchStarterSetupId,
   type DispatchStarterSetupOverrides,
+  type DispatchStarterSetupReply,
 } from "./workspaceAppStarterSetup";
 
 export { SIDEBAR_SECTION_ADD_TRIGGER_CLASS, SidebarSectionTitle } from "./SidebarSectionTitle";

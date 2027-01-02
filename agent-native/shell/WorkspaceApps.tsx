@@ -127,11 +127,14 @@ import {
 } from "./workspaceAppScreen";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import {
+  classifyDispatchLoadFailure,
   DISPATCH_STARTER_SETUP_APPS,
   DISPATCH_STARTER_SETUP_IDS,
+  dispatchStarterSetupScript,
   isDispatchStarterSetupId,
-  requestDispatchStarterSetup,
+  normalizeDispatchStarterSetupReply,
   type DispatchStarterSetupChange,
+  type DispatchStarterSetupFailure,
   type DispatchStarterSetupReply,
   type DispatchStarterSetupRequest,
 } from "./workspaceAppStarterSetup";
@@ -1268,13 +1271,15 @@ export async function readWorkspaceAccount(
 const DISPATCH_STARTER_SETUP_URL = `${LABS_ORIGIN}/dispatch`;
 const DISPATCH_STARTER_SETUP_LOAD_MS = 8000;
 
-async function withDispatchStarterSetupGuest<A>(
+async function withDispatchStarterSetupGuest(
   environmentId: EnvironmentId,
-  run: (guest: WorkspaceAppGuest) => Promise<A>,
-): Promise<A | undefined> {
+  run: (guest: WorkspaceAppGuest) => Promise<DispatchStarterSetupReply>,
+): Promise<DispatchStarterSetupReply> {
   const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
     .desktopBridge?.preview;
-  if (!preview || typeof document === "undefined") return;
+  if (!preview || typeof document === "undefined") {
+    return { status: "unavailable", failure: { code: "session-unavailable" } };
+  }
   const entry = workspaceAppLinkEntries().find(
     (app) =>
       app.workspaceId === LABS_WORKSPACE_ID &&
@@ -1305,7 +1310,9 @@ async function withDispatchStarterSetupGuest<A>(
     environmentId,
     encodeAppProfileId(LABS_WORKSPACE_ID, "labs-session"),
   );
-  if (!partition.startsWith("persist:t3code-preview-agent-native-app-")) return;
+  if (!partition.startsWith("persist:t3code-preview-agent-native-app-")) {
+    return { status: "unavailable", failure: { code: "session-unavailable" } };
+  }
 
   // First-run can render before WorkspaceAppHost, so attach only for this operation.
   const guest = document.createElement("webview") as WorkspaceAppGuest;
@@ -1313,20 +1320,46 @@ async function withDispatchStarterSetupGuest<A>(
   guest.setAttribute("partition", partition);
   guest.setAttribute("webpreferences", "sandbox=yes,contextIsolation=yes,nodeIntegration=no");
   try {
-    const ready = await new Promise<boolean>((resolve) => {
-      const timeout = window.setTimeout(() => resolve(false), DISPATCH_STARTER_SETUP_LOAD_MS);
-      guest.addEventListener(
-        "dom-ready",
-        () => {
-          clearTimeout(timeout);
-          resolve(true);
-        },
-        { once: true },
+    const loadResult = await new Promise<
+      { readonly ok: true } | { readonly ok: false; readonly failure: DispatchStarterSetupFailure }
+    >((resolve) => {
+      let settled = false;
+      const finish = (
+        outcome:
+          | { readonly ok: true }
+          | { readonly ok: false; readonly failure: DispatchStarterSetupFailure },
+      ) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        guest.removeEventListener("dom-ready", onDomReady);
+        guest.removeEventListener("did-fail-load", onFailLoad);
+        resolve(outcome);
+      };
+      const onDomReady = () => finish({ ok: true });
+      const onFailLoad = (event: Event) => {
+        const failed = event as Event & {
+          readonly isMainFrame?: boolean;
+          readonly errorCode?: number;
+          readonly errorDescription?: string;
+        };
+        if (failed.isMainFrame === false || failed.errorCode === -3) return;
+        finish({ ok: false, failure: classifyDispatchLoadFailure(failed.errorDescription) });
+      };
+      const timeout = window.setTimeout(
+        () => finish({ ok: false, failure: { code: "timeout" } }),
+        DISPATCH_STARTER_SETUP_LOAD_MS,
       );
+      guest.addEventListener("dom-ready", onDomReady);
+      guest.addEventListener("did-fail-load", onFailLoad);
       guest.setAttribute("src", DISPATCH_STARTER_SETUP_URL);
       document.body.append(guest);
     });
-    if (ready && guest.executeJavaScript) return await run(guest);
+    if (!loadResult.ok) return { status: "unavailable", failure: loadResult.failure };
+    if (!guest.executeJavaScript) {
+      return { status: "unavailable", failure: { code: "session-unavailable" } };
+    }
+    return await run(guest);
   } finally {
     guest.remove();
   }
@@ -1336,10 +1369,12 @@ function executeDispatchStarterSetup(
   guest: WorkspaceAppGuest,
   request: DispatchStarterSetupRequest,
 ): Promise<DispatchStarterSetupReply> {
-  if (!guest.executeJavaScript) return Promise.resolve({ status: "unavailable" });
-  return guest.executeJavaScript(
-    `(${requestDispatchStarterSetup.toString()})(${JSON.stringify(LABS_ORIGIN)}, ${JSON.stringify(DISPATCH_STARTER_SETUP_IDS)}, ${JSON.stringify(request)})`,
-  ) as Promise<DispatchStarterSetupReply>;
+  if (!guest.executeJavaScript) {
+    return Promise.resolve({ status: "unavailable", failure: { code: "session-unavailable" } });
+  }
+  return guest
+    .executeJavaScript(dispatchStarterSetupScript(LABS_ORIGIN, request))
+    .then(normalizeDispatchStarterSetupReply);
 }
 
 async function readDispatchStarterSetup(
@@ -1354,12 +1389,13 @@ async function readDispatchStarterSetup(
     const page = URL.parse((event as Event & { url: string }).url);
     if (page?.origin === LABS_ORIGIN && page.pathname === "/dispatch/sign-in")
       interrupt({ status: "sign-in-required" });
-    else if (event.type === "did-navigate") interrupt({ status: "unavailable" });
+    else if (event.type === "did-navigate")
+      interrupt({ status: "unavailable", failure: { code: "load-failed" } });
   };
   guest.addEventListener("did-navigate", navigated);
   guest.addEventListener("did-navigate-in-page", navigated);
   const timer = setTimeout(
-    () => interrupt({ status: "unavailable" }),
+    () => interrupt({ status: "unavailable", failure: { code: "timeout" } }),
     DISPATCH_STARTER_SETUP_LOAD_MS,
   );
   try {
@@ -1377,14 +1413,26 @@ async function readDispatchStarterSetup(
 export async function readWorkspaceStarterSetups(
   environmentId: EnvironmentId,
 ): Promise<DispatchStarterSetupReply> {
-  const reply = await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup).catch(
-    () => undefined,
-  );
-  if (reply && reply.status !== "unavailable") return reply;
-  // A busy Mac can miss the page's time limit. The session endpoint is far lighter, and a signed-out
-  // workspace has no mods that could have been missed.
   const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
     .desktopBridge?.preview;
+  if (preview?.requestStarterSetup) {
+    return preview
+      .requestStarterSetup(environmentId, { operation: "read" })
+      .then(normalizeDispatchStarterSetupReply)
+      .catch((error): DispatchStarterSetupReply => ({
+        status: "unavailable",
+        failure: classifyDispatchLoadFailure(error),
+      }));
+  }
+  const reply = await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup).catch(
+    (error): DispatchStarterSetupReply => ({
+      status: "unavailable",
+      failure: classifyDispatchLoadFailure(error),
+    }),
+  );
+  if (reply.status !== "unavailable") return reply;
+  // A busy Mac can miss the page's time limit. The session endpoint is far lighter, and a signed-out
+  // workspace has no mods that could have been missed.
   const account = await preview
     ?.readAgentNativeAccount?.(
       environmentId,
@@ -1392,7 +1440,9 @@ export async function readWorkspaceStarterSetups(
       DISPATCH_STARTER_SETUP_URL,
     )
     .catch(() => undefined);
-  return { status: account?.status === "signed-out" ? "sign-in-required" : "unavailable" };
+  return account?.status === "signed-out"
+    ? { status: "sign-in-required" }
+    : { status: "unavailable", ...(reply.failure ? { failure: reply.failure } : {}) };
 }
 
 export async function applyWorkspaceStarterSetups(
@@ -1407,11 +1457,37 @@ export async function applyWorkspaceStarterSetups(
       ({ id, enabled }) => isDispatchStarterSetupId(id) && typeof enabled === "boolean",
     )
   )
-    return [{ status: "unavailable" }];
+    return [{ status: "unavailable", failure: { code: "invalid-response" } }];
 
+  const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+    .desktopBridge?.preview;
   const results: DispatchStarterSetupReply[] = [];
+  if (preview?.requestStarterSetup) {
+    try {
+      for (const { id, enabled } of changes) {
+        const result = normalizeDispatchStarterSetupReply(
+          await preview.requestStarterSetup(environmentId, { operation: "apply", id, enabled }),
+        );
+        results.push(result);
+        if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) break;
+        for (const appId of DISPATCH_STARTER_SETUP_APPS[id]) {
+          notifyWorkspaceStarterSetup(environmentId, appId);
+        }
+      }
+    } catch (error) {
+      results.push({ status: "unavailable", failure: classifyDispatchLoadFailure(error) });
+    }
+    return results.length > 0
+      ? results
+      : [{ status: "unavailable", failure: { code: "load-failed" } }];
+  }
+
   try {
-    await withDispatchStarterSetupGuest(environmentId, async (guest) => {
+    const guestReply = await withDispatchStarterSetupGuest(environmentId, async (guest) => {
+      let last: DispatchStarterSetupReply = {
+        status: "unavailable",
+        failure: { code: "load-failed" },
+      };
       for (const { id, enabled } of changes) {
         const result = await executeDispatchStarterSetup(guest, {
           operation: "apply",
@@ -1419,16 +1495,22 @@ export async function applyWorkspaceStarterSetups(
           enabled,
         });
         results.push(result);
-        if (result.status !== "applied" || result.id !== id || result.enabled !== enabled) return;
+        last = result;
+        if (result.status !== "applied" || result.id !== id || result.enabled !== enabled)
+          return result;
         for (const appId of DISPATCH_STARTER_SETUP_APPS[id]) {
           notifyWorkspaceStarterSetup(environmentId, appId);
         }
       }
+      return last;
     });
-  } catch {
-    results.push({ status: "unavailable" });
+    if (results.length === 0) results.push(guestReply);
+  } catch (error) {
+    results.push({ status: "unavailable", failure: classifyDispatchLoadFailure(error) });
   }
-  return results.length > 0 ? results : [{ status: "unavailable" }];
+  return results.length > 0
+    ? results
+    : [{ status: "unavailable", failure: { code: "load-failed" } }];
 }
 
 function notifyWorkspaceStarterSetup(

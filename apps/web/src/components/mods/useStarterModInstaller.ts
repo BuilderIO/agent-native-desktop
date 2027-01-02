@@ -6,6 +6,7 @@ import {
   onWorkspaceAppGuestReady,
   readWorkspaceStarterSetups,
   type DispatchStarterSetupChange,
+  type DispatchStarterSetupFailure,
   type DispatchStarterSetupId,
   type DispatchStarterSetupOverrides,
 } from "@agent-native/shell";
@@ -35,6 +36,7 @@ import {
   starterAvailable,
   type ModState,
 } from "./modState";
+import { formatWorkspaceModFailure } from "./starterErrorDetail";
 
 type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
@@ -66,6 +68,7 @@ type RemoteState = {
   readonly activity: readonly Activity[];
   readonly generation: number;
   readonly error?: RemoteError | undefined;
+  readonly errorFailure?: DispatchStarterSetupFailure | undefined;
 };
 
 const EMPTY_REMOTE_STATE: RemoteState = {
@@ -121,9 +124,11 @@ async function refreshRemoteState(
     check,
     // A background recheck must not collapse the notice above the restored Store rows.
     error: switched ? undefined : current.error,
+    errorFailure: switched ? undefined : current.errorFailure,
   });
   const result = await readWorkspaceStarterSetups(environmentId).catch(() => ({
     status: "unavailable" as const,
+    failure: { code: "load-failed" as const },
   }));
   const pending = getRemoteState(environmentId);
   if (pending.check !== check) return;
@@ -132,6 +137,7 @@ async function refreshRemoteState(
       ...EMPTY_REMOTE_STATE,
       generation: pending.generation + 1,
       error: undefined,
+      errorFailure: undefined,
     });
     return;
   }
@@ -150,14 +156,20 @@ async function refreshRemoteState(
       resolved: true,
       check: null,
       error: undefined,
+      errorFailure: undefined,
     });
   } else if (result.status === "sign-in-required") {
     setRemoteState(environmentId, {
       ...resetWorkspace(pending),
       error: result.status,
+      errorFailure: undefined,
     });
   } else {
-    setRemoteState(environmentId, { check: null, error: "unavailable" });
+    setRemoteState(environmentId, {
+      check: null,
+      error: "unavailable",
+      errorFailure: result.status === "unavailable" ? result.failure : undefined,
+    });
   }
 }
 
@@ -209,21 +221,21 @@ export function useStarterModInstaller({ observe = false } = {}) {
     };
   }, [observe, ready, environmentId]);
 
-  const fail = (reason?: RemoteState["error"]) => {
+  const fail = (reason?: RemoteState["error"], failureDetail?: DispatchStarterSetupFailure) => {
     toastManager.add({
       type: "error",
       title: m(msg("Could not update mods")),
-      description: m(
+      description:
         reason === "sign-in-required"
-          ? msg("Sign in to the app and try again.")
-          : msg("Check your connection and try again."),
-      ),
+          ? m(msg("Sign in to the app and try again."))
+          : formatWorkspaceModFailure(m, failureDetail),
     });
     return false;
   };
 
   async function write(updates: readonly ModChange[], agent = false): Promise<boolean> {
-    const failure = (reason?: RemoteError) => (agent ? false : fail(reason));
+    const failure = (reason?: RemoteError, detail?: DispatchStarterSetupFailure) =>
+      agent ? false : fail(reason, detail);
     if (updates.length === 0) return true;
     if (
       !ready ||
@@ -289,6 +301,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
       });
       return failure("sign-in-required");
     }
+    const firstFailure = results.find((result) => result.status === "unavailable")?.failure;
     const applied: Partial<Record<DispatchStarterSetupId, boolean>> = {};
     for (const result of results) {
       if (
@@ -360,7 +373,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
         },
         environmentId,
       );
-    return !error || failure();
+    return !error || failure(undefined, firstFailure);
   }
 
   async function queueInstall(id: string) {
@@ -443,6 +456,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
     cancelQueued,
     checking: !!remote.check,
     error: remote.error,
+    errorFailure: remote.errorFailure,
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);
     },

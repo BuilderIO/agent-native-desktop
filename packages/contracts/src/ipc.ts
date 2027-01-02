@@ -1028,6 +1028,67 @@ export const DesktopPreviewAccountSchema: Schema.Codec<DesktopPreviewAccount> = 
   Schema.Struct({ status: Schema.Literal("unavailable") }),
 ]);
 
+export const DesktopPreviewStarterSetupRequestSchema = Schema.Union([
+  Schema.Struct({ operation: Schema.Literal("read") }),
+  Schema.Struct({
+    operation: Schema.Literal("apply"),
+    id: Schema.String,
+    enabled: Schema.Boolean,
+  }),
+]);
+export type DesktopPreviewStarterSetupRequest = typeof DesktopPreviewStarterSetupRequestSchema.Type;
+
+export const DesktopPreviewStarterSetupInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  request: DesktopPreviewStarterSetupRequestSchema,
+});
+
+export const DesktopPreviewStarterSetupFailureSchema = Schema.Struct({
+  code: Schema.Literals([
+    "timeout",
+    "network",
+    "http",
+    "invalid-response",
+    "load-failed",
+    "session-unavailable",
+  ]),
+  httpStatus: Schema.optionalKey(Schema.Number),
+  netError: Schema.optionalKey(Schema.String),
+});
+export type DesktopPreviewStarterSetupFailure = typeof DesktopPreviewStarterSetupFailureSchema.Type;
+
+export type DesktopPreviewStarterSetupReply =
+  | {
+      readonly status: "ready";
+      readonly overrides: Readonly<Record<string, boolean>>;
+      readonly available?: readonly string[] | undefined;
+    }
+  | { readonly status: "applied"; readonly id: string; readonly enabled: boolean }
+  | { readonly status: "sign-in-required" }
+  | {
+      readonly status: "unavailable";
+      readonly failure?: DesktopPreviewStarterSetupFailure | undefined;
+    };
+
+export const DesktopPreviewStarterSetupReplySchema: Schema.Codec<DesktopPreviewStarterSetupReply> =
+  Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("ready"),
+      overrides: Schema.Record(Schema.String, Schema.Boolean),
+      available: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+    Schema.Struct({
+      status: Schema.Literal("applied"),
+      id: Schema.String,
+      enabled: Schema.Boolean,
+    }),
+    Schema.Struct({ status: Schema.Literal("sign-in-required") }),
+    Schema.Struct({
+      status: Schema.Literal("unavailable"),
+      failure: Schema.optionalKey(DesktopPreviewStarterSetupFailureSchema),
+    }),
+  ]);
+
 export interface DesktopPreviewTunnelAccessRequest {
   readonly requestId: string;
   readonly environmentId: EnvironmentId;
@@ -1937,6 +1998,11 @@ export interface DesktopPreviewBridge {
     profileId: string,
     url: string,
   ) => Promise<DesktopPreviewAccount>;
+  /** Reads or updates Dispatch starter mod setups using a lightweight first-party session view. */
+  requestStarterSetup?: (
+    environmentId: EnvironmentId,
+    request: DesktopPreviewStarterSetupRequest,
+  ) => Promise<DesktopPreviewStarterSetupReply>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (
     listener: (request: DesktopPreviewTunnelAccessRequest) => void,
