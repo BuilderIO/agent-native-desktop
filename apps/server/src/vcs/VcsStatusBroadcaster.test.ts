@@ -1925,6 +1925,8 @@ describe("VcsStatusBroadcaster", () => {
         remoteStatusCalls: 0,
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
+        // Feed HEAD events through the directory watcher. macOS polls file metadata instead.
+        platform: "linux",
         // With automatic fetch off no later poll repairs a skipped read.
         automaticFetchInterval: Effect.succeed(Duration.zero),
         beforeRemoteStatus: Deferred.succeed(lookupStarted, undefined).pipe(
